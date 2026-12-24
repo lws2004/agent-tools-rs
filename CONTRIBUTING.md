@@ -1,6 +1,13 @@
 # 贡献约定
 
-提交前运行 `./scripts/check.sh`，须全绿（fmt / clippy -D warnings / test / release build / 差分对拍）。
+提交前运行 `./scripts/check.sh`，须全绿（fmt / clippy -D warnings / test / debug+release build / 差分对拍）。
 
-新增或修改 shim / hook 时，保持与 Python 原版的行为等价：在 `scripts/diff-*.py` 中补对拍用例。
+新增或修改 shim / hook 时，保持与 Python/shell 原版的行为等价：在 `scripts/diff-*.py` 中补对拍用例。
 分层契约与重构边界见 [docs/adr](docs/adr/README.md)。
+
+## 入口迁移与性能判据
+
+- 单一入口 `atools`：活跃入口改为薄包装转发，原版归档 `tests/baseline/` 作对拍基线，不再重复维护。
+- 差分对拍覆盖 rc / stdout / stderr / 生成物与权限位；若原版存在契约缺陷（如退出码被吞、缺少防递归守卫），在新入口修复并单列验证用例，对拍脚本注明只对齐退出码或特定字段，不机械追求与缺陷逐字节一致。
+- 短命进程热路径优先低开销：单次目录遍历、只读必要文件头、单次 PATH 解析，避免按条目起子进程或重复读盘；时间格式、shell 转义、路径处理等通用能力优先复用 `chrono` / `shlex` / `at-core` 等现成库。
+- 命令行子命令提供 `-h/--help`（含用法、参数、退出码）并返回 0。
