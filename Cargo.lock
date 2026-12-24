@@ -22,7 +22,7 @@ dependencies = [
 
 [[package]]
 name = "at-core"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "fancy-regex",
@@ -33,7 +33,7 @@ dependencies = [
 
 [[package]]
 name = "atools"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "at-core",
  "find-delete-run",
@@ -170,7 +170,7 @@ dependencies = [
 
 [[package]]
 name = "find-delete-run"
-version = "0.1.0"
+version = "0.2.1"
 
 [[package]]
 name = "find-msvc-tools"
@@ -180,7 +180,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "find-to-bfs"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "at-core",
  "fancy-regex",
@@ -246,7 +246,7 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "grep-to-ugrep"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "at-core",
  "fancy-regex",
@@ -271,7 +271,7 @@ dependencies = [
 
 [[package]]
 name = "hook-ctx-route"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "at-core",
  "fancy-regex",
@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "hook-lang"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "at-core",
  "serde_json",
@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "hook-output-ledger"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "at-core",
  "fancy-regex",
@@ -306,7 +306,7 @@ dependencies = [
 
 [[package]]
 name = "hook-parallel-patch"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "at-core",
  "serde_json",
@@ -315,11 +315,11 @@ dependencies = [
 
 [[package]]
 name = "hook-rtk-shell"
-version = "0.1.0"
+version = "0.2.1"
 
 [[package]]
 name = "hook-skill-autolink"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "at-core",
  "link-agent-skills",
@@ -385,7 +385,7 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "link-agent-skills"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "at-core",
  "glob",
@@ -467,7 +467,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "runtime-shim"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "at-core",
  "chrono",
@@ -548,7 +548,7 @@ dependencies = [
 
 [[package]]
 name = "shell-compat"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "at-core",
  "fancy-regex",
