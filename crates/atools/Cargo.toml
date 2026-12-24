@@ -22,4 +22,3 @@ hook-ctx-route.workspace = true
 hook-parallel-patch.workspace = true
 link-agent-skills.workspace = true
 serde_json.workspace = true
-libc.workspace = true

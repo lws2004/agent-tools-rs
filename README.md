@@ -20,14 +20,15 @@ release 版中位耗时（macOS arm64，本机实测）：
 
 | 命令 | Python | Rust | 加速 |
 | --- | --- | --- | --- |
-| find shim | 45.1ms | 5.5ms | 8.2x |
-| grep shim | 43.1ms | 5.1ms | 8.5x |
-| hook lang (--check) | 71.1ms | 36.7ms | 1.9x |
-| hook parallel-patch | 49.3ms | 4.9ms | 10.0x |
-| hook skill-autolink | 42.5ms | 5.3ms | 8.0x |
-| hook ctx-route | 61.1ms | 12.9ms | 4.7x |
+| find shim | 45.6ms | 5.6ms | 8.1x |
+| grep shim | 44.5ms | 5.4ms | 8.2x |
+| hook lang (--check) | 70.7ms | 16.4ms | 4.3x |
+| hook parallel-patch | 50.0ms | 5.0ms | 9.9x |
+| hook skill-autolink | 43.5ms | 5.3ms | 8.2x |
+| hook ctx-route | 62.4ms | 12.8ms | 4.9x |
 
-实际 hook 入口（stdin 模式）耗时约 4.5ms；除 bfs/ugrep/ap 等成熟外部工具外无子进程调用。
+实际 hook 入口（stdin 模式）耗时约 3.8ms，接近进程启动下限；除 bfs/ugrep/ap 等成熟外部工具外无子进程调用。
+/release 二进制 4.4M（LTO thin + strip + panic=abort）；全仓零 unsafe、零 libc 直接依赖。
 
 ## 开发
 

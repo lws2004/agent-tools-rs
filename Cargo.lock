@@ -28,7 +28,6 @@ dependencies = [
  "fancy-regex",
  "fs2",
  "home",
- "libc",
  "serde_json",
 ]
 
@@ -45,7 +44,6 @@ dependencies = [
  "hook-output-ledger",
  "hook-parallel-patch",
  "hook-skill-autolink",
- "libc",
  "link-agent-skills",
  "serde_json",
  "shell-compat",

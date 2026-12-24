@@ -8,7 +8,6 @@ repository.workspace = true
 [dependencies]
 serde_json.workspace = true
 fancy-regex.workspace = true
-libc.workspace = true
 chrono.workspace = true
 fs2 = "0.4.3"
 home = "0.5.12"

@@ -57,10 +57,21 @@ fn agents_path() -> PathBuf {
 }
 
 /// 从 SSOT 语言标记提取语言纪律正文（去标题行、标记行与空行，多行以空格连接）。
-pub fn language_body() -> Result<String, String> {
+fn ssot_text() -> Result<String, String> {
     let path = ssot_path();
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| format!("读取 SSOT 失败 {}: {}", path.display(), e))?;
+    std::fs::read_to_string(&path).map_err(|e| format!("读取 SSOT 失败 {}: {}", path.display(), e))
+}
+
+pub fn language_body() -> Result<String, String> {
+    language_body_from(&ssot_text()?)
+}
+
+/// 从 SSOT 的 near-hint 标记读跨 agent 共享的近因指令;读不到用兜底。
+pub fn read_near_hint() -> String {
+    near_hint_from(&ssot_text().unwrap_or_default())
+}
+
+fn language_body_from(text: &str) -> Result<String, String> {
     let lines: Vec<&str> = text.lines().collect();
     let start = lines
         .iter()
@@ -87,17 +98,13 @@ pub fn language_body() -> Result<String, String> {
         }
     }
     if body.is_empty() {
-        return Err(format!("SSOT 语言标记后没有正文: {}", path.display()));
+        return Err("SSOT 语言标记后没有正文".to_string());
     }
     Ok(body.join(" "))
 }
 
-/// 从 SSOT 的 near-hint 标记读跨 agent 共享的近因指令;读不到用兜底。
-pub fn read_near_hint() -> String {
-    let text = match std::fs::read_to_string(ssot_path()) {
-        Ok(t) => t,
-        Err(_) => return NEAR_HINT_FALLBACK.to_string(),
-    };
+/// 从已读入的 SSOT 文本提取 near-hint 标记内容;读不到用兜底。
+fn near_hint_from(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let start = match lines.iter().position(|l| l.trim() == NEAR_HINT_MARKER) {
         Some(i) => i,
@@ -136,12 +143,12 @@ fn block(start_mark: &str, end_mark: &str, body_lines: &str) -> String {
 }
 
 /// 近因指令的唯一文本来源: prompt.md 末尾与 AGENTS.md 末尾共用。
-fn near_text() -> String {
-    format!("{} {}", NEAR_MARK, read_near_hint())
-}
-
-fn near_block() -> String {
-    block(NEAR_BLOCK_START, NEAR_BLOCK_END, &near_text())
+fn near_block_from(hint: &str) -> String {
+    block(
+        NEAR_BLOCK_START,
+        NEAR_BLOCK_END,
+        &format!("{} {}", NEAR_MARK, hint),
+    )
 }
 
 /// 删掉所有 start...end 块与孤立标记行, 返回去尾空行的文本。
@@ -272,9 +279,8 @@ fn patch_near_prompt(sid: &str, blk: &str, check_only: bool) -> String {
 }
 
 // ---- AGENTS 层:全局 AGENTS.md 末尾(进首条 user 消息的 <user_instructions>) ----
-fn patch_agents(check_only: bool) -> String {
+fn patch_agents(blk: &str, check_only: bool) -> String {
     let p = agents_path();
-    let blk = near_block();
     if !p.is_file() {
         if check_only {
             return "MISS(AGENTS 近因)".to_string();
@@ -289,7 +295,7 @@ fn patch_agents(check_only: bool) -> String {
         Ok(t) => t,
         Err(_) => return "skip(无 AGENTS)".to_string(),
     };
-    if block_ok(&text, &blk, NEAR_BLOCK_START, NEAR_BLOCK_END) {
+    if block_ok(&text, blk, NEAR_BLOCK_START, NEAR_BLOCK_END) {
         return "ok(AGENTS 近因已一致)".to_string();
     }
     if check_only {
@@ -301,17 +307,16 @@ fn patch_agents(check_only: bool) -> String {
         new.push_str(rstrip_newlines(&base));
         new.push_str("\n\n");
     }
-    new.push_str(&blk);
+    new.push_str(blk);
     new.push('\n');
     atomic_write(&p, &new, ".agents-tmp");
     "agents-near-updated".to_string()
 }
 
-fn patch_session(sid: &str, body: &str, near: &str, check_only: bool) -> [String; 3] {
+fn patch_session(sid: &str, body: &str, near: &str, check_only: bool) -> [String; 2] {
     [
         patch_anchor(sid, body, check_only),
         patch_near_prompt(sid, near, check_only),
-        patch_agents(check_only),
     ]
 }
 
@@ -330,10 +335,24 @@ pub fn run_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i3
         let _ = write!(out, "{}", HELP);
         return 0;
     }
-    let body = match language_body() {
-        Ok(b) => b,
+    let ssot = match ssot_text() {
+        Ok(t) => t,
         Err(e) => {
             // hook 模式不阻断会话；维护模式给出错误。
+            if args
+                .first()
+                .map(|a| a == "--all" || a == "--check")
+                .unwrap_or(false)
+            {
+                let _ = writeln!(err, "{}", e);
+                return 1;
+            }
+            return 0;
+        }
+    };
+    let body = match language_body_from(&ssot) {
+        Ok(b) => b,
+        Err(e) => {
             if args
                 .first()
                 .map(|a| a == "--all" || a == "--check")
@@ -363,22 +382,21 @@ pub fn run_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i3
                 }
             }
             dirs.sort();
-            let near_blk = near_block();
-            let (mut miss_a, mut miss_n, mut miss_g) = (0usize, 0usize, 0usize);
+            let near_blk = near_block_from(&near_hint_from(&ssot));
+            let agents_res = patch_agents(&near_blk, check_only);
+            let miss_g = usize::from(agents_res.starts_with("MISS"));
+            let (mut miss_a, mut miss_n) = (0usize, 0usize);
             for d in &dirs {
                 let sid = match d.file_name() {
                     Some(n) => n.to_string_lossy().into_owned(),
                     None => continue,
                 };
-                let [ra, rn, rg] = patch_session(&sid, &body, &near_blk, check_only);
+                let [ra, rn] = patch_session(&sid, &body, &near_blk, check_only);
                 if ra.starts_with("MISS") {
                     miss_a += 1;
                 }
                 if rn.starts_with("MISS") {
                     miss_n += 1;
-                }
-                if rg.starts_with("MISS") {
-                    miss_g += 1;
                 }
             }
             if check_only {
@@ -406,6 +424,7 @@ pub fn run_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i3
         Some(s) if !s.is_empty() => s,
         _ => return 0,
     };
-    patch_session(sid, &body, &near_block(), false);
+    let near_blk = near_block_from(&near_hint_from(&ssot));
+    patch_session(sid, &body, &near_blk, false);
     0
 }
