@@ -30,9 +30,21 @@ release 版中位耗时（macOS arm64，本机实测）：
 实际 hook 入口（stdin 模式）耗时约 3.8ms，接近进程启动下限；除 bfs/ugrep/ap 等成熟外部工具外无子进程调用。
 /release 二进制 4.4M（LTO thin + strip + panic=abort）；全仓零 unsafe、零 libc 直接依赖、生产代码零 `unwrap()`。
 
-## 已知边界
+## 覆盖范围与已知边界
 
-`post_turn` hook 仍由 `~/.freehand/skills/context-compaction/scripts/post_turn.py` 执行：它调用 1602 行的 `govern.py` 做确定性 transcript 压缩，保持了与现有上下文治理算法逐字等价；本工作区负责其余全部 shim 与 on_session_start / pre_bash / post_bash hook。
+已由本工作区承接并生效的入口：
+
+- `~/.freehand/config.json` 的 on_session_start / pre_bash / post_bash 全部 hook
+- PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep` / `egrep` / `fgrep`
+- `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools link-agent-skills`）
+
+未纳入本工作区、仍保留原实现的入口：
+
+- `post_turn` hook：`~/.freehand/skills/context-compaction/scripts/post_turn.py --apply`，依赖 1602 行 `govern.py` 的确定性 transcript 压缩算法。
+- `rtk-shim.sh`：`~/.bash_profile` 仅在 `FREEHAND_SESSION` 下 source，包裹 `rg` / `cat` / `ls` / 只读 `git` 改写到 rtk 压缩代理。
+- `bun-shim` / `native-shim`：由 `~/.agents/skills/bun-shim/scripts/*.sh` 生成并管理的 15 个运行时 shim（13 个 bun、2 个 native），属独立技能的运维工具。
+
+原版 Python/shell 脚本仍保留在 `~/.freehand/hooks` 与 `~/.agents/scripts`，作为 `scripts/diff-*.py` 的等价对拍基线，不再被活跃入口调用。
 
 ## 开发
 
