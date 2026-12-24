@@ -18,13 +18,16 @@ import tempfile
 from pathlib import Path
 
 HOME = Path.home()
-RUST = str(Path(__file__).resolve().parent.parent / "target/debug/atools")
-if "--rust-bin" in sys.argv:
-    RUST = sys.argv[sys.argv.index("--rust-bin") + 1]
+RUST = (
+    sys.argv[sys.argv.index("--rust-bin") + 1]
+    if "--rust-bin" in sys.argv
+    else str(Path(__file__).resolve().parent.parent / "target/debug/atools")
+)
 PYTHON = sys.executable
 PY_HOOK = str(HOME / ".freehand/hooks/ctx-route.py")
 
 spec = importlib.util.spec_from_file_location("route_mod", str(HOME / ".freehand/context-mode/route.py"))
+assert spec is not None and spec.loader is not None, "无法加载 route.py"
 route_mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(route_mod)
 
