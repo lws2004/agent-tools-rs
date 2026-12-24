@@ -2,7 +2,8 @@
 //!
 //! 用法:
 //!   atools shim find-to-bfs|grep-to-ugrep|find-delete-run|find|grep|egrep|fgrep [args...]
-//!   atools hook <name> [args...]
+//!   atools hook lang|skill-autolink|output-ledger|ctx-route|parallel-patch|rtk-shell [args...]
+//!   atools runtime-shim <bun|native> add|remove|list|check [args...]
 //!   atools -h | --help | --version
 //!
 //! argv0 分发: 以 find/grep/egrep/fgrep/find-delete-run 命名调用时等价对应 shim 子命令。
@@ -36,6 +37,7 @@ fn hook_dispatch(name: &str, rest: &[String]) -> Option<i32> {
         "output-ledger" => Some(hook_output_ledger::run(rest)),
         "ctx-route" => Some(hook_ctx_route::run(rest)),
         "parallel-patch" => Some(hook_parallel_patch::run(rest)),
+        "rtk-shell" => Some(hook_rtk_shell::run(rest)),
         _ => None,
     }
 }
@@ -61,6 +63,10 @@ hook 命令（freehand 会话 hook）:
   output-ledger    输出字节台账（post_bash）
   ctx-route        上下文洪水命令路由（pre_bash）
   parallel-patch   并行 bash 补丁检查/重打（on_session_start）
+  rtk-shell        生成 rtk 改写 shell function（freehand bash 会话）
+
+运行时 shim 管理:
+  runtime-shim <bun|native> add|remove|list|check   管理 bun/native 运行时 shim
 
 选项:
   -h, --help       显示本帮助
@@ -105,6 +111,7 @@ fn main() {
             }
         },
         Some("link-agent-skills") => link_agent_skills::run(&rest[1..]),
+        Some("runtime-shim") => runtime_shim::run(&rest[1..]),
         Some("hook") => match rest.get(1).map(|s| s.as_str()) {
             Some(name) => match hook_dispatch(name, &rest[2..]) {
                 Some(code) => code,

@@ -7,7 +7,8 @@
 ```
 atools shim find-to-bfs|grep-to-ugrep|find-delete-run|find|grep|egrep|fgrep [args...]
 atools link-agent-skills [args...]
-atools hook lang|skill-autolink|output-ledger|ctx-route|parallel-patch [args...]
+atools hook lang|skill-autolink|output-ledger|ctx-route|parallel-patch|rtk-shell [args...]
+atools runtime-shim <bun|native> add|remove|list|check [args...]
 atools -h | --version
 ```
 
@@ -15,7 +16,7 @@ atools -h | --version
 
 ## 能力等价与性能
 
-与 Python 原版逐条差分对拍（185 条 shim 用例、154 条 ctx-route 用例、全部 hook 场景）均一致；
+与 Python/shell 原版逐条差分对拍（185 条 shim 用例、154 条 ctx-route 用例、29 条 runtime-shim 用例、17 条 rtk-shell 用例、全部 hook 场景）均一致；
 release 版中位耗时（macOS arm64，本机实测）：
 
 | 命令 | Python | Rust | 加速 |
@@ -26,6 +27,11 @@ release 版中位耗时（macOS arm64，本机实测）：
 | hook parallel-patch | 50.0ms | 5.0ms | 9.9x |
 | hook skill-autolink | 43.5ms | 5.3ms | 8.2x |
 | hook ctx-route | 62.4ms | 12.8ms | 4.9x |
+| runtime-shim bun list | 7520ms | 4.0ms | 1880x |
+| runtime-shim bun check | 15.0ms | 3.9ms | 3.9x |
+| hook rtk-shell（生成） | — | 3.9ms | 会话启动一次 |
+
+（`runtime-shim list` 原版对 `~/.local/bin` 内每个文件起多次 grep 子进程；Rust 版单次目录遍历 + 只读文件头 3 行，无子进程。）
 
 实际 hook 入口（stdin 模式）耗时约 3.8ms，接近进程启动下限；除 bfs/ugrep/ap 等成熟外部工具外无子进程调用。
 /release 二进制 4.4M（LTO thin + strip + panic=abort）；全仓零 unsafe、零 libc 直接依赖、生产代码零 `unwrap()`。
@@ -36,15 +42,15 @@ release 版中位耗时（macOS arm64，本机实测）：
 
 - `~/.freehand/config.json` 的 on_session_start / pre_bash / post_bash 全部 hook
 - PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep` / `egrep` / `fgrep`
-- `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools link-agent-skills`）
+- `~/.local/bin/atools` 与 `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools link-agent-skills`）
+- `~/.agents/skills/bun-shim/scripts/{bun-shim,native-shim}.sh`（薄包装转发到 `atools runtime-shim bun|native`）
+- `~/.bash_profile` 的 `rtk-shim` 加载点（`FREEHAND_SESSION` 下 `eval "$(atools hook rtk-shell)"`）
 
 未纳入本工作区、仍保留原实现的入口：
 
 - `post_turn` hook：`~/.freehand/skills/context-compaction/scripts/post_turn.py --apply`，依赖 1602 行 `govern.py` 的确定性 transcript 压缩算法。
-- `rtk-shim.sh`：`~/.bash_profile` 仅在 `FREEHAND_SESSION` 下 source，包裹 `rg` / `cat` / `ls` / 只读 `git` 改写到 rtk 压缩代理。
-- `bun-shim` / `native-shim`：由 `~/.agents/skills/bun-shim/scripts/*.sh` 生成并管理的 15 个运行时 shim（13 个 bun、2 个 native），属独立技能的运维工具。
 
-原版 Python/shell 脚本仍保留在 `~/.freehand/hooks` 与 `~/.agents/scripts`，作为 `scripts/diff-*.py` 的等价对拍基线，不再被活跃入口调用。
+原版 Python/shell 脚本仍保留在 `~/.freehand/hooks`、`~/.agents/scripts` 与 `tests/baseline/`，作为 `scripts/diff-*.py` 的等价对拍基线，不再被活跃入口调用。
 
 ## 开发
 

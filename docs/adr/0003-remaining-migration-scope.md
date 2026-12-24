@@ -1,6 +1,6 @@
 # 0003: 剩余入口的迁移边界与收益评估
 
-状态: Accepted (决策: 暂不迁移，按优先级排队)
+状态: Accepted (第 1、2 项已落地；第 3 项暂不迁移)
 
 ## 背景
 
@@ -21,7 +21,9 @@ PATH 前置 `find`/`grep`/`egrep`/`fgrep` shim 与 `link-agent-skills`。
 - 收益:
   - 管理端单次耗时 ~60ms → ~4ms（约 15x；`list` 冷盘 1.33s 主要是目录遍历 + 多次 grep 子进程）；
   - 纳入统一 `atools` 与 `./scripts/check.sh` 门禁，获得可单元测试能力。
-- 方式: 新增 `atools runtime-shim add|remove|list|check`，配与原脚本的差分对拍。
+- 方式: 新增 `atools runtime-shim <bun|native> add|remove|list|check`，配与原脚本的差分对拍。
+- 落地: `crates/runtime-shim` + `scripts/diff-runtime-shim.py`（29 条对拍全过），原版归档 `tests/baseline/`；
+  `~/.agents/skills/bun-shim/scripts/*.sh` 转为薄包装。实测 `list` 7520ms → 4.0ms，`check` 15.0ms → 3.9ms。
 
 ### 2. `rtk-shim.sh`（谨慎值得，高频，收益潜力最大）
 
@@ -34,6 +36,11 @@ PATH 前置 `find`/`grep`/`egrep`/`fgrep` shim 与 `link-agent-skills`。
   - 统一纳入差分对拍与工程门禁。
 - 方式: 先做零风险的 `atools hook rtk-shell` 生成同款 shell function（语义等价），
   验证通过后再评估 PATH 前置可执行 shim。
+- 落地: `crates/hook-rtk-shell` + `scripts/diff-rtk-shell.py`（17 条对拍全过），
+  `~/.bash_profile` 改为 `eval "$(atools hook rtk-shell)"`。过程中修复原脚本两处缺陷：
+  ① `rewritten=$(...) || true; rc=$?` 使退出码恒为 0，rc=2 且带消息时会误 eval 被 deny 的改写；
+  ② 改写结果与原命令仅差尾随空格时可能递归调用本 shim，改为按 `rtk` 前缀守卫。
+  热路径仍为单次 `rtk rewrite` 调用，无新增子进程；PATH 前置可执行 shim 留待后续评估。
 
 ### 3. `post_turn`（不值得，明确边界）
 
@@ -47,4 +54,5 @@ PATH 前置 `find`/`grep`/`egrep`/`fgrep` shim 与 `link-agent-skills`。
 ## 后果
 
 - 上述三项不阻塞当前 `atools` 生效入口；README 的「覆盖范围与已知边界」列明现状。
-- 后续迁移按 1 → 2 顺序执行；第 3 项仅在治理算法本身重构时重新评估。
+- 第 1、2 项已承接为 `atools` 子命令并切换活跃入口，原版仅作 `tests/baseline/` 对拍基线；
+  第 3 项仅在治理算法本身重构时重新评估。

@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 ~/.agents/scripts/ap-run-check cargo test --workspace
+cargo build
 cargo build --release
 for s in scripts/diff-*.py; do
   python3 "$s" >/dev/null

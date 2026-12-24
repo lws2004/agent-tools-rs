@@ -384,7 +384,7 @@ pub fn run_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i3
             dirs.sort();
             let near_blk = near_block_from(&near_hint_from(&ssot));
             let agents_res = patch_agents(&near_blk, check_only);
-            let miss_g = usize::from(agents_res.starts_with("MISS"));
+            let miss_g = usize::from(agents_res.starts_with("MISS")) * dirs.len();
             let (mut miss_a, mut miss_n) = (0usize, 0usize);
             for d in &dirs {
                 let sid = match d.file_name() {
