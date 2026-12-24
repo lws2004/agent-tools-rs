@@ -7,8 +7,8 @@
 
 use at_core::pathutil;
 use chrono::Local;
-use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -83,6 +83,10 @@ impl Kind {
     }
 
     fn validate_entry(self, entry: &str) -> Result<(), String> {
+        // 入口路径会写入生成脚本的注释与 exec 行，控制字符（含换行）会造成注入。
+        if entry.bytes().any(|b| b.is_ascii_control()) {
+            return Err("错误:入口路径含控制字符".to_string());
+        }
         let p = Path::new(entry);
         if !p.is_file() {
             return Err(match self {
@@ -150,19 +154,26 @@ fn shim_dir(kind: Kind) -> PathBuf {
     PathBuf::from(pathutil::home()).join(".local/bin")
 }
 
-/// 只读文件头最多 3 行：标记在第 1 行、入口在第 2 行，避免读整个大文件与子进程 grep。
-fn read_header(path: &Path) -> Option<String> {
-    let file = File::open(path).ok()?;
+/// 只读文件头最多 3 行：标记在第 1~2 行、入口在第 2~3 行，避免读整个大文件与子进程 grep。
+fn read_header_from(file: &mut File) -> io::Result<String> {
     let mut reader = BufReader::new(file);
     let mut out = String::new();
     for _ in 0..3 {
         let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
+        if reader.read_line(&mut line)? == 0 {
             break;
         }
         out.push_str(&line);
     }
-    Some(out)
+    Ok(out)
+}
+
+fn read_header(path: &Path) -> Option<String> {
+    read_header_from(&mut File::open(path).ok()?).ok()
+}
+
+fn header_owned_by_file(file: &mut File, kind: Kind) -> bool {
+    read_header_from(file).is_ok_and(|h| h.lines().any(|line| kind.owns_line(line)))
 }
 
 fn header_owned_by(path: &Path, kind: Kind) -> bool {
@@ -177,7 +188,7 @@ fn cmd_add(kind: Kind, dir: &Path, args: &[String]) -> i32 {
         );
         return 1;
     };
-    if name.is_empty() || name.contains('/') {
+    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
         eprintln!("错误:非法 shim 名称: {name}");
         return 1;
     }
@@ -190,24 +201,46 @@ fn cmd_add(kind: Kind, dir: &Path, args: &[String]) -> i32 {
         return 1;
     }
     let path = dir.join(name);
-    if path.exists() && !header_owned_by(&path, kind) {
-        eprintln!(
-            "错误:{} 已存在且不是本工具生成的 shim,拒绝覆盖",
-            path.display()
-        );
-        return 1;
+    // 单次 open 兼做存在性与归属检查，避免额外 stat；断链 symlink 与 [ -e ] 同视为不存在。
+    match File::open(&path) {
+        Ok(mut existing) => {
+            if !header_owned_by_file(&mut existing, kind) {
+                eprintln!(
+                    "错误:{} 已存在且不是本工具生成的 shim,拒绝覆盖",
+                    path.display()
+                );
+                return 1;
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => {
+            eprintln!("错误:检查 shim 失败 {}: {e}", path.display());
+            return 1;
+        }
     }
     let ts = Local::now().format("%Y-%m-%d %H:%M").to_string();
     let content = kind.render(name, entry, &ts);
-    if let Err(e) = fs::write(&path, content) {
+    let mut file = match OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&path)
+    {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("错误:写入 shim 失败 {}: {e}", path.display());
+            return 1;
+        }
+    };
+    if let Err(e) = file.write_all(content.as_bytes()) {
         eprintln!("错误:写入 shim 失败 {}: {e}", path.display());
         return 1;
     }
-    // 等价 chmod +x：保留已有权限位，补上执行位。
-    if let Ok(meta) = fs::metadata(&path) {
+    // 等价 chmod +x：基于 fd 保留已有权限位并补上执行位，免二次路径解析。
+    if let Ok(meta) = file.metadata() {
         let mut perms = meta.permissions();
         perms.set_mode(perms.mode() | 0o111);
-        let _ = fs::set_permissions(&path, perms);
+        let _ = file.set_permissions(perms);
     }
     println!("{}", kind.add_ok_msg(&path, entry));
     0
@@ -218,7 +251,7 @@ fn cmd_remove(kind: Kind, dir: &Path, args: &[String]) -> i32 {
         eprintln!("用法: atools runtime-shim {} remove <name>", kind.mark());
         return 1;
     };
-    if name.is_empty() || name.contains('/') {
+    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
         eprintln!("错误:非法 shim 名称: {name}");
         return 1;
     }
@@ -411,6 +444,21 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cmd_list(Kind::Bun, &root), 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn validates_entry_and_name() {
+        assert_eq!(
+            Kind::Bun.validate_entry("/tmp/a\nb.js"),
+            Err("错误:入口路径含控制字符".to_string())
+        );
+        let root = tmp_dir("validate");
+        assert_eq!(
+            cmd_add(Kind::Bun, &root, &["..".into(), "/tmp/x".into()]),
+            1
+        );
+        assert_eq!(cmd_remove(Kind::Bun, &root, &["..".into()]), 1);
         fs::remove_dir_all(root).unwrap();
     }
 

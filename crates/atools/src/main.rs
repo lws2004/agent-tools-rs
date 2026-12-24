@@ -81,10 +81,10 @@ fn main() {
         .first()
         .map(|s| pathutil::basename(s))
         .unwrap_or_else(|| "atools".to_string());
-    let rest: Vec<String> = argv[1..].to_vec();
+    let rest = &argv[1..];
 
     // argv0 分发：以 shim 名命名调用时直接走对应能力。
-    if let Some(code) = shim_dispatch(&prog, &rest) {
+    if let Some(code) = shim_dispatch(&prog, rest) {
         std::process::exit(code);
     }
 

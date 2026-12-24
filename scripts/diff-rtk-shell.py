@@ -6,7 +6,6 @@
 用法: diff-rtk-shell.py [--rust-bin PATH]
 退出码: 0 全部一致 / 1 有差异
 """
-import shlex
 import shutil
 import subprocess
 import sys

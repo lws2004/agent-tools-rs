@@ -19,7 +19,7 @@ atools -h | --version
 与 Python/shell 原版逐条差分对拍（185 条 shim 用例、154 条 ctx-route 用例、29 条 runtime-shim 用例、17 条 rtk-shell 用例、全部 hook 场景）均一致；
 release 版中位耗时（macOS arm64，本机实测）：
 
-| 命令 | Python | Rust | 加速 |
+| 命令 | 原版 | Rust | 加速 |
 | --- | --- | --- | --- |
 | find shim | 45.6ms | 5.6ms | 8.1x |
 | grep shim | 44.5ms | 5.4ms | 8.2x |
@@ -27,8 +27,8 @@ release 版中位耗时（macOS arm64，本机实测）：
 | hook parallel-patch | 50.0ms | 5.0ms | 9.9x |
 | hook skill-autolink | 43.5ms | 5.3ms | 8.2x |
 | hook ctx-route | 62.4ms | 12.8ms | 4.9x |
-| runtime-shim bun list | 7520ms | 4.0ms | 1880x |
-| runtime-shim bun check | 15.0ms | 3.9ms | 3.9x |
+| runtime-shim bun list | 7520ms | 6.0ms | 1250x |
+| runtime-shim bun check | 15.0ms | 4.0ms | 3.8x |
 | hook rtk-shell（生成） | — | 3.9ms | 会话启动一次 |
 
 （`runtime-shim list` 原版对 `~/.local/bin` 内每个文件起多次 grep 子进程；Rust 版单次目录遍历 + 只读文件头 3 行，无子进程。）

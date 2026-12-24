@@ -23,7 +23,7 @@ PATH 前置 `find`/`grep`/`egrep`/`fgrep` shim 与 `link-agent-skills`。
   - 纳入统一 `atools` 与 `./scripts/check.sh` 门禁，获得可单元测试能力。
 - 方式: 新增 `atools runtime-shim <bun|native> add|remove|list|check`，配与原脚本的差分对拍。
 - 落地: `crates/runtime-shim` + `scripts/diff-runtime-shim.py`（29 条对拍全过），原版归档 `tests/baseline/`；
-  `~/.agents/skills/bun-shim/scripts/*.sh` 转为薄包装。实测 `list` 7520ms → 4.0ms，`check` 15.0ms → 3.9ms。
+  `~/.agents/skills/bun-shim/scripts/*.sh` 转为薄包装。实测 `list` 7520ms → 6.0ms，`check` 15.0ms → 4.0ms。
 
 ### 2. `rtk-shim.sh`（谨慎值得，高频，收益潜力最大）
 
