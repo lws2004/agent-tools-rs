@@ -7,6 +7,7 @@
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -273,9 +274,14 @@ def test_skill_autolink():
     return failed
 
 
+TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
+
+
 def strip_ts(obj):
     if isinstance(obj, dict):
         return {k: ("<ts>" if k == "ts" else strip_ts(v)) for k, v in obj.items()}
+    if isinstance(obj, str) and TS_RE.match(obj):
+        return "<ts>"
     return obj
 
 

@@ -8,5 +8,5 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo build
 cargo build --release
 for s in scripts/diff-*.py; do
-  python3 "$s" >/dev/null
+  out=$(python3 "$s" 2>&1) || { printf '%s\n' "$out"; exit 1; }
 done

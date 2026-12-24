@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -35,9 +36,14 @@ SHAPE = "shape:" + hashlib.sha1(route_mod._shape(CMD).encode()).hexdigest()
 NORMAL_EXACT = "exact:" + hashlib.sha1(NORMAL.encode()).hexdigest()
 
 
+TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
+
+
 def strip_ts(o):
     if isinstance(o, dict):
         return {k: ("<ts>" if k == "ts" else strip_ts(v)) for k, v in o.items()}
+    if isinstance(o, str) and TS_RE.match(o):
+        return "<ts>"
     return o
 
 
