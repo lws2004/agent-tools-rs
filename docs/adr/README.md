@@ -3,3 +3,4 @@
 - [0001 统一 Rust 工作区承载跨 agent shim 与 hook](0001-unified-rust-workspace.md)
 
 - [0002: 发布配置与零 unsafe 边界](0002-release-and-safety.md)
+- [0003: 剩余入口的迁移边界与收益评估](0003-remaining-migration-scope.md)

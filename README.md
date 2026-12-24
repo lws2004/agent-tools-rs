@@ -55,4 +55,4 @@ python3 scripts/diff-*.py # 与 Python 原版逐条对拍
 
 ## 架构决策
 
-见 [docs/adr](docs/adr/README.md)。
+见 [docs/adr](docs/adr/README.md)；剩余入口的收益/风险与迁移优先级见 [ADR 0003](docs/adr/0003-remaining-migration-scope.md)。
