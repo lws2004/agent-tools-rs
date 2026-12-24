@@ -114,7 +114,7 @@ pub fn heredocs(command: &str) -> Vec<(String, String)> {
     for line in command.split('\n') {
         if owner.is_none() {
             if let Some(caps) = re::captures(&HEREDOC_MARK, line) {
-                let m = caps.get(0).unwrap();
+                let Some(m) = caps.get(0) else { continue };
                 owner = Some(line[..m.start()].to_string());
                 delimiter = caps
                     .get(1)
@@ -157,7 +157,7 @@ pub fn mask_heredocs(command: &str) -> String {
         }
         out.push(line.to_string());
         if let Some(caps) = re::captures(&HEREDOC_MARK, line) {
-            let m = caps.get(0).unwrap();
+            let Some(m) = caps.get(0) else { continue };
             let o = &line[..m.start()];
             delimiter = caps
                 .get(1)

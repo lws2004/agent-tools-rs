@@ -304,7 +304,9 @@ pub fn run_cli(args: &[String]) -> i32 {
             if !should_rewrite(&tokens, true, false) {
                 return 1;
             }
-            println!("{}", serde_json::to_string(&ugrep_args(&tokens)).unwrap());
+            if let Ok(json) = serde_json::to_string(&ugrep_args(&tokens)) {
+                println!("{}", json);
+            }
             0
         }
     }

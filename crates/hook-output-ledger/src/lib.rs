@@ -113,7 +113,7 @@ fn output_files(out_dir: &Path) -> Vec<(PathBuf, SystemTime)> {
 
 /// 在 session 的 outputs 目录里按首行 `$ <command>` 精确匹配本次命令的输出文件。
 fn find_output_for(sid: &str, command: &str) -> Option<PathBuf> {
-    if sid.is_empty() {
+    if !at_core::pathutil::valid_session_id(sid) {
         return None;
     }
     let out_dir = home()
@@ -366,6 +366,9 @@ fn record_failure(event: &Value) {
         return;
     }
     let sid = str_field(event, "session");
+    if !at_core::pathutil::valid_session_id(&sid) {
+        return;
+    }
     let cwd = str_field(event, "cwd");
     let mut row = Map::new();
     row.insert("ts".to_string(), Value::from(now_iso()));
@@ -421,7 +424,7 @@ fn record_failure(event: &Value) {
 
 fn output_size(event: &Value) -> Option<u64> {
     let sid = str_field(event, "session");
-    if sid.is_empty() {
+    if !at_core::pathutil::valid_session_id(&sid) {
         return None;
     }
     let out = home()

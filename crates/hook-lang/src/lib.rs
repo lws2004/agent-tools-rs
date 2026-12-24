@@ -421,7 +421,7 @@ pub fn run_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i3
         Err(_) => return 0,
     };
     let sid = match ev.get("session").and_then(|v| v.as_str()) {
-        Some(s) if !s.is_empty() => s,
+        Some(s) if pathutil::valid_session_id(s) => s,
         _ => return 0,
     };
     let near_blk = near_block_from(&near_hint_from(&ssot));

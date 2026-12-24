@@ -113,7 +113,7 @@ pub fn normpath(path: &str) -> String {
         }
         if comp != ".."
             || (initial_slashes == 0 && new_comps.is_empty())
-            || (!new_comps.is_empty() && *new_comps.last().unwrap() == "..")
+            || (!new_comps.is_empty() && new_comps.last().is_some_and(|last| *last == ".."))
         {
             new_comps.push(comp);
         } else if !new_comps.is_empty() {
@@ -200,5 +200,28 @@ mod tests {
             expanduser("~nonexistent_user_xyz/a"),
             "~nonexistent_user_xyz/a"
         );
+    }
+}
+
+/// 校验 Freehand session id 可作单一路径分量（防路径穿越）。
+pub fn valid_session_id(sid: &str) -> bool {
+    !sid.is_empty()
+        && sid != "."
+        && sid != ".."
+        && !sid.contains('/')
+        && !sid.contains('\\')
+        && !sid.contains('\0')
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::valid_session_id;
+
+    #[test]
+    fn accepts_normal_ids_and_rejects_traversal() {
+        assert!(valid_session_id("20261225-002205-ecff5d"));
+        for bad in ["", ".", "..", "../other", "a/b", "a\\b", "a\0b"] {
+            assert!(!valid_session_id(bad), "should reject {bad:?}");
+        }
     }
 }

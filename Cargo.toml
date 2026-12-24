@@ -11,8 +11,6 @@ members = [
     "crates/hook-output-ledger",
     "crates/hook-ctx-route",
     "crates/hook-parallel-patch",
-    "crates/context-govern",
-    "crates/hook-post-turn",
     "crates/atools",
 ]
 resolver = "2"

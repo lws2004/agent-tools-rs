@@ -28,7 +28,11 @@ release 版中位耗时（macOS arm64，本机实测）：
 | hook ctx-route | 62.4ms | 12.8ms | 4.9x |
 
 实际 hook 入口（stdin 模式）耗时约 3.8ms，接近进程启动下限；除 bfs/ugrep/ap 等成熟外部工具外无子进程调用。
-/release 二进制 4.4M（LTO thin + strip + panic=abort）；全仓零 unsafe、零 libc 直接依赖。
+/release 二进制 4.4M（LTO thin + strip + panic=abort）；全仓零 unsafe、零 libc 直接依赖、生产代码零 `unwrap()`。
+
+## 已知边界
+
+`post_turn` hook 仍由 `~/.freehand/skills/context-compaction/scripts/post_turn.py` 执行：它调用 1602 行的 `govern.py` 做确定性 transcript 压缩，保持了与现有上下文治理算法逐字等价；本工作区负责其余全部 shim 与 on_session_start / pre_bash / post_bash hook。
 
 ## 开发
 

@@ -228,7 +228,7 @@ fn is_inline_script_flooding(segment: &str) -> bool {
         Some(c) => c,
         None => return false,
     };
-    let m = caps.get(0).unwrap();
+    let Some(m) = caps.get(0) else { return false };
     let interp = caps.get(1).map(|c| c.as_str()).unwrap_or("");
     let body = &segment[m.end()..];
     if script_risk(body, None, lang_of(interp)).is_none() {
@@ -352,8 +352,8 @@ pub fn flood_category(segment: &str) -> &'static str {
 }
 
 pub fn shell_payload(segment: &str) -> Option<String> {
-    let m = match re::captures(&EVAL_HEAD, segment) {
-        Some(c) => c.get(0).unwrap().end(),
+    let m = match re::captures(&EVAL_HEAD, segment).and_then(|c| c.get(0).map(|m| m.end())) {
+        Some(end) => end,
         None => re::captures(&SHELL_C_HEAD, segment)?.get(0)?.end(),
     };
     let mut payload = segment[m..].trim().to_string();
@@ -479,7 +479,7 @@ pub fn reason_for(command: &str, depth: usize, session: Option<&str>) -> Option<
         }
     }
     if let Some(caps) = re::captures(&INLINE_SCRIPT, command) {
-        let m = caps.get(0).unwrap();
+        let m = caps.get(0)?;
         let interp = caps.get(1).map(|c| c.as_str()).unwrap_or("");
         let body = &command[m.end()..];
         let lcwd = leading_cwd(command);

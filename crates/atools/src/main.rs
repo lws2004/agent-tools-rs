@@ -61,7 +61,6 @@ hook 命令（freehand 会话 hook）:
   output-ledger    输出字节台账（post_bash）
   ctx-route        上下文洪水命令路由（pre_bash）
   parallel-patch   并行 bash 补丁检查/重打（on_session_start）
-  post-turn        上下文治理（post_turn）
 
 选项:
   -h, --help       显示本帮助

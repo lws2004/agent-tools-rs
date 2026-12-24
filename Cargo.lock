@@ -115,10 +115,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "context-govern"
-version = "0.1.0"
-
-[[package]]
 name = "core-foundation-sys"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -314,10 +310,6 @@ dependencies = [
  "serde_json",
  "sha2",
 ]
-
-[[package]]
-name = "hook-post-turn"
-version = "0.1.0"
 
 [[package]]
 name = "hook-skill-autolink"

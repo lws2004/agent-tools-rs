@@ -308,7 +308,9 @@ pub fn run_cli(args: &[String]) -> i32 {
                 return 1;
             }
             gnu_hint(&toks);
-            println!("{}", serde_json::to_string(&bfs_args(&toks)).unwrap());
+            if let Ok(json) = serde_json::to_string(&bfs_args(&toks)) {
+                println!("{}", json);
+            }
             0
         }
     }
