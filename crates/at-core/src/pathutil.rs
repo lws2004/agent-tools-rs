@@ -1,26 +1,9 @@
 //! POSIX 路径工具：与 Python os.path / pathlib 常用语义等价（expanduser/expandvars/normpath/join）。
 
 use std::env;
-use std::ffi::CStr;
-use std::os::raw::c_char;
 
 pub fn home() -> String {
     env::var("HOME").unwrap_or_else(|_| "/".to_string())
-}
-
-fn passwd_home(user: &str) -> Option<String> {
-    let c_user = std::ffi::CString::new(user).ok()?;
-    unsafe {
-        let pw = libc::getpwnam(c_user.as_ptr() as *const c_char);
-        if pw.is_null() {
-            return None;
-        }
-        let dir = (*pw).pw_dir;
-        if dir.is_null() {
-            return None;
-        }
-        Some(CStr::from_ptr(dir).to_string_lossy().into_owned())
-    }
 }
 
 /// 等价于 `os.path.expanduser`。
@@ -29,27 +12,26 @@ pub fn expanduser(s: &str) -> String {
         return s.to_string();
     }
     let rest = &s[1..];
-    if rest.is_empty() || rest.starts_with('/') {
+    let base = if rest.is_empty() || rest.starts_with('/') {
+        home::home_dir().map(|p| p.to_string_lossy().into_owned())
+    } else if rest == env::var("USER").unwrap_or_default() {
+        home::home_dir().map(|p| p.to_string_lossy().into_owned())
+    } else {
+        let (user, tail) = match rest.find('/') {
+            Some(idx) => (&rest[..idx], &rest[idx..]),
+            None => (rest, ""),
+        };
         if let Ok(h) = env::var("HOME") {
-            return format!("{}{}", h, rest);
+            if user == env::var("USER").unwrap_or_default() {
+                return format!("{}{}", h, tail);
+            }
         }
-        if let Some(h) = passwd_home(&whoami()) {
-            return format!("{}{}", h, rest);
-        }
-        return s.to_string();
-    }
-    let (user, tail) = match rest.find('/') {
-        Some(idx) => (&rest[..idx], &rest[idx..]),
-        None => (rest, ""),
+        None
     };
-    match passwd_home(user) {
-        Some(h) => format!("{}{}", h, tail),
+    match base {
+        Some(h) => format!("{}{}", h, rest.strip_prefix('~').unwrap_or(rest)),
         None => s.to_string(),
     }
-}
-
-fn whoami() -> String {
-    env::var("USER").unwrap_or_default()
 }
 
 fn is_word_char(c: char) -> bool {
@@ -200,5 +182,23 @@ pub fn dirname(path: &str) -> String {
         head.trim_end_matches('/').to_string()
     } else {
         head.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expanduser_handles_tilde_and_current_user() {
+        let h = home();
+        assert_eq!(expanduser("~"), h);
+        assert_eq!(expanduser("~/a/b"), format!("{}/a/b", h));
+        assert_eq!(expanduser("~/"), format!("{}/", h));
+        assert_eq!(expanduser("/abs/path"), "/abs/path");
+        assert_eq!(
+            expanduser("~nonexistent_user_xyz/a"),
+            "~nonexistent_user_xyz/a"
+        );
     }
 }

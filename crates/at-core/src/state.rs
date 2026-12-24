@@ -1,8 +1,8 @@
-//! 并发 hook 共享状态文件锁（fcntl.flock 独占 + 原子替换配合）。
+//! 并发 hook 共享状态文件锁（fs2::FileExt::lock_exclusive + 原子替换配合）。
 
+use fs2::FileExt;
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
 pub struct StateLock {
@@ -30,18 +30,13 @@ impl StateLock {
             .read(true)
             .write(true)
             .open(lock_path)?;
-        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
-        if rc != 0 {
-            return Err(io::Error::last_os_error());
-        }
+        file.lock_exclusive()?;
         Ok(StateLock { _file: file })
     }
 }
 
 impl Drop for StateLock {
     fn drop(&mut self) {
-        unsafe {
-            libc::flock(self._file.as_raw_fd(), libc::LOCK_UN);
-        }
+        let _ = self._file.unlock();
     }
 }
