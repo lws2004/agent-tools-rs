@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# 本地与 CI 同口径门禁：fmt / clippy / test / release build
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+~/.agents/scripts/ap-run-check cargo test --workspace
+cargo build --release
+for s in scripts/diff-*.py; do
+  python3 "$s" >/dev/null
+done

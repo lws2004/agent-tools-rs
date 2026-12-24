@@ -1,0 +1,19 @@
+[package]
+name = "hook-ctx-route"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+at-core.workspace = true
+shell-compat.workspace = true
+find-to-bfs.workspace = true
+grep-to-ugrep.workspace = true
+fancy-regex.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+tree-sitter.workspace = true
+tree-sitter-python.workspace = true
+tree-sitter-javascript.workspace = true
+tree-sitter-bash.workspace = true

@@ -1,0 +1,11 @@
+[package]
+name = "hook-skill-autolink"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+at-core.workspace = true
+link-agent-skills.workspace = true
+sha2.workspace = true

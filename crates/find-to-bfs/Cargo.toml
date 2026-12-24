@@ -1,0 +1,12 @@
+[package]
+name = "find-to-bfs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+at-core.workspace = true
+shell-compat.workspace = true
+fancy-regex.workspace = true
+serde_json.workspace = true

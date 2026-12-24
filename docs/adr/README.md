@@ -1,0 +1,3 @@
+# 架构决策索引
+
+- [0001 统一 Rust 工作区承载跨 agent shim 与 hook](0001-unified-rust-workspace.md)

@@ -1,0 +1,10 @@
+[package]
+name = "hook-lang"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+at-core.workspace = true
+serde_json.workspace = true

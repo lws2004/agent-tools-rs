@@ -1,0 +1,10 @@
+[package]
+name = "shell-compat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+at-core = { path = "../at-core" }
+fancy-regex.workspace = true

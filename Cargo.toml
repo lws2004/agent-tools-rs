@@ -1,0 +1,48 @@
+[workspace]
+members = [
+    "crates/at-core",
+    "crates/shell-compat",
+    "crates/find-to-bfs",
+    "crates/grep-to-ugrep",
+    "crates/find-delete-run",
+    "crates/link-agent-skills",
+    "crates/hook-lang",
+    "crates/hook-skill-autolink",
+    "crates/hook-output-ledger",
+    "crates/hook-ctx-route",
+    "crates/hook-parallel-patch",
+    "crates/context-govern",
+    "crates/hook-post-turn",
+    "crates/atools",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/lws2004/agent-tools-rs"
+
+[workspace.dependencies]
+at-core = { path = "crates/at-core" }
+shell-compat = { path = "crates/shell-compat" }
+find-to-bfs = { path = "crates/find-to-bfs" }
+grep-to-ugrep = { path = "crates/grep-to-ugrep" }
+find-delete-run = { path = "crates/find-delete-run" }
+link-agent-skills = { path = "crates/link-agent-skills" }
+hook-lang = { path = "crates/hook-lang" }
+hook-skill-autolink = { path = "crates/hook-skill-autolink" }
+hook-output-ledger = { path = "crates/hook-output-ledger" }
+hook-ctx-route = { path = "crates/hook-ctx-route" }
+hook-parallel-patch = { path = "crates/hook-parallel-patch" }
+fancy-regex = "0.16"
+glob = "0.3"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha1 = "0.10"
+sha2 = "0.10"
+libc = "0.2"
+chrono = "0.4"
+tree-sitter = "0.25"
+tree-sitter-python = "0.23"
+tree-sitter-javascript = "0.23"
+tree-sitter-bash = "0.23"
