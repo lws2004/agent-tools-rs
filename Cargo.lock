@@ -309,8 +309,6 @@ name = "hook-parallel-patch"
 version = "0.2.2"
 dependencies = [
  "at-core",
- "serde_json",
- "sha2",
 ]
 
 [[package]]

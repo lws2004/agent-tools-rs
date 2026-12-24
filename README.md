@@ -24,7 +24,6 @@ release 版中位耗时（macOS arm64，本机实测）：
 | find shim | 45.6ms | 5.6ms | 8.1x |
 | grep shim | 44.5ms | 5.4ms | 8.2x |
 | hook lang (--check) | 70.7ms | 16.4ms | 4.3x |
-| hook parallel-patch | 50.0ms | 5.0ms | 9.9x |
 | hook skill-autolink | 43.5ms | 5.3ms | 8.2x |
 | hook ctx-route | 62.4ms | 12.8ms | 4.9x |
 | runtime-shim bun list | 7520ms | 6.0ms | 1250x |
@@ -49,6 +48,7 @@ release 版中位耗时（macOS arm64，本机实测）：
 未纳入本工作区、仍保留原实现的入口：
 
 - `post_turn` hook：`~/.freehand/skills/context-compaction/scripts/post_turn.py --apply`，依赖 1602 行 `govern.py` 的确定性 transcript 压缩算法。
+- 一次性本地并发补丁：`~/.agents/scripts/freehand-parallel/patch.py` 维护 freehand-ai 的并发与 ACP 工具 ID 锚点；`atools hook parallel-patch` 仅薄委托到该脚本，不复制锚点。
 
 原版 Python/shell 脚本仍保留在 `~/.freehand/hooks`、`~/.agents/scripts` 与 `tests/baseline/`，作为 `scripts/diff-*.py` 的等价对拍基线，不再被活跃入口调用。
 

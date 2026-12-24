@@ -1,6 +1,6 @@
 # 0003: 剩余入口的迁移边界与收益评估
 
-状态: Accepted (第 1、2 项已落地；第 3 项暂不迁移)
+状态: Accepted (第 1、2 项已落地；第 3、4 项不迁移)
 
 ## 背景
 
@@ -53,6 +53,13 @@ PATH 前置 `find`/`grep`/`egrep`/`fgrep` shim 与 `link-agent-skills`。
 
 ## 后果
 
-- 上述三项不阻塞当前 `atools` 生效入口；README 的「覆盖范围与已知边界」列明现状。
+- 上述四项不阻塞当前 `atools` 生效入口；README 的「覆盖范围与已知边界」列明现状。
 - 第 1、2 项已承接为 `atools` 子命令并切换活跃入口，原版仅作 `tests/baseline/` 对拍基线；
   第 3 项仅在治理算法本身重构时重新评估。
+
+### 4. `freehand-parallel/patch.py`（不值得，一次性补丁）
+
+- 现状: `~/.agents/scripts/freehand-parallel/patch.py` 维护 freehand-ai 0.1.6 的一次性并发与 ACP 工具 ID 补丁锚点，
+  同一维护脚本承担 `--check` / `--ensure` / `--dry-run` / `--verify`，随 `on_session_start` 自动重打。
+- 结论: 锚点随上游版本变化而失效，复制进 Rust 会造成双份维护与对拍漂移；`atools hook parallel-patch`
+  收敛为薄委托入口，保持单一维护源与既有 hook 契约。
