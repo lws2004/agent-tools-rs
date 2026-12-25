@@ -22,11 +22,11 @@ ctx-route 改写命令与大输出取数的统一前端，经 `freehand mcp call
 ## 决策
 
 把 fhctx 前端移植为 Rust crate `fhctx`，挂到 `atools fhctx` 单一入口；
-`~/.local/bin/fhctx` 变为薄包装 `exec ~/.local/bin/atools fhctx "$@"`。
+`~/.local/bin/fhctx` 为 `~/.local/bin/atools` 硬链，argv0 直分发（首轮曾为薄包装，第三轮消除 bash 启动）；见「第二轮」「后果」节。
 
 - 纯 Rust 实现参数解析、JSON 拼装（`serde_json`）、cwd 前缀（`at-core::shlex::quote`）、
   SHA-256 缓存 hash（`sha2`）、spill 截断、外部路径暂存与 cache 命中校验，零内联 Python/jq 子进程；
-- 后端通道契约不变：仍经 `freehand mcp call <hub> <tool> <args>`，注入 `_cwd`，
+- 后端通道契约：首轮经 `freehand mcp call <hub> <tool> <args>` 并注入 `_cwd`；第二轮起直连常驻桥 Unix socket，仅 ACP 覆盖或不可用时回退 CLI，
   `ctx_info` 缓存与 `wrapper info` 漂移检测保持一致；
 - `crates/hook-ctx-route` 的 `CTX_CMD = "fhctx"` 与 `⟦CTX⟧` 改写建议无需改动；
 - `tests/baseline/fhctx.sh` 为对拍基线，`scripts/diff-fhctx.py` 用可控 fake `freehand`
