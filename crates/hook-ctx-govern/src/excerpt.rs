@@ -106,6 +106,10 @@ fn has_casefold_risky(text: &str) -> bool {
     RE_CASEFOLD_RISKY.is_match(text)
 }
 
+fn line_has_log_keyword(line: &str) -> bool {
+    LOG_KEYWORDS.is_match(line) || (!line.is_ascii() && has_casefold_risky(line))
+}
+
 pub fn log_like_output(text: &str) -> bool {
     if text.is_ascii() {
         if !has_log_keyword(text) {
@@ -115,7 +119,7 @@ pub fn log_like_output(text: &str) -> bool {
         return false;
     }
     let check = |line: &str| -> bool {
-        if !LOG_KEYWORDS.is_match(line) && !has_casefold_risky(line) {
+        if !line_has_log_keyword(line) {
             return false;
         }
         if RE_LOG_ZERO.is_match(line) {
@@ -195,7 +199,7 @@ pub fn content_kind_with_doc(text: &str, looks_doc: bool) -> ContentKind {
     if char_len(text) <= DOC_EXCERPT_MAX_CHARS as i64 && looks_doc {
         return ContentKind::Document;
     }
-    if RE_CONTENT_CODE.is_match(text) {
+    if CODE_KEYWORDS.is_match(text) && RE_CONTENT_CODE.is_match(text) {
         return ContentKind::Code;
     }
     ContentKind::Log
@@ -338,8 +342,6 @@ static RE_SKETCH_CODE: LazyLock<Regex> =
 static RE_SKETCH_IMPORT: LazyLock<Regex> = LazyLock::new(|| rx(r"(?m)^\s*(import |from )"));
 static RE_SKETCH_DECL: LazyLock<Regex> =
     LazyLock::new(|| rx(r"(?m)^\s*(export )?(async )?(function|class|def|const|interface|type) "));
-static RE_SKETCH_PASS: LazyLock<Regex> = LazyLock::new(|| rx(r"(?i)\b(PASS|passed)\b"));
-static RE_SKETCH_FAIL: LazyLock<Regex> = LazyLock::new(|| rx(r"(?i)\b(FAIL|failed)\b"));
 
 static CODE_KEYWORDS: LazyLock<AhoCorasick> = LazyLock::new(|| {
     AhoCorasick::builder()
@@ -354,17 +356,20 @@ static PASS_FAIL_KEYWORDS: LazyLock<AhoCorasick> = LazyLock::new(|| {
         .unwrap_or_else(|e| panic!("invalid pass/fail patterns: {e}"))
 });
 
+static RE_SKETCH_PASS_FAIL: LazyLock<Regex> =
+    LazyLock::new(|| rx(r"(?i)\b(PASS|passed|FAIL|failed)\b"));
+
 pub fn shape_sketch(text: &str) -> String {
-    let lines: Vec<&str> = text.split('\n').collect();
-    let mut parts: Vec<String> = vec![format!("{} 行", lines.len())];
-    let errs = if has_log_keyword(text) {
-        lines
-            .iter()
-            .filter(|l| LOG_KEYWORDS.is_match(l) && RE_SKETCH_ERR.is_match(l))
-            .count()
-    } else {
-        0
-    };
+    let errs_possible = has_log_keyword(text) || (!text.is_ascii() && has_casefold_risky(text));
+    let mut line_count = 0usize;
+    let mut errs = 0usize;
+    for line in text.split('\n') {
+        line_count += 1;
+        if errs_possible && RE_SKETCH_ERR.is_match(line) {
+            errs += 1;
+        }
+    }
+    let mut parts: Vec<String> = vec![format!("{line_count} 行")];
     if errs > 0 {
         parts.push(format!("{errs} 行报错/警告"));
     }
@@ -384,9 +389,15 @@ pub fn shape_sketch(text: &str) -> String {
         let imports = RE_SKETCH_IMPORT.find_iter(text).count();
         let decls = RE_SKETCH_DECL.find_iter(text).count();
         parts.push(format!("代码/import {imports} / 声明 {decls}"));
-    } else if PASS_FAIL_KEYWORDS.is_match(text) {
-        let passed = RE_SKETCH_PASS.find_iter(text).count();
-        let failed = RE_SKETCH_FAIL.find_iter(text).count();
+    } else if PASS_FAIL_KEYWORDS.is_match(text) || (!text.is_ascii() && has_casefold_risky(text)) {
+        let mut passed = 0usize;
+        let mut failed = 0usize;
+        for m in RE_SKETCH_PASS_FAIL.find_iter(text) {
+            match m.as_str().as_bytes().first().copied() {
+                Some(b'P') | Some(b'p') => passed += 1,
+                _ => failed += 1,
+            }
+        }
         if passed > 0 || failed > 0 {
             parts.push(format!("测试 PASS {passed} / FAIL {failed}"));
         }

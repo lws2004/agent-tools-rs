@@ -6,7 +6,7 @@ use crate::args::GovArgs;
 use crate::excerpt::*;
 use crate::text::*;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub fn has_trigger_marker(items: &[Value]) -> bool {
@@ -173,6 +173,7 @@ pub fn governable_stats_both(
     excluded: &HashSet<String>,
     min_chars: i64,
     doc_exempt_max_tokens: i64,
+    mut doc_cache: Option<&mut HashMap<String, bool>>,
 ) -> ((i64, i64), (i64, i64)) {
     let mut ex_count = 0i64;
     let mut ex_chars = 0i64;
@@ -189,8 +190,22 @@ pub fn governable_stats_both(
             if min_chars > 0 && n <= min_chars {
                 continue;
             }
-            if doc_exempt_max_tokens > 0 && is_doc_exempt_output(&content, doc_exempt_max_tokens) {
-                continue;
+            if doc_exempt_max_tokens > 0 && chars_to_tokens(n) <= doc_exempt_max_tokens {
+                let cid = item.get("call_id").and_then(Value::as_str);
+                let looks_doc = match (doc_cache.as_deref_mut(), cid) {
+                    (Some(cache), Some(cid)) => match cache.get(cid) {
+                        Some(v) => *v,
+                        None => {
+                            let v = looks_like_document(&content);
+                            cache.insert(cid.to_string(), v);
+                            v
+                        }
+                    },
+                    _ => looks_like_document(&content),
+                };
+                if looks_doc {
+                    continue;
+                }
             }
             all_count += 1;
             all_chars += n;
@@ -246,7 +261,7 @@ pub fn should_compact(
     let keep_small = keep_small_chars(args.keep_small_tokens);
     let doc_ex = doc_exempt_max_tokens(args.doc_exempt_max_tokens);
     let ((output_count, output_chars), _) =
-        governable_stats_both(items, excluded_ids, keep_small, doc_ex);
+        governable_stats_both(items, excluded_ids, keep_small, doc_ex, None);
     should_compact_with(
         items,
         args,

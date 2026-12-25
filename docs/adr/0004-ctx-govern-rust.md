@@ -53,8 +53,20 @@
 薄 Python 语义适配（`py_splitlines` 按 `\n`/`\r\n`/`\r` 切分、`plain_text`、`clip`）未找到对等 crate，
 保留小函数并由对拍脚本约束行为。
 
+## 第二轮热路径优化（2026-12-25）
+
+- `content_kind` / `shape_sketch` 用 `aho-corasick` 做关键词预筛，判定仍由 `regex` 完成；PASS/FAIL 合并为一次
+  正则扫描；字符截取用零拷贝切片，避免逐条复制；
+- `stats` 阶段把每个输出的文档形态判定（`looks_like_document`）写入缓存，`classify` 阶段复用，消除同一输出
+  重复检测；`governable_stats_both` 单次遍历同时产出排除后与全量两套体量；
+- `compact_data` 取走 items 避免深拷贝、`output_payload` 改 `Cow` 借用、增量累计 `content_chars_after`
+  （仅重算被改写项）、去除无用类型 String 分配；
+- `journal_tokens` 逆序扫描仅解析含 model_call 的行；会话 config 单次读取复用；
+- 实测 13.5ms → 11.8ms（464KB 会话），启动基线对照：最小 Rust 二进制 3.0ms、`/usr/bin/true` 1.9ms、
+  `atools --version` 4.0ms，剩余耗时已集中在进程启动、transcript 解析与必要的摘录生成。
+
 ## 后果
 
-- 单次 hook 159.9ms → 13.5ms（约 11.8x；3MB 会话 10.4ms，非 replied/done 4.1ms），每天交互尾延迟累计省 10–20s；进程启动即返回的路径（非 replied/done）≈4ms；
+- 单次 hook 159.9ms → 11.8ms（约 13.6x；3MB 会话 10.6ms，非 replied/done 3.9ms ≈ Rust 进程启动基线），每天交互尾延迟累计省 10–20s；进程启动即返回的路径（非 replied/done）≈4ms；
 - 上下文治理算法与入口单源：Python 原版仅存 `tests/baseline/` 对拍基线，skill 手动流程改指 `atools ctx-govern`；
 - 放弃 0003「不迁移第 3 项」的结论，其余边界（第 4 项 patch.py）不变。

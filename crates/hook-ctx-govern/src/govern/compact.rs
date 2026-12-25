@@ -198,8 +198,15 @@ pub fn compact_data(
     let excluded_ids: HashSet<String> = recent_tool_ids.union(&protected_ids).cloned().collect();
     let keep_small = keep_small_chars(args.keep_small_tokens);
     let doc_ex = doc_exempt_max_tokens(args.doc_exempt_max_tokens);
-    let ((ex_count, ex_chars), (_, obs_nominal_chars)) =
-        governable_stats_both(items, &excluded_ids, keep_small, doc_ex);
+    // stats 阶段把文档形态判定写入缓存，classify 阶段复用（避免同一输出重复 looks_like_document）。
+    let mut doc_cache: HashMap<String, bool> = HashMap::new();
+    let ((ex_count, ex_chars), (_, obs_nominal_chars)) = governable_stats_both(
+        items,
+        &excluded_ids,
+        keep_small,
+        doc_ex,
+        Some(&mut doc_cache),
+    );
     let (reasons, tier) = should_compact_with(
         items,
         args,
@@ -252,7 +259,11 @@ pub fn compact_data(
             let has_sidecar_marker = payload.contains(SIDECAR_MARKER);
             let need_looks_doc = doc_len_ok
                 || (n > keep_small && !has_sidecar_marker && n <= DOC_EXCERPT_MAX_CHARS as i64);
-            let looks_doc = need_looks_doc && looks_like_document(&payload);
+            let looks_doc = need_looks_doc
+                && doc_cache
+                    .get(call_id)
+                    .copied()
+                    .unwrap_or_else(|| looks_like_document(&payload));
             if doc_len_ok && looks_doc {
                 doc_exempt_ids.insert(call_id.to_string());
             } else if n <= keep_small {
@@ -320,42 +331,54 @@ pub fn compact_data(
     let mut sidecared = 0i64;
     let mut args_shrunk = 0i64;
     let total_before = items.len();
+    // 增量累计 kept 的上下文体量：未修改项复用 item_chars，仅对改写项重新计量。
+    let mut content_chars_after = 0i64;
 
     for (index, mut item) in original_items.into_iter().enumerate() {
         if !item.is_object() {
             kept.push(item);
+            content_chars_after += item_chars[index];
             continue;
         }
         if keep_ids.contains(&index) {
             if is_user_item(&item) {
-                trim_user_context(&mut item);
-                if has_trigger_marker(&[item.clone()]) {
+                let changed = trim_user_context(&mut item);
+                if has_trigger_marker(std::slice::from_ref(&item)) {
                     continue;
                 }
+                content_chars_after += if changed {
+                    item_context_chars(&item)
+                } else {
+                    item_chars[index]
+                };
+            } else {
+                content_chars_after += item_chars[index];
             }
             kept.push(item);
             continue;
         }
-        let typ = item
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        if typ == "function_call" || typ == "function_call_output" {
+        let typ = item.get("type").and_then(Value::as_str).unwrap_or("");
+        let is_call = typ == "function_call";
+        let is_output = typ == "function_call_output";
+        let is_reasoning = typ == "reasoning";
+        if is_call || is_output {
             if let Some(cid) = item.get("call_id").and_then(Value::as_str) {
                 if recent_tool_ids.contains(cid) {
                     kept.push(item);
+                    content_chars_after += item_chars[index];
                     continue;
                 }
             }
         }
-        if typ == "function_call" {
+        if is_call {
             let call_id = item_call_id(&item).unwrap_or_default();
             if protected_ids.contains(&call_id) {
                 kept.push(item);
+                content_chars_after += item_chars[index];
                 continue;
             }
             if retained_output_ids.contains(&call_id) || ccr_only {
+                let mut modified = false;
                 if !discard_only
                     && shrink_call_arguments(
                         &mut item,
@@ -366,6 +389,7 @@ pub fn compact_data(
                     )
                 {
                     args_shrunk += 1;
+                    modified = true;
                     if let Some(e) = obs_action_counts
                         .iter_mut()
                         .find(|(k, _)| k == "args_shrunk")
@@ -373,17 +397,23 @@ pub fn compact_data(
                         e.1 += 1;
                     }
                 }
+                content_chars_after += if modified {
+                    item_context_chars(&item)
+                } else {
+                    item_chars[index]
+                };
                 kept.push(item);
                 continue;
             }
             if discard_only {
                 kept.push(item);
+                content_chars_after += item_chars[index];
                 continue;
             }
             removed_calls.push(call_id);
             continue;
         }
-        if typ == "function_call_output" {
+        if is_output {
             let call_id = item
                 .get("call_id")
                 .and_then(Value::as_str)
@@ -391,21 +421,30 @@ pub fn compact_data(
                 .to_string();
             if protected_ids.contains(&call_id) {
                 kept.push(item);
+                content_chars_after += item_chars[index];
                 continue;
             }
             if existing_sidecar_ids.contains(&call_id) {
                 kept.push(item);
+                content_chars_after += item_chars[index];
                 continue;
             }
             if let Some(first) = dup_target.get(&call_id) {
                 let pointer = pointer_by_call.get(first).cloned().unwrap_or_default();
+                let mut modified = false;
                 if args.apply && !pointer.is_empty() {
                     set_output_payload(
                         &mut item,
                         &format!("[与 {first} 的输出完全相同：{pointer}；如需原文请按指针回读]"),
                     );
                     deduped += 1;
+                    modified = true;
                 }
+                content_chars_after += if modified {
+                    item_context_chars(&item)
+                } else {
+                    item_chars[index]
+                };
                 kept.push(item);
                 continue;
             }
@@ -443,30 +482,35 @@ pub fn compact_data(
                     .unwrap_or(ContentKind::Log);
                 let new_payload = excerpt_with_pointer_kind(&payload, keep_chars, &pointer, kind);
                 set_output_payload(&mut item, &new_payload);
+                content_chars_after += item_context_chars(&item);
                 kept.push(item);
                 sidecared += 1;
                 continue;
             }
             if small_ids.contains(&call_id) || doc_exempt_ids.contains(&call_id) {
                 kept.push(item);
+                content_chars_after += item_chars[index];
                 continue;
             }
             if ccr_only || discard_only {
                 kept.push(item);
+                content_chars_after += item_chars[index];
                 continue;
             }
             removed_outputs.push(call_id);
             continue;
         }
-        if typ == "reasoning" || is_developer_progress(&item) {
+        if is_reasoning || is_developer_progress(&item) {
             if ccr_only {
                 kept.push(item);
+                content_chars_after += item_chars[index];
                 continue;
             }
             removed_other += 1;
             continue;
         }
         kept.push(item);
+        content_chars_after += item_chars[index];
     }
 
     let removed_calls_set: HashSet<String> = removed_calls.iter().cloned().collect();
@@ -504,9 +548,8 @@ pub fn compact_data(
         return Ok((None, Some("修剪未减少条目".to_string())));
     }
 
-    let content_chars_after: i64 = kept.iter().map(item_context_chars).sum();
     let governable_after = if args.apply {
-        governable_stats_both(&kept, &excluded_ids, keep_small, doc_ex)
+        governable_stats_both(&kept, &excluded_ids, keep_small, doc_ex, None)
             .0
              .1
     } else {
