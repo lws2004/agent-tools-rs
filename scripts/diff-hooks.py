@@ -19,7 +19,6 @@ RUST = str(Path(__file__).resolve().parent.parent / "target/debug/atools")
 if "--rust-bin" in sys.argv:
     RUST = sys.argv[sys.argv.index("--rust-bin") + 1]
 PYTHON = sys.executable
-LANG_PY = str(HOME / ".freehand/hooks/lang.py")
 LEDGER_PY = str(HOME / ".freehand/hooks/output-ledger.py")
 AUTOLINK_PY = str(HOME / ".freehand/hooks/skill-autolink.py")
 LINK_SH = str(HOME / ".agents/scripts/link-agent-skills.sh")
@@ -70,8 +69,6 @@ def setup_lang_fixture(home):
     disc = home / ".agents/discipline"
     disc.mkdir(parents=True)
     shutil.copy(HOME / ".agents/discipline/global-discipline.md", disc / "global-discipline.md")
-    shutil.copy(HOME / ".agents/discipline/language_source.py", disc / "language_source.py")
-    (home / ".agents/skills").mkdir(parents=True)
     sessions = home / ".freehand/sessions"
     (sessions / "s1").mkdir(parents=True)
     (sessions / "s1/prompt.md").write_text("你好\n", encoding="utf-8")
@@ -83,7 +80,6 @@ def setup_lang_fixture(home):
         "<!-- lang-near:start -->\n[lang-near] old\n<!-- lang-near:end -->\n",
         encoding="utf-8",
     )
-    (sessions / "s3").mkdir(parents=True)
     (sessions / "s4").mkdir(parents=True)
     (sessions / "s4/prompt.md").write_text("x\n<!-- lang-near:start -->\nstray\n", encoding="utf-8")
     (sessions / "s5").mkdir(parents=True)
@@ -92,61 +88,134 @@ def setup_lang_fixture(home):
         "<!-- language-anchor:start -->\nb\n<!-- language-anchor:end -->\n",
         encoding="utf-8",
     )
-    (home / ".freehand/AGENTS.md").write_text("# Agents\n\n内容\n", encoding="utf-8")
+    (home / ".freehand/AGENTS.md").write_text(
+        "# Agents\n\n内容\n\n<!-- lang-near:start -->\n[lang-near] old\n<!-- lang-near:end -->\n",
+        encoding="utf-8",
+    )
+
+
+DRIFT_TEXT = (
+    "Let me check the parser again. The current implementation seems wrong because it "
+    "drops trailing tokens, and I need to verify how the caller handles the fallback path in that case."
+)
+OK_TEXT = "我先看一下解析器的实现，当前看起来有问题：它会丢掉尾部 token。需要确认调用方在 fallback 路径下怎么处理，然后再决定改哪里。"
+
+
+def write_journal(session, entries):
+    log = session / "log"
+    log.mkdir(parents=True, exist_ok=True)
+    with (log / "journal.jsonl").open("a", encoding="utf-8") as f:
+        for turn, text in entries:
+            f.write(json.dumps({"ts": 1, "turn": turn, "kind": "reasoning", "text": text}) + "\n")
+
+
+def write_transcript(session, items):
+    (session / "transcript.json").write_text(json.dumps({"items": items}, ensure_ascii=False), encoding="utf-8")
+
+
+def read_transcript(session):
+    return json.loads((session / "transcript.json").read_text(encoding="utf-8"))["items"]
 
 
 def test_lang():
+    """hook lang 新行为: --clean 清旧注入、--check 幂等、post_turn 漂移检测/注入/去重/恢复重提醒。"""
     failed = 0
-    py_home = Path(tempfile.mkdtemp(prefix="fh-lang-py-"))
-    rs_home = Path(tempfile.mkdtemp(prefix="fh-lang-rs-"))
+    home = Path(tempfile.mkdtemp(prefix="fh-lang-"))
     try:
-        for h in (py_home, rs_home):
-            setup_lang_fixture(h)
-        env_py = base_env(py_home)
-        env_rs = base_env(rs_home)
-        # --check
-        a = run([PYTHON, LANG_PY, "--check"], env_py)
-        b = run([RUST, "hook", "lang", "--check"], env_rs)
-        if a != b:
+        setup_lang_fixture(home)
+        env = base_env(home)
+        rels = [f".freehand/sessions/{s}/prompt.md" for s in ("s1", "s2", "s4", "s5")] + [".freehand/AGENTS.md"]
+
+        rc, out, _ = run([RUST, "hook", "lang", "--check"], env)
+        if rc != 1 or "残留旧语言注入: prompt.md 3 个 | AGENTS.md 1 个" not in out:
             failed += 1
-            print(f"DIFF lang --check:\n  py  ={a}\n  rust={b}")
-        # --all
-        a = run([PYTHON, LANG_PY, "--all"], env_py)
-        b = run([RUST, "hook", "lang", "--all"], env_rs)
-        if a != b:
+            print(f"FAIL lang --check: rc={rc} out={out!r}")
+
+        rc, out, _ = run([RUST, "hook", "lang", "--clean"], env)
+        if rc != 0 or "已清理旧语言注入: prompt.md 3 个 | AGENTS.md 1 个" not in out:
             failed += 1
-            print(f"DIFF lang --all:\n  py  ={a}\n  rust={b}")
-        rels = [f".freehand/sessions/{s}/prompt.md" for s in ("s1", "s2", "s3", "s4", "s5")] + [".freehand/AGENTS.md"]
-        failed += diff_snapshot("lang --all", snapshot(py_home, rels), snapshot(rs_home, rels))
-        # 幂等再跑 --check
-        a = run([PYTHON, LANG_PY, "--check"], env_py)
-        b = run([RUST, "hook", "lang", "--check"], env_rs)
-        if a != b:
+            print(f"FAIL lang --clean: rc={rc} out={out!r}")
+        snap = snapshot(home, rels)
+        expect = {
+            ".freehand/sessions/s1/prompt.md": "你好\n",
+            ".freehand/sessions/s2/prompt.md": "abc\n",
+            ".freehand/sessions/s4/prompt.md": "x\nstray\n",
+            ".freehand/sessions/s5/prompt.md": "",
+            ".freehand/AGENTS.md": "# Agents\n\n内容\n",
+        }
+        if snap != expect:
             failed += 1
-            print(f"DIFF lang --check(2):\n  py  ={a}\n  rust={b}")
-        # hook 模式 stdin
-        (py_home / ".freehand/sessions/s6").mkdir(parents=True)
-        (py_home / ".freehand/sessions/s6/prompt.md").write_text("fresh\n", encoding="utf-8")
-        (rs_home / ".freehand/sessions/s6").mkdir(parents=True)
-        (rs_home / ".freehand/sessions/s6/prompt.md").write_text("fresh\n", encoding="utf-8")
-        ev = json.dumps({"event": "on_session_start", "session": "s6"})
-        a = run([PYTHON, LANG_PY], env_py, stdin=ev)
-        b = run([RUST, "hook", "lang"], env_rs, stdin=ev)
-        if a != b:
+            print(f"FAIL lang --clean snapshot:\n  got   ={snap}\n  expect={expect}")
+
+        rc, out, _ = run([RUST, "hook", "lang", "--check"], env)
+        if rc != 0 or "残留旧语言注入: prompt.md 0 个 | AGENTS.md 0 个" not in out:
             failed += 1
-            print(f"DIFF lang hook:\n  py  ={a}\n  rust={b}")
-        rels2 = [".freehand/sessions/s6/prompt.md"]
-        failed += diff_snapshot("lang hook", snapshot(py_home, rels2), snapshot(rs_home, rels2))
-        # 非法 stdin / 未知 session
-        for payload in ("not-json", "{}", json.dumps({"session": "missing"})):
-            a = run([PYTHON, LANG_PY], env_py, stdin=payload)
-            b = run([RUST, "hook", "lang"], env_rs, stdin=payload)
-            if a != b:
+            print(f"FAIL lang --check(2): rc={rc} out={out!r}")
+
+        # hook 模式: 漂移注入 / 去重 / 恢复后重新提醒
+        s7 = home / ".freehand/sessions/s7"
+        s7.mkdir(parents=True)
+        write_transcript(s7, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
+        write_journal(s7, [(1, DRIFT_TEXT)])
+        ev = json.dumps({"event": "post_turn", "session": "s7"})
+        rc, out, err = run([RUST, "hook", "lang"], env, stdin=ev)
+        items = read_transcript(s7)
+        if rc != 0 or out or err or len(items) != 2:
+            failed += 1
+            print(f"FAIL lang drift inject: rc={rc} out={out!r} err={err!r} items={items}")
+        else:
+            added = items[1]
+            text = added.get("content", [{}])[0].get("text", "")
+            if added.get("role") != "user" or "<system-reminder>" not in text or "中文" not in text:
                 failed += 1
-                print(f"DIFF lang stdin {payload!r}:\n  py  ={a}\n  rust={b}")
+                print(f"FAIL lang drift reminder shape: {added}")
+        state = s7 / ".state/lang_drift.json"
+        if not state.is_file() or '"reminded_turn":1' not in state.read_text().replace(" ", ""):
+            failed += 1
+            print(f"FAIL lang state: {state.read_text() if state.is_file() else 'MISSING'}")
+
+        # 同一漂移未恢复: 不重复
+        run([RUST, "hook", "lang"], env, stdin=ev)
+        if len(read_transcript(s7)) != 2:
+            failed += 1
+            print("FAIL lang dedupe: repeated injection")
+        # 恢复(中文) -> state 复位; 模拟 freehand 追加新消息
+        write_journal(s7, [(2, OK_TEXT)])
+        run([RUST, "hook", "lang"], env, stdin=ev)
+        if '"reminded_turn":null' not in state.read_text().replace(" ", ""):
+            failed += 1
+            print(f"FAIL lang state reset: {state.read_text()}")
+        items = read_transcript(s7)
+        items.append({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "好的"}]})
+        write_transcript(s7, items)
+        # 再次漂移: 重新提醒
+        write_journal(s7, [(3, DRIFT_TEXT)])
+        run([RUST, "hook", "lang"], env, stdin=ev)
+        if len(read_transcript(s7)) != 4:
+            failed += 1
+            print(f"FAIL lang re-remind: items={len(read_transcript(s7))}")
+
+        # 非 post_turn 事件不动作; 非法 stdin 容错
+        s8 = home / ".freehand/sessions/s8"
+        s8.mkdir(parents=True)
+        write_transcript(s8, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]}])
+        write_journal(s8, [(1, DRIFT_TEXT)])
+        run([RUST, "hook", "lang"], env, stdin=json.dumps({"event": "on_session_start", "session": "s8"}))
+        if len(read_transcript(s8)) != 1:
+            failed += 1
+            print("FAIL lang on_session_start should not inject")
+        for payload in ("not-json", "{}", json.dumps({"event": "post_turn", "session": "missing"})):
+            rc, out, err = run([RUST, "hook", "lang"], env, stdin=payload)
+            if rc != 0 or out or err:
+                failed += 1
+                print(f"FAIL lang stdin {payload!r}: rc={rc} out={out!r} err={err!r}")
+        # --help 返回 0
+        rc, out, _ = run([RUST, "hook", "lang", "--help"], env)
+        if rc != 0 or "用法" not in out:
+            failed += 1
+            print(f"FAIL lang --help: rc={rc} out={out!r}")
     finally:
-        shutil.rmtree(py_home, ignore_errors=True)
-        shutil.rmtree(rs_home, ignore_errors=True)
+        shutil.rmtree(home, ignore_errors=True)
     return failed
 
 

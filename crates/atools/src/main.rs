@@ -59,7 +59,7 @@ shim 命令（跨 agent 共享的 PATH 兼容层）:
   link-agent-skills  把 ~/.agents/skills 同步为各 agent 技能目录软链
 
 hook 命令（freehand 会话 hook）:
-  lang             语言两层注入（on_session_start）
+  lang             思考漂移兜底（post_turn）
   skill-autolink   技能软链投影（on_session_start）
   output-ledger    输出字节台账（post_bash）
   ctx-route        上下文洪水命令路由（pre_bash）
