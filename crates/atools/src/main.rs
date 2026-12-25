@@ -88,6 +88,9 @@ fn main() {
     let rest = &argv[1..];
 
     // argv0 分发：以 shim 名命名调用时直接走对应能力。
+    if prog == "fhctx" {
+        std::process::exit(fhctx::run(rest));
+    }
     if let Some(code) = shim_dispatch(&prog, rest) {
         std::process::exit(code);
     }

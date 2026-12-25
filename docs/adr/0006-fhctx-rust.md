@@ -32,10 +32,27 @@ ctx-route 改写命令与大输出取数的统一前端，经 `freehand mcp call
 - `tests/baseline/fhctx.sh` 为对拍基线，`scripts/diff-fhctx.py` 用可控 fake `freehand`
   逐项比较 rc/stdout/stderr 与实际传给 MCP 的 JSON 参数，覆盖 36 条用例。
 
+## 第二轮：直连常驻桥 Unix socket（2026-12-25）
+
+首轮 Rust 化后 `fhctx exec` 降到 ~80ms，剩余开销几乎全在 `freehand mcp call` 的 `magpie` + Python CLI 转发层（实测 63–65ms）。
+`freehand` 对 `persistent: true` 的 stdio MCP server 在 `~/.freehand/mcp/<name>-<sig>.sock` 上维持常驻 JSON 行代理，
+协议为 `{"op":"call","tool":name,"arguments":obj,"timeout":600}` → `{"result":{"content":[{"type":"text","text":...}]}}`。
+
+Rust 前端新增直连快路径：
+- 按 `~/.freehand/config.json` + `freehand/mcp.py:_socket_path` 等价规则派生 socket 签名（Python `json.dumps(sort_keys=True)` 的 `", "` / `": "` 分隔符与 `${NAME}` 展开必须逐字对齐，否则签名哈希不同）；
+- 仅当 `persistent: true`、无 `url`、socket 存在且会话无 ACP 绑定覆盖（`FREEHAND_SESSION/.state/acp-mcp.json`）时直连；其余回退 `freehand mcp call`；
+- 直连失败（连接/协议/超时）一律透明回退，不引入新失败模式。
+
+实测单次 `ctx_execute` 往返 63.5ms → 4.0ms，`fhctx exec` 80ms → 18.4ms。
+第三轮把 `~/.local/bin/fhctx` 由 bash 薄包装改为与 `atools` 硬链、由 argv0 分发直入 `fhctx::run`，
+消除 bash 进程启动（~8ms），`fhctx exec` 最终 10.7ms；相对最初的 bash+Python 版 237ms 约 22x，
+与最小二进制启动基线 `atools --version` 4.2ms 相差 ~6.5ms（配置/缓存读取 + socket 往返 + 输出封装）。
+
+
 ## 结果
 
 - 全流程 `fhctx exec` 237ms → 79.9ms（约 3.0x），`--help` 22.7ms → 11.1ms，
-  `selftest` 95.2ms → 12.5ms；剩余约 65ms 为 magpie 常驻桥往返下限。
+  `selftest` 95.2ms → 12.5ms；第二轮直连 socket 后进一步降至 18.4ms，见上节。
 - 对拍中发现并修正原版与迁移的差异点：无参帮助应写 stderr 且退出 1；
   `printf %q` 对无特殊字符 cwd 不加引号；bash `$(cat)` 去掉尾换行；
   外部文件暂存根取 `PWD` 而非 `$HOME` 目录。
