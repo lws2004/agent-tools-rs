@@ -142,13 +142,35 @@ def main():
                     r.set_state(state)
             a = runners["py"].check(command, session)
             b = runners["rs"].check(command, session)
+            # 新版修正：--check 为只读判定，不写试探状态。
+            sa, sb = runners["py"].read_state(), runners["rs"].read_state()
+            if sb != {}:
+                failed += 1
+                print(f"DIFF {name} check-readonly state: rust={sb}")
+            if name == "cmd-probation-on-2":
+                # 原版靠 --check 污染状态实现第二次拦截，新版 --check 只读故继续放行。
+                if b != (0, "ALLOW", ""):
+                    failed += 1
+                    print(f"DIFF {name} check-readonly: rust={b}")
+                continue
             if a != b:
                 failed += 1
                 print(f"DIFF {name}:\n  py  ={a}\n  rust={b}")
-            sa, sb = runners["py"].read_state(), runners["rs"].read_state()
-            if sa != sb:
-                failed += 1
-                print(f"DIFF {name} state:\n  py  ={sa}\n  rust={sb}")
+        # 新版修正：--check 为只读判定，不写试探计数；非法 session 拒绝。
+        for r in runners.values():
+            r.set_cfg({"command_probation": 1})
+            r.set_state({})
+        s1 = "s-check-readonly"
+        a = runners["rs"].check(NORMAL, s1)
+        b = runners["rs"].check(NORMAL, s1)
+        st = runners["rs"].read_state()
+        if a != b or st:
+            failed += 1
+            print(f"DIFF check-readonly: a={a} b={b} state={st}")
+        bad = runners["rs"].check(NORMAL, "../escape")
+        if bad[0] != 2:
+            failed += 1
+            print(f"DIFF invalid-session: {bad}")
         # hook 模式（stdin event）
         hook_cases = [
             ("hook-block", {"command_probation": 1}, {"command": NORMAL, "session": "h1"}),

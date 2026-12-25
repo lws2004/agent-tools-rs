@@ -12,7 +12,7 @@ mod ts_guard;
 
 use at_core::{pathutil, re, shlex};
 use fancy_regex::Regex;
-use ledger::{command_probation, ledger_verdict, script_allows, shape_probe_allow};
+use ledger::{ledger_verdict, policy, script_allows, shape_probe_allow};
 use scripts::{
     ast_clears_wrapped, cd_target_for, curl_wget_match, find_block_reason, grep_block_reason,
     heredoc_body, is_safe_curl_wget, is_small_file_dump, lang_of, leading_cwd, mask_quoted,
@@ -281,7 +281,7 @@ pub fn is_flooding(segment: &str, cwd: Option<&str>, session: Option<&str>) -> b
         if let Some(v) = ledger_verdict(segment) {
             return !v;
         }
-        return !shape_probe_allow(segment, session, command_probation());
+        return !shape_probe_allow(segment, session, policy().3);
     }
     false
 }
@@ -574,7 +574,7 @@ fn event_from_stdin() -> (String, Option<String>) {
     let session = obj
         .get("session")
         .and_then(|v| v.as_str())
-        .filter(|s| !s.trim().is_empty())
+        .filter(|s| pathutil::valid_session_id(s))
         .map(|s| s.to_string());
     (command, session)
 }
@@ -602,7 +602,12 @@ pub fn run(args: &[String]) -> i32 {
                     eprintln!("ctx-route: error: argument --session: expected one argument");
                     return 2;
                 }
-                session = Some(args[i + 1].clone());
+                let sid = &args[i + 1];
+                if !pathutil::valid_session_id(sid) {
+                    eprintln!("ctx-route: error: invalid session id {sid:?}");
+                    return 2;
+                }
+                session = Some(sid.clone());
                 i += 2;
             }
             other => {
@@ -620,7 +625,9 @@ pub fn run(args: &[String]) -> i32 {
     if command.trim().is_empty() {
         return 0;
     }
-    let reason = reason_for(&command, 0, session.as_deref());
+    // --check 是人工只读判定，不写真实会话台账/试探计数。
+    let session = if is_check { None } else { session.as_deref() };
+    let reason = reason_for(&command, 0, session);
     let reason = reason.map(|r| r.replace(PH_CTX, CTX_CMD));
     match reason {
         None => {

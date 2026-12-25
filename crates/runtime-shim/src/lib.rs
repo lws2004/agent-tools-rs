@@ -356,6 +356,9 @@ pub fn run(args: &[String]) -> i32 {
     if args
         .first()
         .is_some_and(|s| matches!(s.as_str(), "-h" | "--help" | "help"))
+        || args
+            .get(1)
+            .is_some_and(|s| matches!(s.as_str(), "-h" | "--help" | "help"))
     {
         print!("{HELP}");
         return 0;

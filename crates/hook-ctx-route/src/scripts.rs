@@ -414,21 +414,18 @@ fn is_bounded_read(body: &str) -> bool {
     if unbounded == 1 {
         if let Some(assign) = re::captures(&READ_ASSIGN, body) {
             if let Some(name) = assign.get(1).map(|m| m.as_str()) {
-                let sliced_pat = format!(r"\b{}\s*\[\s*:\s*(\d+)\s*\]", name);
-                let bare_pat = format!(r"print\s*\(\s*{}\s*\)", name);
-                if let Ok(sliced) = Regex::new(&sliced_pat) {
-                    if let Ok(bare) = Regex::new(&bare_pat) {
-                        if let Some(sc) = re::captures(&sliced, body) {
-                            let limit_ok = sc
-                                .get(1)
-                                .and_then(|m| m.as_str().parse::<i64>().ok())
-                                .map(|v| v <= BOUND_MAX)
-                                .unwrap_or(false);
-                            if limit_ok && !re::is_match(&bare, body) {
-                                unbounded = 0;
-                                bounded += 1;
-                            }
-                        }
+                let esc = regex::escape(name);
+                let sliced = re::compile(&format!(r"\b{}\s*\[\s*:\s*(\d+)\s*\]", esc));
+                let bare = re::compile(&format!(r"print\s*\(\s*{}\s*\)", esc));
+                if let Some(sc) = re::captures(&sliced, body) {
+                    let limit_ok = sc
+                        .get(1)
+                        .and_then(|m| m.as_str().parse::<i64>().ok())
+                        .map(|v| v <= BOUND_MAX)
+                        .unwrap_or(false);
+                    if limit_ok && !re::is_match(&bare, body) {
+                        unbounded = 0;
+                        bounded += 1;
                     }
                 }
             }
@@ -495,14 +492,12 @@ fn is_small_patch(body: &str, cwd: Option<&str>) -> bool {
     for caps in re::captures_iter(&PRINT_CALL, body) {
         let args = caps.get(1).map(|m| m.as_str()).unwrap_or("");
         for v in &read_vars {
-            let word_pat = format!(r"\b{}\b", v);
-            let slice_pat = format!(r"\b{}\s*\[\s*(?:\d+\s*)?:\s*(?:\d+)?\s*\]", v);
-            let has_word = Regex::new(&word_pat)
-                .map(|r| re::is_match(&r, args))
-                .unwrap_or(false);
-            let has_slice = Regex::new(&slice_pat)
-                .map(|r| re::is_match(&r, args))
-                .unwrap_or(false);
+            let esc = regex::escape(v);
+            let has_word = re::is_match(&re::compile(&format!(r"\b{}\b", esc)), args);
+            let has_slice = re::is_match(
+                &re::compile(&format!(r"\b{}\s*\[\s*(?:\d+\s*)?:\s*(?:\d+)?\s*\]", esc)),
+                args,
+            );
             if has_word && !has_slice {
                 return false;
             }

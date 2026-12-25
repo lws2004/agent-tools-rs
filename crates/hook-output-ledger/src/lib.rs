@@ -125,15 +125,18 @@ fn find_output_for(sid: &str, command: &str) -> Option<PathBuf> {
     }
     let want = command.trim();
     for (f, _) in output_files(&out_dir).into_iter().take(40) {
-        let content = match std::fs::read(&f) {
-            Ok(c) => String::from_utf8_lossy(&c).into_owned(),
+        // 与原版一致只读首行，避免把大输出文件全文读进内存。
+        let first = match std::fs::File::open(&f) {
+            Ok(file) => {
+                use std::io::{BufRead, BufReader};
+                let mut line = String::new();
+                match BufReader::new(file).read_line(&mut line) {
+                    Ok(_) => line.trim_end_matches('\n').to_string(),
+                    Err(_) => continue,
+                }
+            }
             Err(_) => continue,
         };
-        let first = content
-            .split('\n')
-            .next()
-            .unwrap_or("")
-            .trim_end_matches('\n');
         if let Some(rest) = first.strip_prefix("$ ") {
             if rest.trim() == want {
                 return Some(f);
@@ -249,8 +252,11 @@ fn ap_sieve_id(cwd: &str) -> String {
     }
     metas.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
     for (meta, _) in metas {
-        let text = match std::fs::read_to_string(&meta) {
-            Ok(t) => t,
+        // 单个 meta.json 通常很小，但防御性设上限，避免异常大文件拖慢 hook。
+        use std::io::Read;
+        let mut text = String::new();
+        match std::fs::File::open(&meta).and_then(|f| f.take(64 * 1024).read_to_string(&mut text)) {
+            Ok(_) => {}
             Err(_) => continue,
         };
         let d: Value = match serde_json::from_str(&text) {
@@ -324,10 +330,15 @@ fn update_session_state(sid: &str, size: u64) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let tmp = path.with_extension("tmp");
+    let tmp = path.with_file_name(format!(
+        "{}.tmp",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    ));
     if let Ok(text) = serde_json::to_string(&Value::Object(state)) {
         if std::fs::write(&tmp, text).is_ok() {
             let _ = std::fs::rename(&tmp, &path);
+        } else {
+            let _ = std::fs::remove_file(&tmp);
         }
     }
 }
@@ -413,10 +424,15 @@ fn record_failure(event: &Value) {
         let lines: Vec<&str> = text.lines().collect();
         if lines.len() > FAILURE_MAX {
             let keep = &lines[lines.len() - FAILURE_MAX..];
-            let tmp = path.with_extension("tmp");
+            let tmp = path.with_file_name(format!(
+                "{}.tmp",
+                path.file_name().unwrap_or_default().to_string_lossy()
+            ));
             let content = format!("{}\n", keep.join("\n"));
             if std::fs::write(&tmp, content).is_ok() {
                 let _ = std::fs::rename(&tmp, &path);
+            } else {
+                let _ = std::fs::remove_file(&tmp);
             }
         }
     }
@@ -469,7 +485,26 @@ fn sha1_hex(s: &str) -> String {
     format!("{:x}", h.finalize())
 }
 
-pub fn run(_args: &[String]) -> i32 {
+pub const HELP: &str = "用法: atools hook output-ledger
+
+记录 post_bash 命令的输出字节与失败摘要；从 stdin 读 JSON 事件。
+
+退出码:
+  0  成功（异常亦不阻断会话）
+";
+
+pub fn run(args: &[String]) -> i32 {
+    match args.first().map(|s| s.as_str()) {
+        None => {}
+        Some("-h") | Some("--help") | Some("help") => {
+            print!("{HELP}");
+            return 0;
+        }
+        Some(other) => {
+            eprintln!("atools hook output-ledger: unknown argument {other:?} (try --help)");
+            return 2;
+        }
+    }
     let mut raw = String::new();
     if std::io::Read::read_to_string(&mut std::io::stdin(), &mut raw).is_err() {
         return 0;
@@ -538,7 +573,10 @@ pub fn run(_args: &[String]) -> i32 {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let tmp = path.with_extension("tmp");
+    let tmp = path.with_file_name(format!(
+        "{}.tmp",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    ));
     if let Ok(text) = serde_json::to_string(&Value::Object(ledger)) {
         if std::fs::write(&tmp, text).is_ok() {
             let _ = std::fs::rename(&tmp, &path);

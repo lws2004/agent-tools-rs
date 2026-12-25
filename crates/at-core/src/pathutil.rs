@@ -1,9 +1,14 @@
 //! POSIX 路径工具：与 Python os.path / pathlib 常用语义等价（expanduser/expandvars/normpath/join）。
 
 use std::env;
+use std::path::PathBuf;
 
 pub fn home() -> String {
     env::var("HOME").unwrap_or_else(|_| "/".to_string())
+}
+
+pub fn home_dir() -> PathBuf {
+    std::path::PathBuf::from(home())
 }
 
 /// 等价于 `os.path.expanduser`。
@@ -12,25 +17,18 @@ pub fn expanduser(s: &str) -> String {
         return s.to_string();
     }
     let rest = &s[1..];
-    let base = if rest.is_empty() || rest.starts_with('/') {
-        home::home_dir().map(|p| p.to_string_lossy().into_owned())
-    } else if rest == env::var("USER").unwrap_or_default() {
-        home::home_dir().map(|p| p.to_string_lossy().into_owned())
-    } else {
-        let (user, tail) = match rest.find('/') {
-            Some(idx) => (&rest[..idx], &rest[idx..]),
-            None => (rest, ""),
-        };
-        if let Ok(h) = env::var("HOME") {
-            if user == env::var("USER").unwrap_or_default() {
-                return format!("{}{}", h, tail);
-            }
-        }
-        None
+    let h = home();
+    if rest.is_empty() || rest.starts_with('/') {
+        return format!("{}{}", h, rest);
+    }
+    let (user, tail) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, ""),
     };
-    match base {
-        Some(h) => format!("{}{}", h, rest.strip_prefix('~').unwrap_or(rest)),
-        None => s.to_string(),
+    if user == env::var("USER").unwrap_or_default() {
+        format!("{}{}", h, tail)
+    } else {
+        s.to_string()
     }
 }
 
@@ -200,6 +198,32 @@ mod tests {
             expanduser("~nonexistent_user_xyz/a"),
             "~nonexistent_user_xyz/a"
         );
+    }
+
+    #[test]
+    fn normpath_and_dirname_match_posixpath() {
+        assert_eq!(normpath("a//b/../c/"), "a/c");
+        assert_eq!(normpath("/a/../../b"), "/b");
+        assert_eq!(normpath(""), ".");
+        assert_eq!(dirname("/a/b/c"), "/a/b");
+        assert_eq!(dirname("/a"), "/");
+        assert_eq!(dirname("a"), "");
+        assert_eq!(basename("/a/b/c"), "c");
+    }
+
+    #[test]
+    fn expandvars_handles_braces_and_undefined() {
+        let key = "ATOOLS_TEST_VAR";
+        std::env::set_var(key, "expanded");
+        assert_eq!(
+            expandvars(&format!("x=${{{key}}}/$ATOOLS_TEST_VAR")),
+            "x=expanded/expanded"
+        );
+        assert_eq!(
+            expandvars("$ATOOLS_UNDEFINED_XYZ/a"),
+            "$ATOOLS_UNDEFINED_XYZ/a"
+        );
+        std::env::remove_var(key);
     }
 }
 

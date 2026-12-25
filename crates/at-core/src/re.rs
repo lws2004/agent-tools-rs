@@ -19,41 +19,6 @@ pub fn captures<'t>(re: &Regex, text: &'t str) -> Option<fancy_regex::Captures<'
     re.captures(text).ok().flatten()
 }
 
-pub fn find_iter_starts(re: &Regex, text: &str) -> Vec<(usize, usize)> {
-    let mut out = Vec::new();
-    let mut start = 0usize;
-    while start <= text.len() {
-        match re.find_from_pos(text, start) {
-            Ok(Some(m)) => {
-                out.push((m.start(), m.end()));
-                // 与 Python re.finditer 一致：零宽匹配时前进一个字符，避免死循环。
-                let next = if m.end() == m.start() {
-                    next_char_boundary(text, m.end())
-                } else {
-                    m.end()
-                };
-                if next <= start {
-                    break;
-                }
-                start = next;
-            }
-            _ => break,
-        }
-    }
-    out
-}
-
-fn next_char_boundary(text: &str, pos: usize) -> usize {
-    if pos >= text.len() {
-        return text.len() + 1;
-    }
-    let mut p = pos + 1;
-    while p < text.len() && !text.is_char_boundary(p) {
-        p += 1;
-    }
-    p
-}
-
 pub fn replace_all(re: &Regex, text: &str, rep: &str) -> String {
     re.replace_all(text, rep).into_owned()
 }

@@ -116,56 +116,36 @@ fn env_flag_off(v: &str) -> bool {
     s.is_empty() || matches!(s.as_str(), "0" | "false" | "off" | "no")
 }
 
-/// 首跑试探总闸; 真正允许几次由 max_probation 决定。
-pub fn probation_enabled() -> bool {
-    if let Ok(env) = std::env::var("FH_CTX_PROBATION") {
-        return !env_flag_off(&env);
-    }
-    load_route_config()
-        .get("probation")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
-}
-
-fn env_int(key: &str) -> Option<i64> {
-    std::env::var(key)
-        .ok()
-        .and_then(|v| v.trim().parse::<i64>().ok())
-}
-
 fn cfg_int(cfg: &Map<String, Value>, key: &str, default: i64) -> i64 {
     match cfg.get(key) {
         Some(Value::Number(n)) => n.as_i64().unwrap_or(default),
-        Some(Value::Bool(b)) => {
-            if *b {
-                1
-            } else {
-                0
-            }
-        }
+        Some(Value::Bool(b)) => i64::from(*b),
         _ => default,
     }
 }
 
-pub fn max_probation() -> i64 {
-    if let Some(v) = env_int("FH_CTX_MAX_PROBATION") {
-        return v;
-    }
-    cfg_int(&load_route_config(), "max_probation", 0)
-}
-
-pub fn output_budget() -> i64 {
-    if let Some(v) = env_int("FH_CTX_OUTPUT_BUDGET") {
-        return v;
-    }
-    cfg_int(&load_route_config(), "output_budget", 40000)
-}
-
-pub fn command_probation() -> i64 {
-    if let Some(v) = env_int("FH_CTX_COMMAND_PROBATION") {
-        return v;
-    }
-    cfg_int(&load_route_config(), "command_probation", 0)
+/// 单次读取策略配置；环境变量优先于配置文件。
+pub fn policy() -> (bool, i64, i64, i64) {
+    let cfg = load_route_config();
+    let probation = match std::env::var("FH_CTX_PROBATION") {
+        Ok(v) => !env_flag_off(&v),
+        Err(_) => cfg
+            .get("probation")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    };
+    let int_opt = |key: &str, cfg_key: &str, default: i64| {
+        std::env::var(key)
+            .ok()
+            .and_then(|v| v.trim().parse::<i64>().ok())
+            .unwrap_or_else(|| cfg_int(&cfg, cfg_key, default))
+    };
+    (
+        probation,
+        int_opt("FH_CTX_MAX_PROBATION", "max_probation", 0),
+        int_opt("FH_CTX_OUTPUT_BUDGET", "output_budget", 40000),
+        int_opt("FH_CTX_COMMAND_PROBATION", "command_probation", 0),
+    )
 }
 
 pub fn load_state() -> Map<String, Value> {
@@ -176,19 +156,26 @@ pub fn load_state() -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-pub fn save_state(state: &Map<String, Value>) {
-    let _lock = match StateLock::acquire() {
-        Ok(l) => l,
-        Err(_) => return,
-    };
+fn with_state_lock<T>(f: impl FnOnce() -> T) -> T {
+    // 锁不可用时仍执行判定，仅退化为无锁（与原版 observational 语义一致）。
+    let _lock = StateLock::acquire().ok();
+    f()
+}
+
+fn save_state_unlocked(state: &Map<String, Value>) {
     let path = state_path();
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let tmp = path.with_extension("tmp");
+    let tmp = path.with_file_name(format!(
+        "{}.tmp",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    ));
     if let Ok(text) = serde_json::to_string(&Value::Object(state.clone())) {
         if std::fs::write(&tmp, text).is_ok() {
             let _ = std::fs::rename(&tmp, &path);
+        } else {
+            let _ = std::fs::remove_file(&tmp);
         }
     }
 }
@@ -214,35 +201,38 @@ pub fn shape_probe_allow(command: &str, session: Option<&str>, limit: i64) -> bo
         _ => return true,
     };
     let shape_key = shape(command);
-    let mut state = load_state();
-    let mut entry = state
-        .get(sid)
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default();
-    let mut probed = entry
-        .get("shape_probed")
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default();
-    if probed.contains_key(&shape_key) {
-        return false;
-    }
-    probed.insert(shape_key, Value::from(now_iso()));
-    entry.insert("shape_probed".to_string(), Value::Object(probed));
-    entry.insert("ts".to_string(), Value::from(now_iso()));
-    state.insert(sid.to_string(), Value::Object(entry));
-    save_state(&state);
-    true
+    with_state_lock(|| {
+        let mut state = load_state();
+        let mut entry = state
+            .get(sid)
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        let mut probed = entry
+            .get("shape_probed")
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        if probed.contains_key(&shape_key) {
+            return false;
+        }
+        probed.insert(shape_key, Value::from(now_iso()));
+        entry.insert("shape_probed".to_string(), Value::Object(probed));
+        entry.insert("ts".to_string(), Value::from(now_iso()));
+        state.insert(sid.to_string(), Value::Object(entry));
+        save_state_unlocked(&state);
+        true
+    })
 }
 
 /// 脚本类风险是否放行。
 pub fn script_allows(command: &str, session: Option<&str>) -> bool {
+    let (probation, max_prob, output_budget, _) = policy();
     let ent = session_entry(session);
     let over_budget = !ent.is_empty()
         && ent
             .get("output_bytes")
             .and_then(|v| v.as_i64())
             .unwrap_or(0)
-            >= output_budget();
+            >= output_budget;
     let verdict = ledger_verdict(command);
     if let Some(v) = verdict {
         if !v {
@@ -250,7 +240,7 @@ pub fn script_allows(command: &str, session: Option<&str>) -> bool {
         }
         return !over_budget;
     }
-    if !probation_enabled() {
+    if !probation {
         return false;
     }
     if over_budget {
@@ -260,21 +250,23 @@ pub fn script_allows(command: &str, session: Option<&str>) -> bool {
         Some(s) if !s.is_empty() => s,
         _ => return true,
     };
-    let mut state = load_state();
-    let mut entry = state
-        .get(sid)
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default();
-    let used = entry
-        .get("probation_used")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0);
-    if used >= max_probation() {
-        return false;
-    }
-    entry.insert("probation_used".to_string(), Value::from(used + 1));
-    entry.insert("ts".to_string(), Value::from(now_iso()));
-    state.insert(sid.to_string(), Value::Object(entry));
-    save_state(&state);
-    true
+    with_state_lock(|| {
+        let mut state = load_state();
+        let mut entry = state
+            .get(sid)
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        let used = entry
+            .get("probation_used")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        if used >= max_prob {
+            return false;
+        }
+        entry.insert("probation_used".to_string(), Value::from(used + 1));
+        entry.insert("ts".to_string(), Value::from(now_iso()));
+        state.insert(sid.to_string(), Value::Object(entry));
+        save_state_unlocked(&state);
+        true
+    })
 }

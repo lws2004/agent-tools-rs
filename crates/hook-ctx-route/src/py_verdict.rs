@@ -4,7 +4,6 @@
 //! 检查 print/stdout 是否把读出变量无界打印、for/comprehension 是否迭代读出变量。
 //! 返回 (handled, risk)：handled=false 表示语法/语义超出判定能力，交回旧正则逻辑。
 
-use at_core::pathutil;
 use std::collections::{HashMap, HashSet, VecDeque};
 use tree_sitter::{Node, Parser};
 
@@ -15,20 +14,6 @@ fn node_text<'a>(node: Node, src: &'a str) -> &'a str {
 }
 
 fn walk_bfs<'a>(root: Node<'a>) -> Vec<Node<'a>> {
-    let mut out: Vec<Node<'a>> = Vec::new();
-    let mut q: VecDeque<Node<'a>> = VecDeque::new();
-    q.push_back(root);
-    while let Some(n) = q.pop_front() {
-        out.push(n);
-        let mut cursor = n.walk();
-        for c in n.children(&mut cursor) {
-            q.push_back(c);
-        }
-    }
-    out
-}
-
-fn walk_subtree<'a>(root: Node<'a>) -> Vec<Node<'a>> {
     let mut out: Vec<Node<'a>> = Vec::new();
     let mut q: VecDeque<Node<'a>> = VecDeque::new();
     q.push_back(root);
@@ -318,7 +303,7 @@ fn py_danger(dotted_name: &str) -> bool {
     .any(|p| dotted_name.starts_with(p))
 }
 
-pub fn py_script_verdict(body: &str, cwd: Option<&str>) -> (bool, Option<String>) {
+pub fn py_script_verdict(body: &str, _cwd: Option<&str>) -> (bool, Option<String>) {
     if has_module_indent(body) {
         return (false, None);
     }
@@ -341,6 +326,7 @@ pub fn py_script_verdict(body: &str, cwd: Option<&str>) -> (bool, Option<String>
     let nodes = walk_bfs(root);
 
     let mut const_str: HashMap<String, String> = HashMap::new();
+    let mut read_calls: Vec<Node> = Vec::new();
     for node in &nodes {
         if let Some((name, right)) = assign_single_name(*node, src) {
             if let Some(v) = string_value(right, src) {
@@ -349,7 +335,6 @@ pub fn py_script_verdict(body: &str, cwd: Option<&str>) -> (bool, Option<String>
         }
     }
 
-    let mut read_calls: Vec<Node> = Vec::new();
     for node in &nodes {
         if node.kind() != "call" {
             continue;
@@ -379,7 +364,7 @@ pub fn py_script_verdict(body: &str, cwd: Option<&str>) -> (bool, Option<String>
     let mut read_vars: HashSet<String> = HashSet::new();
     for node in &nodes {
         if let Some((name, right)) = assign_single_name(*node, src) {
-            if walk_subtree(right)
+            if walk_bfs(right)
                 .iter()
                 .any(|c| c.kind() == "call" && read_ids.contains(&(c.start_byte(), c.end_byte())))
             {
@@ -425,32 +410,5 @@ pub fn py_script_verdict(body: &str, cwd: Option<&str>) -> (bool, Option<String>
         }
     }
 
-    for call in &read_calls {
-        let args = call_args(*call);
-        if args.is_empty() {
-            return (false, None);
-        }
-        let arg0 = args[0];
-        let raw = if let Some(s) = string_value(arg0, src) {
-            s
-        } else if arg0.kind() == "identifier" && const_str.contains_key(node_text(arg0, src)) {
-            const_str[node_text(arg0, src)].clone()
-        } else {
-            return (false, None);
-        };
-        let mut path = pathutil::expanduser(&raw);
-        if !pathutil::isabs(&path) {
-            let base = match cwd {
-                Some(c) => c.to_string(),
-                None => std::env::current_dir()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_else(|_| ".".to_string()),
-            };
-            path = pathutil::join(&base, &path);
-        }
-        if !std::path::Path::new(&path).is_file() {
-            continue;
-        }
-    }
     (true, None)
 }

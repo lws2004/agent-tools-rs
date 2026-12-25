@@ -3,7 +3,7 @@
 use fs2::FileExt;
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub struct StateLock {
     _file: File,
@@ -13,10 +13,7 @@ impl StateLock {
     /// 获取独占锁（阻塞直到拿到）。与 Python state_lock() 同语义：
     /// 锁文件固定在 ~/.freehand/state/ctx-route/.state.lock。
     pub fn acquire() -> io::Result<StateLock> {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/"));
-        let lock_path = home.join(".freehand/state/ctx-route/.state.lock");
+        let lock_path = crate::pathutil::home_dir().join(".freehand/state/ctx-route/.state.lock");
         Self::acquire_at(&lock_path)
     }
 

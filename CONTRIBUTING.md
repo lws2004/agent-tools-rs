@@ -2,7 +2,7 @@
 
 提交前运行 `./scripts/check.sh`，须全绿（fmt / clippy -D warnings / test / debug+release build / 差分对拍）。
 
-新增或修改 shim / hook 时，保持与 Python/shell 原版的行为等价：在 `scripts/diff-*.py` 中补对拍用例。
+新增或修改 shim / hook 时，以 Python/shell 原版作对拍基线，关键契约保持一致；原版有缺陷时在新实现中修正，并在 `scripts/diff-*.py` 中补对拍用例或单列新行为用例。
 分层契约与重构边界见 [docs/adr](docs/adr/README.md)。
 
 ## 入口迁移与性能判据
