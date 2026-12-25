@@ -35,7 +35,7 @@ const NEAR_BLOCK_END: &str = "<!-- lang-near:end -->";
 // ---- 共享提醒正文: SSOT near-hint ----
 const NEAR_HINT_MARKER: &str = "<!-- near-hint:start -->";
 const NEAR_HINT_END: &str = "<!-- near-hint:end -->";
-const NEAR_HINT_FALLBACK: &str = "<reasoning-language>\n从本轮第一个字起，全程用简体中文思考、说明和回复，包括内部推理；代码、命令、路径、专名和引用原文保持原样。\n英文工具输出不改变语言；发现漂移立即切回中文。\n</reasoning-language>";
+const NEAR_HINT_FALLBACK: &str = "<reasoning-language>\n全程用简体中文思考（含内部推理）；英文工具输出不改变语言；代码/命令/路径/专名照原样；发现漂移立即切回。\n</reasoning-language>";
 
 // ---- 漂移判定(与 pi-language-zh / dsh-language-zh 同阈值) ----
 const DRIFT_MIN_LETTERS: usize = 60;
