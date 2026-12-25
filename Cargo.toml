@@ -13,6 +13,7 @@ members = [
     "crates/runtime-shim",
     "crates/hook-rtk-shell",
     "crates/hook-ctx-govern",
+    "crates/fhctx",
     "crates/atools",
 ]
 resolver = "2"
@@ -37,6 +38,7 @@ hook-ctx-route = { path = "crates/hook-ctx-route" }
 runtime-shim = { path = "crates/runtime-shim" }
 hook-rtk-shell = { path = "crates/hook-rtk-shell" }
 hook-ctx-govern = { path = "crates/hook-ctx-govern" }
+fhctx = { path = "crates/fhctx" }
 fancy-regex = "0.16"
 glob = "0.3"
 serde_json = { version = "1", features = ["preserve_order"] }

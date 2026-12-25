@@ -17,7 +17,7 @@ atools -h | --version
 
 ## 能力等价与性能
 
-与 Python/shell 原版逐条差分对拍（185 条 shim 用例、154 条 ctx-route 用例、29 条 ctx-govern 用例、29 条 runtime-shim 用例、17 条 rtk-shell 用例、全部 hook 场景），关键契约一致，原版缺陷与新增护栏单列验证（如 `--check` 只读、二进制文件直读拦截）；
+与 Python/shell 原版逐条差分对拍（185 条 shim 用例、154 条 ctx-route 用例、29 条 ctx-govern 用例、29 条 runtime-shim 用例、17 条 rtk-shell 用例、36 条 fhctx 用例、全部 hook 场景），关键契约一致，原版缺陷与新增护栏单列验证（如 `--check` 只读、二进制文件直读拦截）；
 release 版中位耗时（macOS arm64，本机实测）：
 
 | 命令 | 原版 | Rust | 加速 |
@@ -31,6 +31,7 @@ release 版中位耗时（macOS arm64，本机实测）：
 | runtime-shim bun list | 7520ms | 6.0ms | 1250x |
 | runtime-shim bun check | 15.0ms | 4.0ms | 3.8x |
 | hook rtk-shell（生成） | — | 3.9ms | 会话启动一次 |
+| fhctx exec（含 MCP 往返） | 237ms | 79.9ms | 3.0x |
 
 （`runtime-shim list` 原版对 `~/.local/bin` 内每个文件起多次 grep 子进程；Rust 版单次目录遍历 + 只读文件头 3 行，无子进程。）
 
@@ -40,6 +41,8 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、
 ## 覆盖范围与已知边界
 
 已由本工作区承接并生效的入口：
+
+- `~/.local/bin/fhctx`（薄包装转发到 `atools fhctx`，替代原 404 行 bash 脚本；见 ADR 0006）
 
 - `~/.freehand/config.json` 的 on_session_start / pre_bash / post_bash / post_turn 全部 hook
 - PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep` / `egrep` / `fgrep`
@@ -64,4 +67,4 @@ python3 scripts/diff-*.py # 与 Python 原版逐条对拍
 
 ## 架构决策
 
-见 [docs/adr](docs/adr/README.md)；剩余入口的收益/风险与迁移优先级见 [ADR 0003](docs/adr/0003-remaining-migration-scope.md)。
+见 [docs/adr](docs/adr/README.md)；剩余入口的收益/风险与迁移优先级见 [ADR 0003](docs/adr/0003-remaining-migration-scope.md)，fhctx 迁移见 [ADR 0006](docs/adr/0006-fhctx-rust.md)。

@@ -37,6 +37,7 @@ name = "atools"
 version = "0.3.0"
 dependencies = [
  "at-core",
+ "fhctx",
  "find-delete-run",
  "find-to-bfs",
  "grep-to-ugrep",
@@ -224,6 +225,15 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "fhctx"
+version = "0.3.0"
+dependencies = [
+ "at-core",
+ "serde_json",
+ "sha2",
+]
 
 [[package]]
 name = "find-delete-run"

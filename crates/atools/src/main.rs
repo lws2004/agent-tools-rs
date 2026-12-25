@@ -117,6 +117,7 @@ fn main() {
         Some("link-agent-skills") => link_agent_skills::run(&rest[1..]),
         Some("runtime-shim") => runtime_shim::run(&rest[1..]),
         Some("ctx-govern") => hook_ctx_govern::run_govern(&rest[1..]),
+        Some("fhctx") => fhctx::run(&rest[1..]),
         Some("hook") => match rest.get(1).map(|s| s.as_str()) {
             Some(name) => match hook_dispatch(name, &rest[2..]) {
                 Some(code) => code,

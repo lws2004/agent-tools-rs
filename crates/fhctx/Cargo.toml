@@ -1,0 +1,11 @@
+[package]
+name = "fhctx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+at-core.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
