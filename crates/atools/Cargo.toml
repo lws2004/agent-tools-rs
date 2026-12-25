@@ -25,4 +25,3 @@ hook-rtk-shell.workspace = true
 hook-ctx-govern.workspace = true
 hook-runtime-choice.workspace = true
 fhctx.workspace = true
-serde_json.workspace = true

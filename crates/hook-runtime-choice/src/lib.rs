@@ -149,7 +149,20 @@ pub fn reason_for(command: &str) -> Option<&'static str> {
     None
 }
 
-pub fn run(_args: &[String]) -> i32 {
+pub const HELP: &str = "用法: atools hook runtime-choice
+
+Freehand pre_bash hook：从 stdin 读 JSON 事件，按命令形态判断是否拦顺手内联 Python 脚本。
+  -h, --help  打印本帮助并返回 0
+退出码:
+  0  放行或帮助
+  2  拦截（stderr 为模型可见改道建议）
+";
+
+pub fn run(args: &[String]) -> i32 {
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        print!("{HELP}");
+        return 0;
+    }
     let mut raw = String::new();
     if std::io::stdin().read_to_string(&mut raw).is_err() {
         return 0;

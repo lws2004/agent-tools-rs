@@ -50,7 +50,6 @@ dependencies = [
  "hook-skill-autolink",
  "link-agent-skills",
  "runtime-shim",
- "serde_json",
  "shell-compat",
 ]
 
