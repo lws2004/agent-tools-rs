@@ -17,3 +17,4 @@
 
 - 按 semver 管理版本（工作区统一版本）：纯修复升 patch、行为/能力变更升 minor、破坏性变更升 major；版本更新单独提交，不与功能/修复混提。每次提交或部署前先对照最近变更确认是否需要升版本。
 - 活跃入口更新后执行 `scripts/deploy.sh`（会原子替换 `~/.local/bin/atools`、硬链 `fhctx` 并预检全部活跃 hook 子命令），再核对 `atools --version` 与已部署二进制哈希。
+- `scripts/check-version.sh` 为自动 semver 门禁（已接入 `check.sh` 与 `deploy.sh`）：自最近一次 `chore(release)` 提交以来 `crates/` 有代码/新增 crate 变更时，工作区版本必须已单独升级，且 `Cargo.toml` 与 `Cargo.lock` 一致；否则直接拒绝检查或部署。

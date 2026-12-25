@@ -3,6 +3,7 @@
 # 用法: scripts/deploy.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+./scripts/check-version.sh
 if [ "$#" -gt 0 ]; then
   printf "用法: scripts/deploy.sh\n" >&2
   exit 2
