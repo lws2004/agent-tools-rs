@@ -7,7 +7,7 @@ use at_core::pathutil;
 use at_core::pyjson;
 use serde_json::{Map, Value};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -156,21 +156,17 @@ pub fn write_data(path: &Path, data: &Value) -> Result<PathBuf, ExitErr> {
     fs::copy(path, &backup).map_err(|e| ExitErr::new(4, &format!("备份失败: {e}")))?;
     prune_backups(&backup_dir, BACKUP_KEEP);
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let tmp = parent.join(format!(".transcript.{}.{}.json", std::process::id(), nanos));
     let text =
         serde_json::to_string(data).map_err(|e| ExitErr::new(4, &format!("序列化失败: {e}")))?;
-    if let Err(e) = fs::write(&tmp, text) {
-        let _ = fs::remove_file(&tmp);
-        return Err(ExitErr::new(4, &format!("写入失败: {e}")));
-    }
-    if let Err(e) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(ExitErr::new(4, &format!("写入失败: {e}")));
-    }
+    let mut tmp = tempfile::Builder::new()
+        .prefix(".transcript.")
+        .suffix(".json")
+        .tempfile_in(parent)
+        .map_err(|e| ExitErr::new(4, &format!("写入失败: {e}")))?;
+    tmp.write_all(text.as_bytes())
+        .map_err(|e| ExitErr::new(4, &format!("写入失败: {e}")))?;
+    tmp.persist(path)
+        .map_err(|e| ExitErr::new(4, &format!("写入失败: {}", e.error)))?;
     Ok(backup)
 }
 

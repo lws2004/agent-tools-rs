@@ -27,7 +27,7 @@ release 版中位耗时（macOS arm64，本机实测）：
 | hook lang (--check) | 70.7ms | 16.4ms | 4.3x |
 | hook skill-autolink | 43.5ms | 5.3ms | 8.2x |
 | hook ctx-route | 62.4ms | 12.8ms | 4.9x |
-| hook ctx-govern（464KB 会话 dry-run） | 161.5ms | 28.6ms | 5.6x |
+| hook ctx-govern（464KB 会话 dry-run） | 159.9ms | 13.5ms | 11.8x |
 | runtime-shim bun list | 7520ms | 6.0ms | 1250x |
 | runtime-shim bun check | 15.0ms | 4.0ms | 3.8x |
 | hook rtk-shell（生成） | — | 3.9ms | 会话启动一次 |

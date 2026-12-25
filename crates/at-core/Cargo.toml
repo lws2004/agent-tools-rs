@@ -10,3 +10,5 @@ fancy-regex.workspace = true
 chrono.workspace = true
 fs2 = "0.4.3"
 serde_json.workspace = true
+serde = "1"
+serde-json-fmt = "0.2"

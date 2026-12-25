@@ -77,7 +77,6 @@ pub fn shrink_call_arguments(
 pub struct CompactResult {
     pub items_before: usize,
     pub items_after: usize,
-    pub counts_after: Vec<(String, i64)>,
     pub removed_calls: usize,
     pub removed_outputs: usize,
     pub removed_other: usize,
@@ -108,11 +107,10 @@ pub fn compact_data(
     args: &GovArgs,
     transcript_path: Option<&Path>,
 ) -> Result<(Option<CompactResult>, Option<String>), ExitErr> {
-    let original_items: Vec<Value> = data
-        .get("items")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let original_items: Vec<Value> = match data.as_object_mut().and_then(|o| o.get_mut("items")) {
+        Some(Value::Array(arr)) => std::mem::take(arr),
+        _ => Vec::new(),
+    };
     let items = &original_items;
     let item_chars: Vec<i64> = items.iter().map(item_context_chars).collect();
     let content_chars_before: i64 = item_chars.iter().sum();
@@ -126,8 +124,14 @@ pub fn compact_data(
         })
         .map(|(_, n)| *n)
         .sum();
+
     let mut pending: HashSet<String> = HashSet::new();
-    for item in items {
+    let mut output_ids: HashSet<String> = HashSet::new();
+    let mut call_order: Vec<String> = Vec::new();
+    let mut call_names: HashMap<String, String> = HashMap::new();
+    let mut keep_ids: HashSet<usize> = HashSet::new();
+    let mut tail_start: Option<usize> = None;
+    for (i, item) in items.iter().enumerate() {
         if !item.is_object() {
             continue;
         }
@@ -135,34 +139,6 @@ pub fn compact_data(
         if typ == "function_call" {
             if let Some(cid) = item.get("call_id").and_then(Value::as_str) {
                 pending.insert(cid.to_string());
-            }
-        } else if typ == "function_call_output" {
-            if let Some(cid) = item.get("call_id").and_then(Value::as_str) {
-                pending.remove(cid);
-            }
-        }
-    }
-    if !pending.is_empty() && !args.force {
-        return Ok((
-            None,
-            Some(format!("末尾有未返回的工具调用：{}", pending.len())),
-        ));
-    }
-    let _counts = count_types(items);
-    let mut output_ids: HashSet<String> = HashSet::new();
-    let mut call_order: Vec<String> = Vec::new();
-    let mut call_names: HashMap<String, String> = HashMap::new();
-    for item in items {
-        if !item.is_object() {
-            continue;
-        }
-        let typ = item.get("type").and_then(Value::as_str).unwrap_or("");
-        if typ == "function_call_output" {
-            if let Some(cid) = item.get("call_id").and_then(Value::as_str) {
-                output_ids.insert(cid.to_string());
-            }
-        } else if typ == "function_call" {
-            if let Some(cid) = item.get("call_id").and_then(Value::as_str) {
                 let mut name = item
                     .get("name")
                     .and_then(Value::as_str)
@@ -180,7 +156,26 @@ pub fn compact_data(
                 call_order.push(cid.to_string());
                 call_names.insert(cid.to_string(), name);
             }
+        } else if typ == "function_call_output" {
+            if let Some(cid) = item.get("call_id").and_then(Value::as_str) {
+                pending.remove(cid);
+                output_ids.insert(cid.to_string());
+            }
         }
+        let is_user = is_user_item(item);
+        if is_user || is_assistant_conclusion(item) || is_internal_checkpoint(item) {
+            keep_ids.insert(i);
+        }
+        if is_user {
+            tail_start = Some(i);
+        }
+    }
+    if !pending.is_empty() && !args.force {
+        let n = pending.len();
+        if let Some(Value::Array(arr)) = data.get_mut("items") {
+            *arr = original_items;
+        }
+        return Ok((None, Some(format!("末尾有未返回的工具调用：{n}"))));
     }
     let paired_call_ids: Vec<String> = call_order
         .iter()
@@ -201,28 +196,21 @@ pub fn compact_data(
         .map(|(cid, _)| cid.clone())
         .collect();
     let excluded_ids: HashSet<String> = recent_tool_ids.union(&protected_ids).cloned().collect();
+    let keep_small = keep_small_chars(args.keep_small_tokens);
+    let doc_ex = doc_exempt_max_tokens(args.doc_exempt_max_tokens);
+    let ((ex_count, ex_chars), (_, obs_nominal_chars)) =
+        governable_stats_both(items, &excluded_ids, keep_small, doc_ex);
     let (reasons, tier) = should_compact_with(
         items,
         args,
-        &excluded_ids,
         transcript_path.unwrap_or_else(|| Path::new("transcript.json")),
         content_chars_before,
         discardable_chars,
+        ex_count,
+        ex_chars,
     );
-    let (_obs_out_count, obs_out_chars) = governable_output_stats(
-        items,
-        &HashSet::new(),
-        keep_small_chars(args.keep_small_tokens),
-        doc_exempt_max_tokens(args.doc_exempt_max_tokens),
-    );
-    let (_obs_args_count, obs_args_chars) = governable_args_stats(
-        items,
-        &HashSet::new(),
-        keep_small_chars(args.keep_small_tokens),
-    );
-    let obs_nominal_chars = obs_out_chars + obs_args_chars;
     let obs_total_chars: i64 = content_chars_before;
-    let obs_nominal_tokens = chars_to_tokens(obs_out_chars + obs_args_chars);
+    let obs_nominal_tokens = chars_to_tokens(obs_nominal_chars);
     let obs_total_tokens = chars_to_tokens(obs_total_chars);
     let obs_share = if obs_total_chars != 0 {
         obs_nominal_chars as f64 / obs_total_chars as f64
@@ -230,6 +218,9 @@ pub fn compact_data(
         0.0
     };
     if !args.force && reasons.is_empty() {
+        if let Some(Value::Array(arr)) = data.get_mut("items") {
+            *arr = original_items;
+        }
         return Ok((None, Some("未达到自动修剪门槛".to_string())));
     }
     let ccr_only = tier.as_deref() == Some("ccr");
@@ -243,8 +234,7 @@ pub fn compact_data(
     let mut obs_shape_counts: Vec<(String, i64)> = Vec::new();
     let mut seen_payloads: HashMap<String, String> = HashMap::new();
     let mut new_sidecars: Vec<String> = Vec::new();
-    let keep_small = keep_small_chars(args.keep_small_tokens);
-    let doc_ex = doc_exempt_max_tokens(args.doc_exempt_max_tokens);
+    let mut sidecar_kinds: HashMap<String, ContentKind> = HashMap::new();
     if !discard_only && !args.no_sidecar && transcript_path.is_some() {
         for item in items {
             if item.get("type").and_then(Value::as_str) != Some("function_call_output") {
@@ -256,29 +246,37 @@ pub fn compact_data(
             if call_id.is_empty() || recent_tool_ids.contains(call_id) {
                 continue;
             }
-            let payload = output_payload(item);
-            if is_doc_exempt_output(&payload, doc_ex) {
+            let payload = output_payload_ref(item);
+            let n = char_len(&payload);
+            let doc_len_ok = doc_ex > 0 && chars_to_tokens(n) <= doc_ex;
+            let has_sidecar_marker = payload.contains(SIDECAR_MARKER);
+            let need_looks_doc = doc_len_ok
+                || (n > keep_small && !has_sidecar_marker && n <= DOC_EXCERPT_MAX_CHARS as i64);
+            let looks_doc = need_looks_doc && looks_like_document(&payload);
+            if doc_len_ok && looks_doc {
                 doc_exempt_ids.insert(call_id.to_string());
-            } else if char_len(&payload) <= keep_small {
+            } else if n <= keep_small {
                 small_ids.insert(call_id.to_string());
-            } else if payload.contains(SIDECAR_MARKER) {
+            } else if has_sidecar_marker {
                 existing_sidecar_ids.insert(call_id.to_string());
-            } else if char_len(&payload) > keep_small {
+            } else {
                 let digest = sha1_hex(&payload);
                 if let Some(first) = seen_payloads.get(&digest) {
                     dup_target.insert(call_id.to_string(), first.clone());
                 } else {
                     seen_payloads.insert(digest, call_id.to_string());
                     sidecar_ids.insert(call_id.to_string());
-                    let kind = match content_kind(&payload) {
+                    let kind = content_kind_with_doc(&payload, looks_doc);
+                    sidecar_kinds.insert(call_id.to_string(), kind);
+                    let kind_name = match kind {
                         ContentKind::Document => "document",
                         ContentKind::Code => "code",
                         ContentKind::Log => "log",
                     };
-                    if let Some(e) = obs_shape_counts.iter_mut().find(|(k, _)| k == kind) {
+                    if let Some(e) = obs_shape_counts.iter_mut().find(|(k, _)| k == kind_name) {
                         e.1 += 1;
                     } else {
-                        obs_shape_counts.push((kind.to_string(), 1));
+                        obs_shape_counts.push((kind_name.to_string(), 1));
                     }
                 }
             }
@@ -297,18 +295,6 @@ pub fn compact_data(
     retained_output_ids.extend(doc_exempt_ids.iter().cloned());
     retained_output_ids.extend(dup_target.keys().cloned());
 
-    let mut keep_ids: HashSet<usize> = HashSet::new();
-    for (i, item) in items.iter().enumerate() {
-        if is_user_item(item) || is_assistant_conclusion(item) || is_internal_checkpoint(item) {
-            keep_ids.insert(i);
-        }
-    }
-    let mut tail_start: Option<usize> = None;
-    for (i, item) in items.iter().enumerate() {
-        if is_user_item(item) {
-            tail_start = Some(i);
-        }
-    }
     let mut tail_protected = 0i64;
     if let Some(ts) = tail_start {
         let mut tail_end = items.len();
@@ -424,7 +410,7 @@ pub fn compact_data(
                 continue;
             }
             if sidecar_ids.contains(&call_id) {
-                let payload = output_payload(&item);
+                let payload = output_payload_ref(&item);
                 let pointer = if args.apply {
                     let ptr = write_tool_sidecar(
                         transcript_path.unwrap_or_else(|| Path::new("transcript.json")),
@@ -451,10 +437,12 @@ pub fn compact_data(
                     (args.min_tool_output_tokens as f64 * args.keep_ratio_of_threshold) as i64,
                 );
                 let keep_chars = tokens_to_chars(keep_tokens);
-                set_output_payload(
-                    &mut item,
-                    &excerpt_with_pointer(&payload, keep_chars, &pointer),
-                );
+                let kind = sidecar_kinds
+                    .get(&call_id)
+                    .copied()
+                    .unwrap_or(ContentKind::Log);
+                let new_payload = excerpt_with_pointer_kind(&payload, keep_chars, &pointer, kind);
+                set_output_payload(&mut item, &new_payload);
                 kept.push(item);
                 sidecared += 1;
                 continue;
@@ -510,21 +498,28 @@ pub fn compact_data(
         && deduped == 0
         && args_shrunk == 0
     {
+        if let Some(Value::Array(arr)) = data.get_mut("items") {
+            *arr = kept;
+        }
         return Ok((None, Some("修剪未减少条目".to_string())));
     }
 
-    let counts_after = count_types(&kept);
     let content_chars_after: i64 = kept.iter().map(item_context_chars).sum();
-    let governable_after = governable_output_stats(&kept, &excluded_ids, keep_small, doc_ex).1
-        + governable_args_stats(&kept, &excluded_ids, keep_small).1;
-    if let Some(items_mut) = data.get_mut("items").and_then(Value::as_array_mut) {
-        *items_mut = kept.clone();
+    let governable_after = if args.apply {
+        governable_stats_both(&kept, &excluded_ids, keep_small, doc_ex)
+            .0
+             .1
+    } else {
+        0
+    };
+    let items_after = kept.len();
+    if let Some(Value::Array(arr)) = data.get_mut("items") {
+        *arr = kept;
     }
     Ok((
         Some(CompactResult {
             items_before: total_before,
-            items_after: kept.len(),
-            counts_after,
+            items_after,
             removed_calls: removed_calls.len(),
             removed_outputs: removed_outputs.len(),
             removed_other: removed_other as usize,

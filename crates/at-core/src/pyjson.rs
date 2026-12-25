@@ -1,102 +1,167 @@
-//! Python `json.dumps(..., ensure_ascii=False)` 风格的序列化（默认分隔符与 indent 行为）。
+//! Python `json.dumps(..., ensure_ascii=False)` 风格的序列化与长度计算。
 //!
-//! 用于与原 Python 实现逐字对拍输出（dict 保持插入顺序，非 ASCII 不转义）。
+//! 复用 serde-json-fmt（基于 serde_json）提供的分隔符配置与转义实现，避免手写 JSON 序列化器。
 
+use serde::Serialize;
+use serde_json::ser::Formatter;
 use serde_json::Value;
+use serde_json_fmt::JsonFormat;
+use std::io::{self, Write};
+use std::sync::LazyLock;
 
-fn escape_str(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-fn scalar(v: &Value) -> String {
-    match v {
-        Value::Null => "null".to_string(),
-        Value::Bool(b) => {
-            if *b {
-                "true".to_string()
-            } else {
-                "false".to_string()
-            }
-        }
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                i.to_string()
-            } else if let Some(u) = n.as_u64() {
-                u.to_string()
-            } else {
-                n.to_string()
-            }
-        }
-        Value::String(s) => escape_str(s),
-        _ => String::new(),
-    }
-}
+/// Python json.dumps 默认分隔符（`, ` 与 `: `），非 ASCII 原样输出。
+static PY_FORMAT: LazyLock<JsonFormat> = LazyLock::new(|| {
+    JsonFormat::new()
+        .comma(", ")
+        .unwrap_or_else(|e| panic!("invalid comma separator: {e}"))
+        .colon(": ")
+        .unwrap_or_else(|e| panic!("invalid colon separator: {e}"))
+});
 
 /// 等价 `json.dumps(v, ensure_ascii=False)`（默认分隔符 `, ` 与 `: `）。
 pub fn dumps(v: &Value) -> String {
-    match v {
-        Value::Array(arr) => {
-            let parts: Vec<String> = arr.iter().map(dumps).collect();
-            format!("[{}]", parts.join(", "))
+    PY_FORMAT.format_to_string(v).unwrap_or_default()
+}
+
+/// `dumps` 与 `char_len` 共享的 Python 分隔符样式说明：
+/// serde-json-fmt 的 Formatter 对 `write_string_fragment` 逐字符写入，
+/// 长字符串下比 serde_json 默认的整段写入慢约 3x（见 ADR 0004 实测）；
+/// 因此 dumps 用 serde-json-fmt，char_len（热路径）用 serde_json 官方 Formatter 扩展点
+/// 仅覆盖分隔符，字符串转义仍由 serde_json 默认实现完成。
+struct FastPyFormatter;
+
+impl Formatter for FastPyFormatter {
+    fn begin_array_value<W>(&mut self, writer: &mut W, first: bool) -> io::Result<()>
+    where
+        W: ?Sized + Write,
+    {
+        if first {
+            Ok(())
+        } else {
+            writer.write_all(b", ")
         }
-        Value::Object(map) => {
-            let parts: Vec<String> = map
-                .iter()
-                .map(|(k, val)| format!("{}: {}", escape_str(k), dumps(val)))
-                .collect();
-            format!("{{{}}}", parts.join(", "))
+    }
+
+    fn begin_object_key<W>(&mut self, writer: &mut W, first: bool) -> io::Result<()>
+    where
+        W: ?Sized + Write,
+    {
+        if first {
+            Ok(())
+        } else {
+            writer.write_all(b", ")
         }
-        other => scalar(other),
+    }
+
+    fn begin_object_value<W>(&mut self, writer: &mut W) -> io::Result<()>
+    where
+        W: ?Sized + Write,
+    {
+        writer.write_all(b": ")
     }
 }
 
-/// 等价 `json.dumps(v, ensure_ascii=False, indent=1)`。
-pub fn dumps_indent1(v: &Value) -> String {
-    pretty(v, 0)
+/// 只统计字符数的 writer：serde_json 以完整 UTF-8 片段写入，遇到跨块编码时按前缀增量解析。
+struct CharCounter {
+    chars: i64,
+    pending: Vec<u8>,
 }
 
-fn pretty(v: &Value, level: usize) -> String {
-    match v {
-        Value::Array(arr) => {
-            if arr.is_empty() {
-                return "[]".to_string();
+impl CharCounter {
+    fn count_pending(&mut self) {
+        loop {
+            match std::str::from_utf8(&self.pending) {
+                Ok(s) => {
+                    self.chars += s.chars().count() as i64;
+                    self.pending.clear();
+                    return;
+                }
+                Err(e) => {
+                    let valid = e.valid_up_to();
+                    if valid > 0 {
+                        if let Ok(s) = std::str::from_utf8(&self.pending[..valid]) {
+                            self.chars += s.chars().count() as i64;
+                        }
+                        self.pending.drain(..valid);
+                    }
+                    if self.pending.is_empty() {
+                        return;
+                    }
+                    // 非法序列不是合法 JSON 序列化器的产物；保守按 1 字符跳过避免死循环。
+                    self.chars += 1;
+                    self.pending.drain(..1);
+                }
             }
-            let pad = " ".repeat(level + 1);
-            let close_pad = " ".repeat(level);
-            let parts: Vec<String> = arr
-                .iter()
-                .map(|item| format!("{}{}", pad, pretty(item, level + 1)))
-                .collect();
-            format!("[\n{}\n{}]", parts.join(",\n"), close_pad)
         }
-        Value::Object(map) => {
-            if map.is_empty() {
-                return "{}".to_string();
+    }
+}
+
+impl Write for CharCounter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.pending.is_empty() {
+            if let Ok(s) = std::str::from_utf8(buf) {
+                self.chars += s.chars().count() as i64;
+                return Ok(buf.len());
             }
-            let pad = " ".repeat(level + 1);
-            let close_pad = " ".repeat(level);
-            let parts: Vec<String> = map
-                .iter()
-                .map(|(k, val)| format!("{}{}: {}", pad, escape_str(k), pretty(val, level + 1)))
-                .collect();
-            format!("{{\n{}\n{}}}", parts.join(",\n"), close_pad)
         }
-        other => scalar(other),
+        self.pending.extend_from_slice(buf);
+        self.count_pending();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if !self.pending.is_empty() {
+            self.count_pending();
+        }
+        Ok(())
+    }
+}
+
+/// 等价 `len(json.dumps(v, ensure_ascii=False))`（字符数），不构造中间字符串。
+pub fn char_len(v: &Value) -> i64 {
+    let mut counter = CharCounter {
+        chars: 0,
+        pending: Vec::new(),
+    };
+    let mut ser = serde_json::Serializer::with_formatter(&mut counter, FastPyFormatter);
+    if v.serialize(&mut ser).is_ok() {
+        let _ = counter.flush();
+    }
+    counter.chars
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn dumps_matches_python_default_spacing_and_escapes() {
+        let v = json!({
+            "b": [1, 2, {"x": true, "y": null}],
+            "a": "中文 \"引号\" \\ 换行\n制表\t控制\u{1}",
+            "empty": []
+        });
+        let out = dumps(&v);
+        assert_eq!(
+            out,
+            r#"{"b": [1, 2, {"x": true, "y": null}], "a": "中文 \"引号\" \\ 换行\n制表\t控制\u0001", "empty": []}"#
+        );
+    }
+
+    #[test]
+    fn char_len_matches_dumps_len_in_chars() {
+        let samples = vec![
+            json!(null),
+            json!(true),
+            json!(123456789012345i64),
+            json!("plain"),
+            json!("中文😀 \"quote\" \\ \n\u{1}"),
+            json!([1, "two", {"三": [4, 5]}]),
+            json!({"k1": "v1", "k2": [true, false, null]}),
+        ];
+        for v in samples {
+            assert_eq!(char_len(&v), dumps(&v).chars().count() as i64, "v={v}");
+        }
     }
 }

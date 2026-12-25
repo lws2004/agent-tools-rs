@@ -4,7 +4,6 @@ use crate::args::{parse_gov, parse_post_turn, Cmd, GovArgs};
 use crate::excerpt::*;
 use crate::govern::stats::is_developer_progress;
 use crate::govern::*;
-use crate::http::parse_http_url;
 use crate::text::*;
 use serde_json::{json, Value};
 use std::fs;
@@ -221,17 +220,6 @@ fn args_parsing_contracts() {
     assert!(err.contains("--emergency-ratio"));
     let (p, help) = parse_post_turn(&["--apply".to_string(), "--no-digest".to_string()]).unwrap();
     assert!(!help && p.apply && !p.digest);
-}
-
-#[test]
-fn http_url_parsing() {
-    let p = parse_http_url("http://127.0.0.1:3425/v1/chat/completions").unwrap();
-    assert_eq!(p.host, "127.0.0.1");
-    assert_eq!(p.port, 3425);
-    assert_eq!(p.path, "/v1/chat/completions");
-    assert!(parse_http_url("https://example.com/v1").is_none());
-    let p2 = parse_http_url("http://localhost/").unwrap();
-    assert_eq!(p2.port, 80);
 }
 
 fn compact_args(state: &std::path::Path) -> GovArgs {

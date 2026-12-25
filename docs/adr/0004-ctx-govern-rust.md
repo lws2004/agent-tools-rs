@@ -8,7 +8,7 @@
 0003 判定 `post_turn` 保留 Python 原实现，依据是「单次 dry-run ~60ms、每轮仅一次、绝对收益 ~55ms」。
 2026-12-25 实测复核推翻了这个依据：
 
-- 真实会话（464KB transcript）单次 hook 161.5ms（不是 60ms），其中 Python 解释器启动 + `import govern` ≈ 55ms、
+- 真实会话（464KB transcript）单次 hook 159.9ms（不是 60ms），其中 Python 解释器启动 + `import govern` ≈ 55ms、
   spawn `govern.py` 子进程 ≈ 50ms、实际门槛判定与解析 ≈ 40ms；
 - 使用频率：Freehand 每轮一次 post_turn，本机近期每天 60–160 条 user 轮次；hook 在交互尾延迟同步路径上；
 - 同时 `post_turn.py` 依赖的 `govern.py` 是纯文件/JSON/正则变换（零 subprocess），只有语义检查点走本机
@@ -35,8 +35,26 @@
   检查点语义去重逐条对齐；生产代码零 `unwrap()`；
 - 语义检查点 HTTP 只连本机 gateway（`http://127.0.0.1`），不可达或非 2xx 回退确定性摘录，与 Python 行为一致。
 
+## 依赖选型与调研（2026-12-25）
+
+动手前经 crates.io / docs.rs 调研后选用的成熟库（而非手写）：
+
+- `ureq` 3.6（`default-features = false`，纯 HTTP）：阻塞客户端、无 async 栈；比较 reqwest（tokio 重依赖）后
+  选择轻量方案；`http_status_as_error(false)` 对齐 Python urllib 的 4xx/5xx 处理；
+- `serde_json` 官方 `Formatter` 扩展点 + `serde-json-fmt` 0.2（Python 默认 `", "` / `": "` 分隔符）：
+  `dumps` 用 serde-json-fmt；`char_len` 热点改用 serde_json 自带 Formatter 只覆盖分隔符——实测
+  serde-json-fmt 的 `write_string_fragment` 逐字符写入，长字符串下比默认整段写入慢约 3x
+  （`item_context_chars` 200 次 0.6ms → 1.65ms），双路径由单测约束 `char_len == dumps.chars().count()`；
+- `aho-corasick` 1.1（`ascii_case_insensitive`）：多关键词预筛（日志/代码/通过失败词表），非 ASCII 大小写折叠
+  风险字符（İ/ı/ſ/K）保守回退 regex 全量判定；
+- `regex` 1.13：日志行/文档标题/代码行等判定；
+- `tempfile` 3：transcript 原子写回（同目录临时文件 + persist 替换），替代手写临时文件命名与 rename。
+
+薄 Python 语义适配（`py_splitlines` 按 `\n`/`\r\n`/`\r` 切分、`plain_text`、`clip`）未找到对等 crate，
+保留小函数并由对拍脚本约束行为。
+
 ## 后果
 
-- 单次 hook 161.5ms → 28.6ms（约 5.6x），每天交互尾延迟累计省 10–20s；进程启动即返回的路径（非 replied/done）≈4ms；
+- 单次 hook 159.9ms → 13.5ms（约 11.8x；3MB 会话 10.4ms，非 replied/done 4.1ms），每天交互尾延迟累计省 10–20s；进程启动即返回的路径（非 replied/done）≈4ms；
 - 上下文治理算法与入口单源：Python 原版仅存 `tests/baseline/` 对拍基线，skill 手动流程改指 `atools ctx-govern`；
 - 放弃 0003「不迁移第 3 项」的结论，其余边界（第 4 项 patch.py）不变。

@@ -86,13 +86,14 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
         .parent()
         .unwrap_or_else(|| Path::new("."))
         .to_path_buf();
+    let session_cfg = read_session_config(&session_dir);
     let mut context_tokens = args
         .context_tokens
         .or_else(|| extract_context_tokens(event));
     if context_tokens.is_none() {
         context_tokens = extract_journal_tokens(&root.join(&sid), 262144);
     }
-    resolve_scaled_thresholds(args, event, &session_dir);
+    resolve_scaled_thresholds_with(args, event, session_cfg.window);
     let mut digest_done = false;
     let mut digest_semantic: Option<Map<String, Value>> = None;
 
@@ -101,7 +102,7 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_else(|| json!({}));
-    let cur_model = session_model(&session_dir);
+    let cur_model = session_model_from(&session_cfg);
     let prev_model = prev_state.get("last_model").and_then(Value::as_str);
     let model_switched = !cur_model.is_empty() && matches!(prev_model, Some(pm) if pm != cur_model);
 
@@ -156,8 +157,7 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
                     );
                     let mut anchor = extract_anchor(&transcript);
                     anchor.recent = recent_assistant_from_transcript(&transcript);
-                    let model = session_model(&session_dir);
-                    let semantic = summarize_checkpoint(&anchor, &model, args.semantic_timeout);
+                    let semantic = summarize_checkpoint(&anchor, &cur_model, args.semantic_timeout);
                     let mut g = GovArgs::empty(Cmd::Digest);
                     g.transcript = Some(transcript.to_string_lossy().into_owned());
                     g.context_tokens = Some(ct);
@@ -181,8 +181,8 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
             }
         }
     }
-    let min_tokens = resolve_min_tokens(args, event, &session_dir);
-    let window = extract_context_window(event, Some(&session_dir)).unwrap_or(0);
+    let min_tokens = resolve_min_tokens_with(args, event, session_cfg.window);
+    let window = extract_context_window_with(event, session_cfg.window).unwrap_or(0);
     let emergency = window > 0
         && matches!(context_tokens, Some(ct) if ct as f64 >= window as f64 * args.emergency_ratio);
     let prev_window = prev_state
@@ -306,8 +306,7 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
     if args.semantic_checkpoint && tier == "full" {
         let mut anchor = extract_anchor(&transcript);
         anchor.recent = recent_assistant_from_transcript(&transcript);
-        let model = session_model(&session_dir);
-        semantic = summarize_checkpoint(&anchor, &model, args.semantic_timeout);
+        semantic = summarize_checkpoint(&anchor, &cur_model, args.semantic_timeout);
         log_debug(
             &dbg,
             &format!(

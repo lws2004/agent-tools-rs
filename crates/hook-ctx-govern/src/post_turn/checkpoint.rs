@@ -259,20 +259,14 @@ pub fn extract_anchor(transcript: &Path) -> Anchor {
     }
 }
 
-pub fn session_model(session_dir: &Path) -> String {
-    if let Ok(text) = fs::read_to_string(session_dir.join("config.json")) {
-        if let Ok(v) = serde_json::from_str::<Value>(&text) {
-            if let Some(m) = v.get("model").and_then(Value::as_str) {
-                if !m.trim().is_empty() {
-                    return m.trim().to_string();
-                }
-            }
-        }
+pub fn session_model_from(cfg: &super::event::SessionConfig) -> String {
+    if !cfg.model.is_empty() {
+        return cfg.model.clone();
     }
-    if let Some(cfg) = read_config() {
+    if let Some(global) = read_config() {
         if let (Some(conns), Some(active)) = (
-            cfg.get("connections").and_then(Value::as_object),
-            cfg.get("active_connection").and_then(Value::as_str),
+            global.get("connections").and_then(Value::as_object),
+            global.get("active_connection").and_then(Value::as_str),
         ) {
             if let Some(m) = conns
                 .get(active)
@@ -285,7 +279,7 @@ pub fn session_model(session_dir: &Path) -> String {
                 }
             }
         }
-        if let Some(m) = cfg.get("model").and_then(Value::as_str) {
+        if let Some(m) = global.get("model").and_then(Value::as_str) {
             if !m.trim().is_empty() {
                 return m.trim().to_string();
             }

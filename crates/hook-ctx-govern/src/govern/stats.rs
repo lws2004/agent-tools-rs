@@ -150,7 +150,7 @@ pub fn governable_output_stats(
                 continue;
             }
         }
-        let content = output_payload(item);
+        let content = output_payload_ref(item);
         if content.contains(SIDECAR_MARKER) {
             continue;
         }
@@ -164,6 +164,66 @@ pub fn governable_output_stats(
         total += char_len(&content);
     }
     (count, total)
+}
+
+/// 单次遍历同时计算「排除 excluded 后」与「全量」两套可治理体量（输出 + 调用参数），
+/// 每条输出只做一次 doc 形态检测。
+pub fn governable_stats_both(
+    items: &[Value],
+    excluded: &HashSet<String>,
+    min_chars: i64,
+    doc_exempt_max_tokens: i64,
+) -> ((i64, i64), (i64, i64)) {
+    let mut ex_count = 0i64;
+    let mut ex_chars = 0i64;
+    let mut all_count = 0i64;
+    let mut all_chars = 0i64;
+    for item in items {
+        let typ = item.get("type").and_then(Value::as_str);
+        if typ == Some("function_call_output") {
+            let content = output_payload_ref(item);
+            if content.contains(SIDECAR_MARKER) {
+                continue;
+            }
+            let n = char_len(&content);
+            if min_chars > 0 && n <= min_chars {
+                continue;
+            }
+            if doc_exempt_max_tokens > 0 && is_doc_exempt_output(&content, doc_exempt_max_tokens) {
+                continue;
+            }
+            all_count += 1;
+            all_chars += n;
+            let excluded_this = item
+                .get("call_id")
+                .and_then(Value::as_str)
+                .map(|c| excluded.contains(c))
+                .unwrap_or(false);
+            if !excluded_this {
+                ex_count += 1;
+                ex_chars += n;
+            }
+        } else if typ == Some("function_call") {
+            let args = call_arguments(item);
+            if args.contains(ARGS_MARKER) {
+                continue;
+            }
+            let n = char_len(&args);
+            if min_chars > 0 && n <= min_chars {
+                continue;
+            }
+            all_count += 1;
+            all_chars += n;
+            let excluded_this = item_call_id(item)
+                .map(|c| excluded.contains(&c))
+                .unwrap_or(false);
+            if !excluded_this {
+                ex_count += 1;
+                ex_chars += n;
+            }
+        }
+    }
+    ((ex_count, ex_chars), (all_count, all_chars))
 }
 
 /// should_compact 返回 (reasons, tier)。
@@ -183,24 +243,31 @@ pub fn should_compact(
         })
         .map(item_context_chars)
         .sum();
+    let keep_small = keep_small_chars(args.keep_small_tokens);
+    let doc_ex = doc_exempt_max_tokens(args.doc_exempt_max_tokens);
+    let ((output_count, output_chars), _) =
+        governable_stats_both(items, excluded_ids, keep_small, doc_ex);
     should_compact_with(
         items,
         args,
-        excluded_ids,
         transcript_path,
         total_chars,
         discardable_chars,
+        output_count,
+        output_chars,
     )
 }
 
 /// 与 should_compact 同逻辑，接收调用方预算好的体量统计，避免重复序列化 transcript 条目。
+#[allow(clippy::too_many_arguments)]
 pub fn should_compact_with(
     items: &[Value],
     args: &GovArgs,
-    excluded_ids: &HashSet<String>,
     transcript_path: &Path,
     total_chars: i64,
     discardable_chars: i64,
+    output_count: i64,
+    output_chars: i64,
 ) -> (Vec<String>, Option<String>) {
     let mut reasons: Vec<String> = Vec::new();
     let state = load_growth_state(&state_file_path(transcript_path, args));
@@ -261,13 +328,6 @@ pub fn should_compact_with(
         reasons.push("显式治理触发标记".to_string());
     }
     let mut bulk_hit = false;
-    let keep_small = keep_small_chars(args.keep_small_tokens);
-    let doc_ex = doc_exempt_max_tokens(args.doc_exempt_max_tokens);
-    let (mut output_count, mut output_chars) =
-        governable_output_stats(items, excluded_ids, keep_small, doc_ex);
-    let (args_count, args_chars) = governable_args_stats(items, excluded_ids, keep_small);
-    output_count += args_count;
-    output_chars += args_chars;
     let output_tokens = chars_to_tokens(output_chars);
     if output_count >= args.max_tool_outputs && output_tokens >= args.min_tool_output_tokens {
         reasons.push(format!(

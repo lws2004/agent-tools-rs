@@ -1,6 +1,7 @@
 //! 内容形态判定与摘录（等价 govern.py 的 shape_sketch / looks_like_document /
 //! excerpt_content / excerpt_with_pointer / sidecar 等纯函数）。
 
+use aho_corasick::AhoCorasick;
 use at_core::pyjson;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -37,7 +38,11 @@ pub fn tokens_to_chars(tokens: i64) -> i64 {
 }
 
 pub fn char_len(s: &str) -> i64 {
-    s.chars().count() as i64
+    if s.is_ascii() {
+        s.len() as i64
+    } else {
+        s.chars().count() as i64
+    }
 }
 
 pub fn py_str(v: &Value) -> String {
@@ -66,35 +71,74 @@ pub fn is_doc_exempt_output(text: &str, max_tokens: i64) -> bool {
 
 static RE_LOG_ZERO: LazyLock<Regex> =
     LazyLock::new(|| rx(r"(?i)^\s*(FAIL|ERROR|FATAL|WARN)[:\s]+0\b"));
-static RE_LOG_STATUS: LazyLock<Regex> =
-    LazyLock::new(|| rx(r"(?i)^\s*(PASS|FAIL|passed|failed)\b"));
-static RE_LOG_ERR: LazyLock<Regex> =
-    LazyLock::new(|| rx(r"(?i)^\[?(ERROR|FATAL|Exception|Traceback)\b"));
-static RE_LOG_ERR2: LazyLock<Regex> = LazyLock::new(|| rx(r"(?i)\b(error|exception|fatal):\s*\S"));
+static RE_LOG_ANY: LazyLock<Regex> = LazyLock::new(|| {
+    rx(
+        r"(?i)^\s*(?:PASS|FAIL|passed|failed)\b|^\[?(?:ERROR|FATAL|Exception|Traceback)\b|\b(?:error|exception|fatal):\s*\S",
+    )
+});
 static RE_FRONT: LazyLock<Regex> = LazyLock::new(|| rx(r"^---\s*\n[A-Za-z_][\w-]*:"));
 static RE_CODE_HEAD: LazyLock<Regex> = LazyLock::new(|| rx(r"^(#!/|import\s|from\s)"));
-static RE_HEADING: LazyLock<Regex> = LazyLock::new(|| rx(r"^#{1,6}\s+\S"));
+
+static LOG_KEYWORDS: LazyLock<AhoCorasick> = LazyLock::new(|| {
+    AhoCorasick::builder()
+        .ascii_case_insensitive(true)
+        .build([
+            "pass",
+            "fail",
+            "error",
+            "fatal",
+            "warn",
+            "exception",
+            "traceback",
+        ])
+        .unwrap_or_else(|e| panic!("invalid log keyword patterns: {e}"))
+});
+
+fn has_log_keyword(text: &str) -> bool {
+    LOG_KEYWORDS.is_match(text)
+}
+
+/// Python `re.IGNORECASE` 下少数非 ASCII 字符会折叠成 ASCII 关键词字母，保守回退全量扫描。
+static RE_CASEFOLD_RISKY: LazyLock<Regex> =
+    LazyLock::new(|| rx("[\u{0130}\u{0131}\u{017f}\u{212a}]"));
+
+fn has_casefold_risky(text: &str) -> bool {
+    RE_CASEFOLD_RISKY.is_match(text)
+}
 
 pub fn log_like_output(text: &str) -> bool {
-    for line in py_splitlines(text) {
-        if RE_LOG_ZERO.is_match(&line) {
-            continue;
+    if text.is_ascii() {
+        if !has_log_keyword(text) {
+            return false;
         }
-        if RE_LOG_STATUS.is_match(&line) {
-            return true;
-        }
-        if RE_LOG_ERR.is_match(&line) {
-            return true;
-        }
-        if RE_LOG_ERR2.is_match(&line) {
-            return true;
-        }
+    } else if !has_log_keyword(text) && !has_casefold_risky(text) {
+        return false;
     }
-    false
+    let check = |line: &str| -> bool {
+        if !LOG_KEYWORDS.is_match(line) && !has_casefold_risky(line) {
+            return false;
+        }
+        if RE_LOG_ZERO.is_match(line) {
+            return false;
+        }
+        RE_LOG_ANY.is_match(line)
+    };
+    if text.contains('\r') {
+        py_splitlines_refs(text).into_iter().any(check)
+    } else {
+        text.lines().any(check)
+    }
+}
+
+fn slice_chars(s: &str, n: usize) -> &str {
+    match s.char_indices().nth(n) {
+        Some((i, _)) => &s[..i],
+        None => s,
+    }
 }
 
 pub fn looks_like_document(text: &str) -> bool {
-    let head: String = text.chars().take(4000).collect();
+    let head = slice_chars(text, 4000);
     if log_like_output(text) {
         return false;
     }
@@ -110,23 +154,21 @@ pub fn looks_like_document(text: &str) -> bool {
             }
         }
     }
-    let head80: String = lstripped.chars().take(80).collect();
-    if RE_CODE_HEAD.is_match(&head80) {
+    let head80 = slice_chars(lstripped, 80);
+    if RE_CODE_HEAD.is_match(head80) {
         return false;
     }
-    let sample: Vec<String> = py_splitlines(&head);
-    let sample_lines: Vec<&str> = sample
-        .iter()
+    let sample_lines: Vec<&str> = py_splitlines_refs(head)
+        .into_iter()
         .filter(|l| !l.trim().is_empty())
         .take(60)
-        .map(|s| s.as_str())
         .collect();
     if sample_lines.is_empty() {
         return false;
     }
     let headings = sample_lines
         .iter()
-        .filter(|l| RE_HEADING.is_match(l))
+        .filter(|l| RE_DOC_HEADING.is_match(l))
         .count();
     headings >= 2 && (headings as f64) >= (sample_lines.len() as f64) * 0.15
 }
@@ -143,48 +185,58 @@ static RE_CONTENT_CODE: LazyLock<Regex> = LazyLock::new(|| {
         r"(?m)^\s*(?:import\s+\w|from\s+\w+\s+import\s|#include\s*<|def\s+\w+\s*\(|function\s+\w+\s*\(|class\s+\w+\b|const\s+\w+\s*=|#\[derive\()",
     )
 });
-static RE_CONTENT_LOG: LazyLock<Regex> = LazyLock::new(|| {
-    rx(
-        r"(?m)^\s*(PASS|FAIL|ok\s|not ok\s|\d+(?:\.\d+)?s\s|Ran \d+|tests? passed|tests? failed)\b|\b(Traceback|ERROR|WARN|INFO|DEBUG|FAILED)\b",
-    )
-});
-
 pub fn content_kind(text: &str) -> ContentKind {
-    if char_len(text) <= DOC_EXCERPT_MAX_CHARS as i64 && looks_like_document(text) {
+    let looks_doc = char_len(text) <= DOC_EXCERPT_MAX_CHARS as i64 && looks_like_document(text);
+    content_kind_with_doc(text, looks_doc)
+}
+
+/// 与 content_kind 同逻辑，但复用调用方已算过的文档形态判定（text 超过 24000 字符时传 false）。
+pub fn content_kind_with_doc(text: &str, looks_doc: bool) -> ContentKind {
+    if char_len(text) <= DOC_EXCERPT_MAX_CHARS as i64 && looks_doc {
         return ContentKind::Document;
     }
     if RE_CONTENT_CODE.is_match(text) {
         return ContentKind::Code;
     }
-    if RE_CONTENT_LOG.is_match(text) {
-        return ContentKind::Log;
-    }
     ContentKind::Log
 }
 
-/// Python str.splitlines 的等价实现（\n / \r\n / \r）。
-pub fn py_splitlines(text: &str) -> Vec<String> {
+/// Python str.splitlines 的等价实现（\n / \r\n / \r），零分配切片版本。
+pub fn py_splitlines_refs(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\n' => {
-                out.push(std::mem::take(&mut cur));
+    let bytes = text.as_bytes();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\n' => {
+                out.push(&text[start..i]);
+                i += 1;
+                start = i;
             }
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    chars.next();
+            b'\r' => {
+                out.push(&text[start..i]);
+                if i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                    i += 2;
+                } else {
+                    i += 1;
                 }
-                out.push(std::mem::take(&mut cur));
+                start = i;
             }
-            other => cur.push(other),
+            _ => i += 1,
         }
     }
-    if !cur.is_empty() {
-        out.push(cur);
+    if start < bytes.len() {
+        out.push(&text[start..]);
     }
     out
+}
+
+pub fn py_splitlines(text: &str) -> Vec<String> {
+    py_splitlines_refs(text)
+        .into_iter()
+        .map(|s| s.to_string())
+        .collect()
 }
 
 static RE_DOC_HEADING: LazyLock<Regex> = LazyLock::new(|| rx(r"^#{1,6}\s+\S"));
@@ -204,22 +256,23 @@ fn take_chars_end(s: &str, n: usize) -> String {
 /// 返回 (head, tail)。
 pub fn excerpt_content(text: &str, kind: ContentKind, keep: i64) -> (String, Option<String>) {
     let keep = keep.max(0) as usize;
-    let lines = py_splitlines(text);
+    let lines = py_splitlines_refs(text);
     match kind {
         ContentKind::Document => {
-            let mut head_lines: Vec<String> = Vec::new();
+            let mut head_lines: Vec<&str> = Vec::new();
             let mut in_front = false;
-            let mut seen_titles: Vec<String> = Vec::new();
-            let mut first_para: Vec<String> = Vec::new();
+            let mut seen_titles: Vec<&str> = Vec::new();
+            let mut first_para: Vec<&str> = Vec::new();
             for (i, line) in lines.iter().enumerate() {
+                let line = *line;
                 let stripped = line.trim();
                 if i == 0 && stripped == "---" {
                     in_front = true;
-                    head_lines.push(stripped.to_string());
+                    head_lines.push(stripped);
                     continue;
                 }
                 if in_front {
-                    head_lines.push(line.clone());
+                    head_lines.push(line);
                     if stripped == "---" {
                         in_front = false;
                     }
@@ -229,27 +282,26 @@ pub fn excerpt_content(text: &str, kind: ContentKind, keep: i64) -> (String, Opt
                     continue;
                 }
                 if RE_DOC_HEADING.is_match(stripped) {
-                    if !seen_titles.iter().any(|t| t == stripped) {
-                        seen_titles.push(stripped.to_string());
-                        head_lines.push(line.clone());
+                    if !seen_titles.contains(&stripped) {
+                        seen_titles.push(stripped);
+                        head_lines.push(line);
                     }
                 } else if seen_titles.is_empty() && !stripped.is_empty() {
-                    first_para.push(line.clone());
+                    first_para.push(line);
                 }
             }
             if !first_para.is_empty() {
-                let mut merged: Vec<String> =
-                    head_lines.iter().take(8).cloned().collect::<Vec<_>>();
+                let mut merged: Vec<&str> = head_lines.iter().take(8).cloned().collect();
                 merged.extend(first_para.iter().take(2).cloned());
                 merged.extend(head_lines.iter().skip(8).cloned());
                 head_lines = merged;
             }
-            let joined: Vec<String> = head_lines.into_iter().take(16).collect();
+            let joined: Vec<&str> = head_lines.into_iter().take(16).collect();
             (take_chars(&joined.join("\n"), keep), None)
         }
         ContentKind::Code => {
             let quarter = (lines.len() / 4).max(3);
-            let mut head_lines: Vec<String> = lines
+            let mut head_lines: Vec<&str> = lines
                 .iter()
                 .take(quarter)
                 .filter(|l| RE_CODE_LINE.is_match(l))
@@ -264,19 +316,15 @@ pub fn excerpt_content(text: &str, kind: ContentKind, keep: i64) -> (String, Opt
             let head_keep = (keep / 2).max(1);
             let tail_keep = (keep as i64 - head_keep as i64).max(1) as usize;
             let window = 8usize;
-            let head_src: Vec<&String> = lines.iter().take(window).collect();
-            let head_str = head_src
+            let head_str = lines
                 .iter()
-                .map(|s| s.as_str())
-                .collect::<Vec<_>>()
+                .take(window)
+                .cloned()
+                .collect::<Vec<&str>>()
                 .join("\n");
             let head = take_chars(&head_str, head_keep);
             let start = lines.len().saturating_sub(window);
-            let tail_str = lines[start..]
-                .iter()
-                .map(|s| s.as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
+            let tail_str = lines[start..].join("\n");
             let tail = take_chars_end(&tail_str, tail_keep);
             (head, Some(tail))
         }
@@ -293,10 +341,30 @@ static RE_SKETCH_DECL: LazyLock<Regex> =
 static RE_SKETCH_PASS: LazyLock<Regex> = LazyLock::new(|| rx(r"(?i)\b(PASS|passed)\b"));
 static RE_SKETCH_FAIL: LazyLock<Regex> = LazyLock::new(|| rx(r"(?i)\b(FAIL|failed)\b"));
 
+static CODE_KEYWORDS: LazyLock<AhoCorasick> = LazyLock::new(|| {
+    AhoCorasick::builder()
+        .build(["import", "from", "const", "function", "class", "def"])
+        .unwrap_or_else(|e| panic!("invalid code keyword patterns: {e}"))
+});
+
+static PASS_FAIL_KEYWORDS: LazyLock<AhoCorasick> = LazyLock::new(|| {
+    AhoCorasick::builder()
+        .ascii_case_insensitive(true)
+        .build(["pass", "fail"])
+        .unwrap_or_else(|e| panic!("invalid pass/fail patterns: {e}"))
+});
+
 pub fn shape_sketch(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut parts: Vec<String> = vec![format!("{} 行", lines.len())];
-    let errs = lines.iter().filter(|l| RE_SKETCH_ERR.is_match(l)).count();
+    let errs = if has_log_keyword(text) {
+        lines
+            .iter()
+            .filter(|l| LOG_KEYWORDS.is_match(l) && RE_SKETCH_ERR.is_match(l))
+            .count()
+    } else {
+        0
+    };
     if errs > 0 {
         parts.push(format!("{errs} 行报错/警告"));
     }
@@ -312,11 +380,11 @@ pub fn shape_sketch(text: &str) -> String {
                 _ => {}
             }
         }
-    } else if RE_SKETCH_CODE.is_match(text) {
+    } else if CODE_KEYWORDS.is_match(text) && RE_SKETCH_CODE.is_match(text) {
         let imports = RE_SKETCH_IMPORT.find_iter(text).count();
         let decls = RE_SKETCH_DECL.find_iter(text).count();
         parts.push(format!("代码/import {imports} / 声明 {decls}"));
-    } else {
+    } else if PASS_FAIL_KEYWORDS.is_match(text) {
         let passed = RE_SKETCH_PASS.find_iter(text).count();
         let failed = RE_SKETCH_FAIL.find_iter(text).count();
         if passed > 0 || failed > 0 {
@@ -327,6 +395,17 @@ pub fn shape_sketch(text: &str) -> String {
 }
 
 pub fn excerpt_with_pointer(text: &str, head_chars: i64, pointer: &str) -> String {
+    let kind = content_kind(text);
+    excerpt_with_pointer_kind(text, head_chars, pointer, kind)
+}
+
+/// 与 excerpt_with_pointer 同逻辑，复用调用方已算好的内容形态。
+pub fn excerpt_with_pointer_kind(
+    text: &str,
+    head_chars: i64,
+    pointer: &str,
+    kind: ContentKind,
+) -> String {
     let head_chars = head_chars.max(0);
     let sketch = shape_sketch(text);
     let marker = format!(
@@ -336,7 +415,6 @@ pub fn excerpt_with_pointer(text: &str, head_chars: i64, pointer: &str) -> Strin
     if head_chars <= 0 {
         return marker.trim_start_matches('\n').to_string();
     }
-    let kind = content_kind(text);
     let (head, tail) = excerpt_content(text, kind, head_chars);
     let out = match tail {
         Some(t) => format!("{head}\n...[中间省略]...\n{t}{marker}"),
@@ -385,11 +463,11 @@ pub fn item_context_chars(item: &Value) -> i64 {
             if changed {
                 let mut clone = obj.clone();
                 clone.insert("content".to_string(), Value::Array(new_parts));
-                return char_len(&pyjson::dumps(&Value::Object(clone)));
+                return pyjson::char_len(&Value::Object(clone));
             }
         }
     }
-    char_len(&pyjson::dumps(item))
+    pyjson::char_len(item)
 }
 
 /// 写入 sidecar 文件，返回相对指针 `tool_sidecars/<filename>`。

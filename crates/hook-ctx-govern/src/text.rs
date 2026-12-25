@@ -3,16 +3,14 @@
 use crate::excerpt::{char_len, py_str};
 use at_core::pyjson;
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 
 /// `item.get('content')` 的文本视图：
 /// str → 原样；list → 拼接 dict part 的 text；dict → str(content.get('text',''))；其他 → ''。
-pub fn item_text(item: &Value) -> String {
-    let Some(obj) = item.as_object() else {
-        return String::new();
-    };
-    match obj.get("content") {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Array(arr)) => {
+pub fn content_text(content: &Value) -> String {
+    match content {
+        Value::String(s) => s.clone(),
+        Value::Array(arr) => {
             let mut out = String::new();
             for p in arr {
                 if let Some(po) = p.as_object() {
@@ -23,29 +21,40 @@ pub fn item_text(item: &Value) -> String {
             }
             out
         }
-        Some(Value::Object(m)) => m.get("text").map(py_str).unwrap_or_default(),
+        Value::Object(m) => m.get("text").map(py_str).unwrap_or_default(),
         _ => String::new(),
     }
 }
 
-pub fn output_payload(item: &Value) -> String {
+pub fn item_text(item: &Value) -> String {
     let Some(obj) = item.as_object() else {
         return String::new();
+    };
+    match obj.get("content") {
+        Some(content) => content_text(content),
+        None => String::new(),
+    }
+}
+
+/// 等价 output_payload；str 形态零拷贝借用。
+pub fn output_payload_ref(item: &Value) -> Cow<'_, str> {
+    let Some(obj) = item.as_object() else {
+        return Cow::Borrowed("");
     };
     for key in ["output", "content"] {
         if let Some(v) = obj.get(key) {
             match v {
-                Value::String(s) => return s.clone(),
-                Value::Array(_) | Value::Object(_) => {
-                    let mut m = Map::new();
-                    m.insert("content".to_string(), v.clone());
-                    return item_text(&Value::Object(m));
-                }
+                Value::String(s) => return Cow::Borrowed(s.as_str()),
+                Value::Array(_) | Value::Object(_) => return Cow::Owned(content_text(v)),
                 _ => continue,
             }
         }
     }
-    String::new()
+    Cow::Borrowed("")
+}
+
+pub fn output_payload(item: &Value) -> String {
+    output_payload_ref(item).into_owned()
 }
 
 pub fn set_output_payload(item: &mut Value, text: &str) {

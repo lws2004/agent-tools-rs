@@ -36,6 +36,32 @@ pub fn read_event() -> Value {
     }
 }
 
+/// 会话级 config.json 的关心字段（window 与 model），单次读取后复用。
+#[derive(Clone, Default)]
+pub struct SessionConfig {
+    pub window: Option<i64>,
+    pub model: String,
+}
+
+pub fn read_session_config(session_dir: &Path) -> SessionConfig {
+    let Ok(text) = fs::read_to_string(session_dir.join("config.json")) else {
+        return SessionConfig::default();
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else {
+        return SessionConfig::default();
+    };
+    let window = v
+        .get("context_window")
+        .and_then(num_as_i64)
+        .filter(|n| *n > 0);
+    let model = v
+        .get("model")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    SessionConfig { window, model }
+}
+
 pub fn num_as_i64(v: &Value) -> Option<i64> {
     if let Some(n) = v.as_i64() {
         Some(n)
@@ -71,9 +97,13 @@ pub fn extract_context_tokens(event: &Value) -> Option<i64> {
     values.into_iter().max()
 }
 
+/// 取最后一条有效 model_call 的 input_tokens（+ output_tokens）；从尾部逆序扫描，
+/// 只解析含 model_call 的行，避免逐行解析整段 journal。
 pub fn journal_tokens(lines: &str) -> Option<i64> {
-    let mut tokens = None;
-    for line in lines.lines() {
+    for line in lines.lines().rev() {
+        if !line.contains("model_call") {
+            continue;
+        }
         let Ok(row) = serde_json::from_str::<Value>(line) else {
             continue;
         };
@@ -86,11 +116,11 @@ pub fn journal_tokens(lines: &str) -> Option<i64> {
                     .get("output_tokens")
                     .and_then(Value::as_i64)
                     .unwrap_or(0);
-                tokens = Some(if output > 0 { value + output } else { value });
+                return Some(if output > 0 { value + output } else { value });
             }
         }
     }
-    tokens
+    None
 }
 
 pub fn extract_journal_tokens(session_dir: &Path, tail_bytes: u64) -> Option<i64> {
@@ -101,11 +131,10 @@ pub fn extract_journal_tokens(session_dir: &Path, tail_bytes: u64) -> Option<i64
     file.seek(SeekFrom::Start(start)).ok()?;
     let mut chunk = Vec::new();
     file.read_to_end(&mut chunk).ok()?;
-    let text = String::from_utf8_lossy(&chunk).to_string();
-    let mut tokens = journal_tokens(&text);
+    let mut tokens = journal_tokens(&String::from_utf8_lossy(&chunk));
     if tokens.is_none() && start > 0 {
-        let full = fs::read_to_string(&journal).ok()?;
-        tokens = journal_tokens(&full);
+        let full = fs::read(&journal).ok()?;
+        tokens = journal_tokens(&String::from_utf8_lossy(&full));
     }
     tokens
 }
@@ -124,17 +153,9 @@ pub fn window_from_obj(obj: &Map<String, Value>, keys: &[&str]) -> Option<i64> {
     }
 }
 
-pub fn extract_context_window(event: &Value, session_dir: Option<&Path>) -> Option<i64> {
-    if let Some(sd) = session_dir {
-        if let Ok(text) = fs::read_to_string(sd.join("config.json")) {
-            if let Ok(v) = serde_json::from_str::<Value>(&text) {
-                if let Some(n) = v.get("context_window").and_then(num_as_i64) {
-                    if n > 0 {
-                        return Some(n);
-                    }
-                }
-            }
-        }
+pub fn extract_context_window_with(event: &Value, stored_window: Option<i64>) -> Option<i64> {
+    if let Some(n) = stored_window {
+        return Some(n);
     }
     let top_keys = [
         "context_window",
@@ -182,8 +203,12 @@ pub fn reference_window(args: &PostTurnArgs) -> i64 {
     }
 }
 
-pub fn resolve_scaled_thresholds(args: &mut PostTurnArgs, event: &Value, session_dir: &Path) {
-    let window = extract_context_window(event, Some(session_dir)).unwrap_or(0);
+pub fn resolve_scaled_thresholds_with(
+    args: &mut PostTurnArgs,
+    event: &Value,
+    stored_window: Option<i64>,
+) {
+    let window = extract_context_window_with(event, stored_window).unwrap_or(0);
     let mut base = if window > 0 { window } else { 200000 };
     base = base.min(reference_window(args));
     if args.max_tool_outputs.is_none() {
@@ -211,11 +236,15 @@ pub fn resolve_scaled_thresholds(args: &mut PostTurnArgs, event: &Value, session
     }
 }
 
-pub fn resolve_min_tokens(args: &PostTurnArgs, event: &Value, session_dir: &Path) -> i64 {
+pub fn resolve_min_tokens_with(
+    args: &PostTurnArgs,
+    event: &Value,
+    stored_window: Option<i64>,
+) -> i64 {
     if let Some(v) = args.min_context_tokens {
         return v;
     }
-    let window = extract_context_window(event, Some(session_dir)).unwrap_or(0);
+    let window = extract_context_window_with(event, stored_window).unwrap_or(0);
     let mut base = if window > 0 { window } else { 200000 };
     base = base.min(reference_window(args));
     std::cmp::max(1, (base as f64 * args.min_context_ratio) as i64)
@@ -245,7 +274,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ctx-govern-event-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let mut a = PostTurnArgs::default();
-        resolve_scaled_thresholds(&mut a, &json!({"context_window": 1000000}), &dir);
+        resolve_scaled_thresholds_with(&mut a, &json!({"context_window": 1000000}), None);
         assert_eq!(
             (
                 a.max_tool_outputs,
@@ -257,19 +286,19 @@ mod tests {
         assert_eq!(a.keep_small_tokens, Some(228));
 
         assert_eq!(
-            resolve_min_tokens(&a, &json!({"context_window": 1000000}), &dir),
+            resolve_min_tokens_with(&a, &json!({"context_window": 1000000}), None),
             30000
         );
         assert_eq!(
-            resolve_min_tokens(&a, &json!({"context_window": 200000}), &dir),
+            resolve_min_tokens_with(&a, &json!({"context_window": 200000}), None),
             30000
         );
         assert_eq!(
-            resolve_min_tokens(&a, &json!({"context_window": 128000}), &dir),
+            resolve_min_tokens_with(&a, &json!({"context_window": 128000}), None),
             19200
         );
         assert_eq!(
-            resolve_min_tokens(&a, &json!({"context_window": 300000}), &dir),
+            resolve_min_tokens_with(&a, &json!({"context_window": 300000}), None),
             30000
         );
         let _ = fs::remove_dir_all(dir);
