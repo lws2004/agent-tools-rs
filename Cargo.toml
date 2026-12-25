@@ -19,7 +19,7 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/lws2004/agent-tools-rs"
@@ -40,16 +40,16 @@ hook-rtk-shell = { path = "crates/hook-rtk-shell" }
 hook-ctx-govern = { path = "crates/hook-ctx-govern" }
 hook-runtime-choice = { path = "crates/hook-runtime-choice" }
 fhctx = { path = "crates/fhctx" }
-fancy-regex = "0.16"
+fancy-regex = "0.22"
 glob = "0.3"
 serde_json = { version = "1", features = ["preserve_order"] }
-sha1 = "0.10"
-sha2 = "0.10"
+sha1 = "0.11"
+sha2 = "0.11"
 chrono = "0.4"
-tree-sitter = "0.25"
-tree-sitter-python = "0.23"
-tree-sitter-javascript = "0.23"
-tree-sitter-bash = "0.23"
+tree-sitter = "0.27"
+tree-sitter-python = "0.25"
+tree-sitter-javascript = "0.25"
+tree-sitter-bash = "0.25"
 
 [profile.release]
 lto = "thin"

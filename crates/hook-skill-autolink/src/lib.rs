@@ -53,7 +53,10 @@ fn sig() -> Result<String, String> {
     dst_names.sort();
     let joined = format!("{}\u{0}{}", src_names.join("\n"), dst_names.join("\n"));
     let digest = Sha256::digest(joined.as_bytes());
-    Ok(format!("{:x}", digest))
+    Ok(digest
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>())
 }
 
 fn append_log(line: &str) {

@@ -62,7 +62,10 @@ pub fn shape(command: &str) -> String {
 fn sha1_hex(s: &str) -> String {
     let mut h = Sha1::new();
     h.update(s.as_bytes());
-    format!("{:x}", h.finalize())
+    h.finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>()
 }
 
 /// True=此前实测输出小可放行, False=实测过大须拦, None=没有样本。

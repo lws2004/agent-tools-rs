@@ -471,7 +471,10 @@ fn update(ledger: &mut Map<String, Value>, key: &str, size: u64) {
 fn sha1_hex(s: &str) -> String {
     let mut h = Sha1::new();
     h.update(s.as_bytes());
-    format!("{:x}", h.finalize())
+    h.finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>()
 }
 
 pub const HELP: &str = "用法: atools hook output-ledger

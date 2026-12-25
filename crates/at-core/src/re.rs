@@ -15,7 +15,7 @@ pub fn find<'t>(re: &Regex, text: &'t str) -> Option<fancy_regex::Match<'t>> {
     re.find(text).ok().flatten()
 }
 
-pub fn captures<'t>(re: &Regex, text: &'t str) -> Option<fancy_regex::Captures<'t>> {
+pub fn captures<'t>(re: &Regex, text: &'t str) -> Option<fancy_regex::Captures<'t, str>> {
     re.captures(text).ok().flatten()
 }
 
@@ -40,6 +40,6 @@ pub fn split(re: &Regex, text: &str) -> Vec<String> {
 }
 
 /// 收集所有非重叠 captures（等价 Python `re.finditer` / `re.findall` 的迭代部分）。
-pub fn captures_iter<'t>(re: &Regex, text: &'t str) -> Vec<fancy_regex::Captures<'t>> {
+pub fn captures_iter<'t>(re: &Regex, text: &'t str) -> Vec<fancy_regex::Captures<'t, str>> {
     re.captures_iter(text).flatten().collect()
 }

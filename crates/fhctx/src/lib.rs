@@ -554,7 +554,11 @@ fn stage_external_file(path: &str) -> String {
     let abs = src.canonicalize().unwrap_or(src.clone());
     let mut hasher = Sha256::new();
     hasher.update(abs.to_string_lossy().as_bytes());
-    let digest: String = format!("{:x}", hasher.finalize())
+    let digest: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>()
         .chars()
         .take(16)
         .collect();
@@ -709,7 +713,11 @@ pub fn run(args: &[String]) -> i32 {
             let source = format!("fhctx-cache:{key}");
             let mut hasher = Sha256::new();
             hasher.update(code_text.as_bytes());
-            let code_hash: String = format!("{:x}", hasher.finalize())
+            let code_hash: String = hasher
+                .finalize()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
                 .chars()
                 .take(12)
                 .collect();
