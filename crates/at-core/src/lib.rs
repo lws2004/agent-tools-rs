@@ -3,6 +3,7 @@
 
 pub mod exec;
 pub mod pathutil;
+pub mod pyjson;
 pub mod re;
 pub mod shlex;
 pub mod state;

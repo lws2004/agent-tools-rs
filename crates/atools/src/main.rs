@@ -2,7 +2,8 @@
 //!
 //! 用法:
 //!   atools shim find-to-bfs|grep-to-ugrep|find-delete-run|find|grep|egrep|fgrep [args...]
-//!   atools hook lang|skill-autolink|output-ledger|ctx-route|rtk-shell [args...]
+//!   atools hook lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell [args...]
+//!   atools ctx-govern <summary|compact|cycle|digest|verify> [args...]
 //!   atools runtime-shim <bun|native> add|remove|list|check [args...]
 //!   atools -h | --help | --version
 //!
@@ -37,6 +38,7 @@ fn hook_dispatch(name: &str, rest: &[String]) -> Option<i32> {
         "output-ledger" => Some(hook_output_ledger::run(rest)),
         "ctx-route" => Some(hook_ctx_route::run(rest)),
         "rtk-shell" => Some(hook_rtk_shell::run(rest)),
+        "ctx-govern" => Some(hook_ctx_govern::run_hook(rest)),
         _ => None,
     }
 }
@@ -61,7 +63,11 @@ hook 命令（freehand 会话 hook）:
   skill-autolink   技能软链投影（on_session_start）
   output-ledger    输出字节台账（post_bash）
   ctx-route        上下文洪水命令路由（pre_bash）
+  ctx-govern       上下文治理（post_turn；等价 post_turn.py）
   rtk-shell        生成 rtk 改写 shell function（freehand bash 会话）
+
+上下文治理工具:
+  ctx-govern <summary|compact|cycle|digest|verify>   手动治理入口（等价 govern.py）
 
 运行时 shim 管理:
   runtime-shim <bun|native> add|remove|list|check   管理 bun/native 运行时 shim
@@ -110,6 +116,7 @@ fn main() {
         },
         Some("link-agent-skills") => link_agent_skills::run(&rest[1..]),
         Some("runtime-shim") => runtime_shim::run(&rest[1..]),
+        Some("ctx-govern") => hook_ctx_govern::run_govern(&rest[1..]),
         Some("hook") => match rest.get(1).map(|s| s.as_str()) {
             Some(name) => match hook_dispatch(name, &rest[2..]) {
                 Some(code) => code,

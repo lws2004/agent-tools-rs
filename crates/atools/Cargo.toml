@@ -22,4 +22,5 @@ hook-ctx-route.workspace = true
 link-agent-skills.workspace = true
 runtime-shim.workspace = true
 hook-rtk-shell.workspace = true
+hook-ctx-govern.workspace = true
 serde_json.workspace = true

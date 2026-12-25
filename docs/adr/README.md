@@ -4,3 +4,4 @@
 
 - [0002: 发布配置与零 unsafe 边界](0002-release-and-safety.md)
 - [0003: 剩余入口的迁移边界与收益评估](0003-remaining-migration-scope.md)
+- [0004: post_turn 上下文治理纯 Rust 化](0004-ctx-govern-rust.md)

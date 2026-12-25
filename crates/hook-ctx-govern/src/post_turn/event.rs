@@ -1,0 +1,277 @@
+//! post_turn 事件解析、token/窗口提取与门槛换算。
+
+use crate::args::PostTurnArgs;
+use crate::excerpt::*;
+use at_core::pathutil;
+use serde_json::{json, Map, Value};
+use std::fs;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+
+pub fn config_path() -> PathBuf {
+    pathutil::home_dir().join(".freehand/config.json")
+}
+
+pub fn sessions_root() -> PathBuf {
+    match std::env::var("FREEHAND_SESSIONS_DIR") {
+        Ok(v) if !v.is_empty() => PathBuf::from(v),
+        _ => pathutil::home_dir().join(".freehand/sessions"),
+    }
+}
+
+pub fn read_config() -> Option<Value> {
+    let text = fs::read_to_string(config_path()).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+pub fn read_event() -> Value {
+    let mut buf = String::new();
+    let _ = std::io::stdin().read_to_string(&mut buf);
+    if buf.trim().is_empty() {
+        return json!({});
+    }
+    match serde_json::from_str::<Value>(&buf) {
+        Ok(v) if v.is_object() => v,
+        _ => json!({}),
+    }
+}
+
+pub fn num_as_i64(v: &Value) -> Option<i64> {
+    if let Some(n) = v.as_i64() {
+        Some(n)
+    } else {
+        v.as_f64().map(|f| f as i64)
+    }
+}
+
+pub fn extract_context_tokens(event: &Value) -> Option<i64> {
+    let mut values: Vec<i64> = Vec::new();
+    for key in ["context_tokens", "contextTokens"] {
+        if let Some(n) = event.get(key).and_then(num_as_i64) {
+            values.push(n);
+        }
+    }
+    for parent_key in ["meter", "context", "usage", "token_usage"] {
+        let Some(parent) = event.get(parent_key).and_then(Value::as_object) else {
+            continue;
+        };
+        for key in [
+            "context_tokens",
+            "contextTokens",
+            "tokens",
+            "input",
+            "current",
+            "used",
+        ] {
+            if let Some(n) = parent.get(key).and_then(num_as_i64) {
+                values.push(n);
+            }
+        }
+    }
+    values.into_iter().max()
+}
+
+pub fn journal_tokens(lines: &str) -> Option<i64> {
+    let mut tokens = None;
+    for line in lines.lines() {
+        let Ok(row) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if row.get("kind").and_then(Value::as_str) != Some("model_call") {
+            continue;
+        }
+        if let Some(value) = row.get("input_tokens").and_then(Value::as_i64) {
+            if value > 0 {
+                let output = row
+                    .get("output_tokens")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
+                tokens = Some(if output > 0 { value + output } else { value });
+            }
+        }
+    }
+    tokens
+}
+
+pub fn extract_journal_tokens(session_dir: &Path, tail_bytes: u64) -> Option<i64> {
+    let journal = session_dir.join("log").join("journal.jsonl");
+    let mut file = fs::File::open(&journal).ok()?;
+    let size = file.metadata().ok()?.len();
+    let start = size.saturating_sub(tail_bytes);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut chunk = Vec::new();
+    file.read_to_end(&mut chunk).ok()?;
+    let text = String::from_utf8_lossy(&chunk).to_string();
+    let mut tokens = journal_tokens(&text);
+    if tokens.is_none() && start > 0 {
+        let full = fs::read_to_string(&journal).ok()?;
+        tokens = journal_tokens(&full);
+    }
+    tokens
+}
+
+pub fn window_from_obj(obj: &Map<String, Value>, keys: &[&str]) -> Option<i64> {
+    let mut values: Vec<i64> = Vec::new();
+    for key in keys {
+        if let Some(n) = obj.get(*key).and_then(num_as_i64) {
+            values.push(n);
+        }
+    }
+    if values.is_empty() {
+        None
+    } else {
+        values.into_iter().max()
+    }
+}
+
+pub fn extract_context_window(event: &Value, session_dir: Option<&Path>) -> Option<i64> {
+    if let Some(sd) = session_dir {
+        if let Ok(text) = fs::read_to_string(sd.join("config.json")) {
+            if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                if let Some(n) = v.get("context_window").and_then(num_as_i64) {
+                    if n > 0 {
+                        return Some(n);
+                    }
+                }
+            }
+        }
+    }
+    let top_keys = [
+        "context_window",
+        "context_window_tokens",
+        "window",
+        "limit",
+        "max",
+        "total",
+    ];
+    let mut values: Vec<i64> = Vec::new();
+    if let Some(obj) = event.as_object() {
+        if let Some(v) = window_from_obj(obj, &top_keys) {
+            values.push(v);
+        }
+        for parent_key in ["meter", "context", "usage", "token_usage"] {
+            if let Some(parent) = obj.get(parent_key).and_then(Value::as_object) {
+                if let Some(v) = window_from_obj(parent, &top_keys) {
+                    values.push(v);
+                }
+            }
+        }
+    }
+    if !values.is_empty() {
+        return values.into_iter().max();
+    }
+    let cfg = read_config()?;
+    let mut candidates: Vec<Option<i64>> = vec![cfg.get("context_window").and_then(num_as_i64)];
+    if let Some(conns) = cfg.get("connections").and_then(Value::as_object) {
+        if let Some(active) = cfg.get("active_connection").and_then(Value::as_str) {
+            if let Some(conn) = conns.get(active).and_then(Value::as_object) {
+                if let Some(inner) = conn.get("config").and_then(Value::as_object) {
+                    candidates.push(inner.get("context_window").and_then(num_as_i64));
+                }
+            }
+        }
+    }
+    candidates.into_iter().flatten().find(|&c| c > 0)
+}
+
+pub fn reference_window(args: &PostTurnArgs) -> i64 {
+    if args.reference_window > 0 {
+        args.reference_window
+    } else {
+        200000
+    }
+}
+
+pub fn resolve_scaled_thresholds(args: &mut PostTurnArgs, event: &Value, session_dir: &Path) {
+    let window = extract_context_window(event, Some(session_dir)).unwrap_or(0);
+    let mut base = if window > 0 { window } else { 200000 };
+    base = base.min(reference_window(args));
+    if args.max_tool_outputs.is_none() {
+        args.max_tool_outputs = Some(std::cmp::max(20, base / 25000));
+    }
+    if args.min_tool_output_tokens.is_none() {
+        args.min_tool_output_tokens = Some(std::cmp::max(
+            chars_to_tokens(32768),
+            (base as f64 * 0.10) as i64,
+        ));
+    }
+    if args.growth_tokens.is_none() {
+        args.growth_tokens = Some(std::cmp::max(
+            chars_to_tokens(250000),
+            (base as f64 * 0.5) as i64,
+        ));
+    }
+    if args.sidecar_min_tokens.is_none() {
+        let c = chars_to_tokens(std::cmp::max(2000, (base as f64 * 0.002) as i64));
+        args.sidecar_min_tokens = Some(c);
+    }
+    if args.keep_small_tokens.is_none() {
+        let c = chars_to_tokens(std::cmp::max(800, (base as f64 * 0.0008) as i64));
+        args.keep_small_tokens = Some(c);
+    }
+}
+
+pub fn resolve_min_tokens(args: &PostTurnArgs, event: &Value, session_dir: &Path) -> i64 {
+    if let Some(v) = args.min_context_tokens {
+        return v;
+    }
+    let window = extract_context_window(event, Some(session_dir)).unwrap_or(0);
+    let mut base = if window > 0 { window } else { 200000 };
+    base = base.min(reference_window(args));
+    std::cmp::max(1, (base as f64 * args.min_context_ratio) as i64)
+}
+
+pub fn extract_compact_reason(stdout: &str) -> String {
+    weight_line(stdout, "compact: 原因: ")
+}
+pub fn extract_compact_tier(stdout: &str) -> String {
+    weight_line(stdout, "compact: 档位: ")
+}
+pub fn weight_line(stdout: &str, prefix: &str) -> String {
+    for line in stdout.lines() {
+        if let Some(rest) = line.strip_prefix(prefix) {
+            return rest.trim().to_string();
+        }
+    }
+    String::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_thresholds_and_window_caps() {
+        let dir = std::env::temp_dir().join(format!("ctx-govern-event-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut a = PostTurnArgs::default();
+        resolve_scaled_thresholds(&mut a, &json!({"context_window": 1000000}), &dir);
+        assert_eq!(
+            (
+                a.max_tool_outputs,
+                a.min_tool_output_tokens,
+                a.growth_tokens
+            ),
+            (Some(20), Some(20000), Some(100000))
+        );
+        assert_eq!(a.keep_small_tokens, Some(228));
+
+        assert_eq!(
+            resolve_min_tokens(&a, &json!({"context_window": 1000000}), &dir),
+            30000
+        );
+        assert_eq!(
+            resolve_min_tokens(&a, &json!({"context_window": 200000}), &dir),
+            30000
+        );
+        assert_eq!(
+            resolve_min_tokens(&a, &json!({"context_window": 128000}), &dir),
+            19200
+        );
+        assert_eq!(
+            resolve_min_tokens(&a, &json!({"context_window": 300000}), &dir),
+            30000
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+}
