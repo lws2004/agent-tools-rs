@@ -7,7 +7,7 @@
 ```
 atools shim find-to-bfs|grep-to-ugrep|find-delete-run|find|grep|egrep|fgrep [args...]
 atools link-agent-skills [args...]
-atools hook lang|skill-autolink|output-ledger|ctx-route|parallel-patch|rtk-shell [args...]
+atools hook lang|skill-autolink|output-ledger|ctx-route|rtk-shell [args...]
 atools runtime-shim <bun|native> add|remove|list|check [args...]
 atools -h | --version
 ```
@@ -48,7 +48,7 @@ release 版中位耗时（macOS arm64，本机实测）：
 未纳入本工作区、仍保留原实现的入口：
 
 - `post_turn` hook：`~/.freehand/skills/context-compaction/scripts/post_turn.py --apply`，依赖 1602 行 `govern.py` 的确定性 transcript 压缩算法。
-- 一次性本地并发补丁：`~/.agents/scripts/freehand-parallel/patch.py` 维护 freehand-ai 的并发与 ACP 工具 ID 锚点；`atools hook parallel-patch` 仅薄委托到该脚本，不复制锚点。
+- 一次性本地并发补丁：`~/.agents/scripts/freehand-parallel/patch.py` 维护 freehand-ai 的并发与 ACP 工具 ID 锚点，由 `on_session_start` 直接调用，不纳入本工作区。
 
 原版 Python/shell 脚本仍保留在 `~/.freehand/hooks`、`~/.agents/scripts` 与 `tests/baseline/`，作为 `scripts/diff-*.py` 的等价对拍基线，不再被活跃入口调用。
 

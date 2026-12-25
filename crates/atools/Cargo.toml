@@ -19,7 +19,6 @@ hook-lang.workspace = true
 hook-skill-autolink.workspace = true
 hook-output-ledger.workspace = true
 hook-ctx-route.workspace = true
-hook-parallel-patch.workspace = true
 link-agent-skills.workspace = true
 runtime-shim.workspace = true
 hook-rtk-shell.workspace = true

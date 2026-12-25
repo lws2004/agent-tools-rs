@@ -42,7 +42,6 @@ dependencies = [
  "hook-ctx-route",
  "hook-lang",
  "hook-output-ledger",
- "hook-parallel-patch",
  "hook-rtk-shell",
  "hook-skill-autolink",
  "link-agent-skills",
@@ -302,13 +301,6 @@ dependencies = [
  "fancy-regex",
  "serde_json",
  "sha1",
-]
-
-[[package]]
-name = "hook-parallel-patch"
-version = "0.2.2"
-dependencies = [
- "at-core",
 ]
 
 [[package]]

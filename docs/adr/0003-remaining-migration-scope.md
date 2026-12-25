@@ -61,5 +61,5 @@ PATH 前置 `find`/`grep`/`egrep`/`fgrep` shim 与 `link-agent-skills`。
 
 - 现状: `~/.agents/scripts/freehand-parallel/patch.py` 维护 freehand-ai 0.1.6 的一次性并发与 ACP 工具 ID 补丁锚点，
   同一维护脚本承担 `--check` / `--ensure` / `--dry-run` / `--verify`，随 `on_session_start` 自动重打。
-- 结论: 锚点随上游版本变化而失效，复制进 Rust 会造成双份维护与对拍漂移；`atools hook parallel-patch`
-  收敛为薄委托入口，保持单一维护源与既有 hook 契约。
+- 结论: 锚点随上游版本变化而失效，复制进 Rust 或保留薄委托都只增加维护面；`on_session_start`
+  直接调用该维护脚本，保持单一维护源与既有 hook 契约。

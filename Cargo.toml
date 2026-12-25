@@ -10,7 +10,6 @@ members = [
     "crates/hook-skill-autolink",
     "crates/hook-output-ledger",
     "crates/hook-ctx-route",
-    "crates/hook-parallel-patch",
     "crates/runtime-shim",
     "crates/hook-rtk-shell",
     "crates/atools",
@@ -34,7 +33,6 @@ hook-lang = { path = "crates/hook-lang" }
 hook-skill-autolink = { path = "crates/hook-skill-autolink" }
 hook-output-ledger = { path = "crates/hook-output-ledger" }
 hook-ctx-route = { path = "crates/hook-ctx-route" }
-hook-parallel-patch = { path = "crates/hook-parallel-patch" }
 runtime-shim = { path = "crates/runtime-shim" }
 hook-rtk-shell = { path = "crates/hook-rtk-shell" }
 fancy-regex = "0.16"
