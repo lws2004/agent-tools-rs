@@ -8,3 +8,4 @@ pub mod re;
 pub mod shlex;
 pub mod state;
 pub mod timefmt;
+pub mod tmpfile;

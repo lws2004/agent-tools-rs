@@ -1,33 +1,14 @@
 //! Python `json.dumps(..., ensure_ascii=False)` 风格的序列化与长度计算。
 //!
-//! 复用 serde-json-fmt（基于 serde_json）提供的分隔符配置与转义实现，避免手写 JSON 序列化器。
+//! 通过 serde_json 官方 `Formatter` 扩展点覆盖 Python 默认分隔符（`, ` / `: `），
+//! 字符串转义仍由 serde_json 默认整段写入实现，避免逐字符 Formatter 的额外开销。
 
 use serde::Serialize;
 use serde_json::ser::Formatter;
 use serde_json::Value;
-use serde_json_fmt::JsonFormat;
 use std::io::{self, Write};
-use std::sync::LazyLock;
 
-/// Python json.dumps 默认分隔符（`, ` 与 `: `），非 ASCII 原样输出。
-static PY_FORMAT: LazyLock<JsonFormat> = LazyLock::new(|| {
-    JsonFormat::new()
-        .comma(", ")
-        .unwrap_or_else(|e| panic!("invalid comma separator: {e}"))
-        .colon(": ")
-        .unwrap_or_else(|e| panic!("invalid colon separator: {e}"))
-});
-
-/// 等价 `json.dumps(v, ensure_ascii=False)`（默认分隔符 `, ` 与 `: `）。
-pub fn dumps(v: &Value) -> String {
-    PY_FORMAT.format_to_string(v).unwrap_or_default()
-}
-
-/// `dumps` 与 `char_len` 共享的 Python 分隔符样式说明：
-/// serde-json-fmt 的 Formatter 对 `write_string_fragment` 逐字符写入，
-/// 长字符串下比 serde_json 默认的整段写入慢约 3x（见 ADR 0004 实测）；
-/// 因此 dumps 用 serde-json-fmt，char_len（热路径）用 serde_json 官方 Formatter 扩展点
-/// 仅覆盖分隔符，字符串转义仍由 serde_json 默认实现完成。
+/// `dumps` 与 `char_len` 共享的 Python 分隔符样式。
 struct FastPyFormatter;
 
 impl Formatter for FastPyFormatter {
@@ -61,68 +42,50 @@ impl Formatter for FastPyFormatter {
     }
 }
 
-/// 只统计字符数的 writer：serde_json 以完整 UTF-8 片段写入，遇到跨块编码时按前缀增量解析。
+/// 只统计字符数的 writer：serde_json 输出是合法 UTF-8，字符数等于非续字节
+/// (`b & 0xC0 != 0x80`) 数量，无需逐块 `from_utf8` 或计算 `chars().count()`。
+/// 长 ASCII 段按 8 字节字并行统计，跨块边界由调用方的整块合法性保证。
+#[derive(Default)]
 struct CharCounter {
     chars: i64,
-    pending: Vec<u8>,
-}
-
-impl CharCounter {
-    fn count_pending(&mut self) {
-        loop {
-            match std::str::from_utf8(&self.pending) {
-                Ok(s) => {
-                    self.chars += s.chars().count() as i64;
-                    self.pending.clear();
-                    return;
-                }
-                Err(e) => {
-                    let valid = e.valid_up_to();
-                    if valid > 0 {
-                        if let Ok(s) = std::str::from_utf8(&self.pending[..valid]) {
-                            self.chars += s.chars().count() as i64;
-                        }
-                        self.pending.drain(..valid);
-                    }
-                    if self.pending.is_empty() {
-                        return;
-                    }
-                    // 非法序列不是合法 JSON 序列化器的产物；保守按 1 字符跳过避免死循环。
-                    self.chars += 1;
-                    self.pending.drain(..1);
-                }
-            }
-        }
-    }
 }
 
 impl Write for CharCounter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if self.pending.is_empty() {
-            if let Ok(s) = std::str::from_utf8(buf) {
-                self.chars += s.chars().count() as i64;
-                return Ok(buf.len());
+        let mut i = 0;
+        while i + 8 <= buf.len() {
+            let w = u64::from_ne_bytes(buf[i..i + 8].try_into().unwrap());
+            let cont = w & 0x8080_8080_8080_8080 & !(w << 1);
+            self.chars += 8 - cont.count_ones() as i64;
+            i += 8;
+        }
+        for &b in &buf[i..] {
+            if b & 0xC0 != 0x80 {
+                self.chars += 1;
             }
         }
-        self.pending.extend_from_slice(buf);
-        self.count_pending();
         Ok(buf.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        if !self.pending.is_empty() {
-            self.count_pending();
-        }
         Ok(())
+    }
+}
+
+/// 等价 `json.dumps(v, ensure_ascii=False)`（默认分隔符 `, ` 与 `: `）。
+pub fn dumps(v: &Value) -> String {
+    let mut buf = Vec::with_capacity(256);
+    let mut ser = serde_json::Serializer::with_formatter(&mut buf, FastPyFormatter);
+    if v.serialize(&mut ser).is_ok() {
+        String::from_utf8(buf).unwrap_or_default()
+    } else {
+        String::new()
     }
 }
 
 /// 等价 `len(json.dumps(v, ensure_ascii=False))`（字符数），不构造中间字符串。
 pub fn char_len(v: &Value) -> i64 {
-    let mut counter = CharCounter {
-        chars: 0,
-        pending: Vec::new(),
-    };
+    let mut counter = CharCounter::default();
     let mut ser = serde_json::Serializer::with_formatter(&mut counter, FastPyFormatter);
     if v.serialize(&mut ser).is_ok() {
         let _ = counter.flush();

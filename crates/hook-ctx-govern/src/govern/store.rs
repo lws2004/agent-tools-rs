@@ -264,18 +264,6 @@ pub fn save_growth_state(
             state.insert("last_model".to_string(), Value::from(m.trim()));
         }
     }
-    if let Some(parent) = state_path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let tmp = state_path.with_file_name(format!(
-        "{}.tmp",
-        state_path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("state")
-    ));
     let text = pyjson::dumps(&Value::Object(state));
-    if fs::write(&tmp, text).is_ok() {
-        let _ = fs::rename(&tmp, state_path);
-    }
+    let _ = at_core::tmpfile::atomic_write(state_path, text.as_bytes());
 }

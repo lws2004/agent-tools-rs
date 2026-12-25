@@ -205,20 +205,9 @@ pub struct Anchor {
     pub recent: String,
 }
 
-pub fn extract_anchor(transcript: &Path) -> Anchor {
-    let Ok(text) = fs::read_to_string(transcript) else {
-        return Anchor::default();
-    };
-    let Ok(data) = serde_json::from_str::<Value>(&text) else {
-        return Anchor::default();
-    };
-    let items = data
-        .get("items")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let user_text = latest_message_text(&items, "user");
-    let assistant_text = plain_text(&Value::String(latest_message_text(&items, "assistant")));
+pub fn extract_anchor_from_items(items: &[Value]) -> Anchor {
+    let user_text = latest_message_text(items, "user");
+    let assistant_text = plain_text(&Value::String(latest_message_text(items, "assistant")));
     let goal = pick_anchor_line(&user_text, &[], true);
     let decision = pick_anchor_line(
         &assistant_text,
@@ -255,8 +244,23 @@ pub fn extract_anchor(transcript: &Path) -> Anchor {
         user: goal,
         assistant: decision,
         error,
-        recent: String::new(),
+        recent: recent_assistant_text(items, 4, 1600),
     }
+}
+
+pub fn extract_anchor_with_recent(transcript: &Path) -> Anchor {
+    let Ok(text) = fs::read_to_string(transcript) else {
+        return Anchor::default();
+    };
+    let Ok(data) = serde_json::from_str::<Value>(&text) else {
+        return Anchor::default();
+    };
+    extract_anchor_from_items(
+        data.get("items")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]),
+    )
 }
 
 pub fn session_model_from(cfg: &super::event::SessionConfig) -> String {
@@ -286,21 +290,6 @@ pub fn session_model_from(cfg: &super::event::SessionConfig) -> String {
         }
     }
     String::new()
-}
-
-pub fn recent_assistant_from_transcript(transcript: &Path) -> String {
-    let Ok(text) = fs::read_to_string(transcript) else {
-        return String::new();
-    };
-    let Ok(data) = serde_json::from_str::<Value>(&text) else {
-        return String::new();
-    };
-    let items = data
-        .get("items")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    recent_assistant_text(&items, 4, 1600)
 }
 
 pub fn gateway_base() -> String {
@@ -481,7 +470,7 @@ pub fn build_checkpoint(
     compact_stdout: &str,
     semantic: Option<&Map<String, Value>>,
 ) -> String {
-    let anchor = extract_anchor(transcript);
+    let anchor = extract_anchor_with_recent(transcript);
     let mut stats: Vec<Value> = Vec::new();
     for line in compact_stdout.lines() {
         if line.starts_with("compact: items:")

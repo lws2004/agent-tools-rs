@@ -7,6 +7,7 @@ use serde_json::{json, Map, Value};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 pub fn config_path() -> PathBuf {
     pathutil::home_dir().join(".freehand/config.json")
@@ -20,8 +21,14 @@ pub fn sessions_root() -> PathBuf {
 }
 
 pub fn read_config() -> Option<Value> {
-    let text = fs::read_to_string(config_path()).ok()?;
-    serde_json::from_str(&text).ok()
+    // 短命 post_turn hook 内可能多次查询网关/模型，单次缓存 ~/.freehand/config.json。
+    static CONFIG: OnceLock<Option<Value>> = OnceLock::new();
+    CONFIG
+        .get_or_init(|| {
+            let text = fs::read_to_string(config_path()).ok()?;
+            serde_json::from_str(&text).ok()
+        })
+        .clone()
 }
 
 pub fn read_event() -> Value {

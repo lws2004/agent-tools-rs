@@ -22,8 +22,11 @@ pub fn post_json(url: &str, body: &str, timeout_s: f64) -> Result<Response, Stri
         .send(body)
         .map_err(|e| e.to_string())?;
     let status = resp.status().as_u16();
+    // 语义检查点只需小 JSON；限制异常响应体，避免无界读入耗尽 hook 时间与内存。
     let body = resp
         .body_mut()
+        .with_config()
+        .limit(1 << 20)
         .read_to_string()
         .map_err(|e| e.to_string())?;
     Ok(Response { status, body })

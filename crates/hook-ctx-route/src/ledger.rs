@@ -163,20 +163,8 @@ fn with_state_lock<T>(f: impl FnOnce() -> T) -> T {
 }
 
 fn save_state_unlocked(state: &Map<String, Value>) {
-    let path = state_path();
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let tmp = path.with_file_name(format!(
-        "{}.tmp",
-        path.file_name().unwrap_or_default().to_string_lossy()
-    ));
     if let Ok(text) = serde_json::to_string(&Value::Object(state.clone())) {
-        if std::fs::write(&tmp, text).is_ok() {
-            let _ = std::fs::rename(&tmp, &path);
-        } else {
-            let _ = std::fs::remove_file(&tmp);
-        }
+        let _ = at_core::tmpfile::atomic_write(&state_path(), text.as_bytes());
     }
 }
 

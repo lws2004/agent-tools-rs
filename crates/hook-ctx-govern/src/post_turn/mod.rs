@@ -15,19 +15,24 @@ use std::path::{Path, PathBuf};
 
 const CHECKPOINT_TITLE: &str = "自动检查点";
 
-fn log_debug(path: &Option<String>, message: &str) {
-    let Some(p) = path else { return };
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(p) {
-        use std::io::Write;
-        let _ = writeln!(f, "{}", message.trim_end());
-    }
+/// 仅在启用 debug 日志时才求值消息，避免 post_turn 热路径无条件序列化 event/stats。
+macro_rules! log_debug {
+    ($path:expr, $($arg:tt)*) => {{
+        if let Some(p) = ($path).as_ref() {
+            let message = format!($($arg)*);
+            if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(p) {
+                use std::io::Write;
+                let _ = writeln!(f, "{}", message.trim_end());
+            }
+        }
+    }};
 }
 
 fn run_gov(args: &GovArgs, debug_log: &Option<String>) -> (i32, String) {
     let mut io = govern::Io::new();
     let code = govern::run_govern(args, &mut io);
     let combined = format!("{}{}", io.out, io.err);
-    log_debug(debug_log, combined.trim());
+    log_debug!(debug_log, "{}", combined.trim());
     (code, io.out)
 }
 
@@ -51,11 +56,12 @@ impl GovBase {
 fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
     let dbg = args.debug_log.clone();
     let status = event.get("status").and_then(Value::as_str).unwrap_or("");
-    log_debug(&dbg, &format!("event={}", pyjson_compact(event)));
+    log_debug!(&dbg, "event={}", pyjson_compact(event));
     if status != "replied" && status != "done" {
-        log_debug(
+        log_debug!(
             &dbg,
-            &format!(
+            "{}",
+            format!(
                 "skip status={}",
                 if status.is_empty() { "None" } else { status }
             ),
@@ -69,16 +75,17 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
                 Some(s) => format!("'{}'", s),
                 None => "None".to_string(),
             };
-            log_debug(&dbg, &format!("invalid session={repr}"));
+            log_debug!(&dbg, "invalid session={repr}");
             return 0;
         }
     };
     let root = sessions_root();
     let transcript = root.join(&sid).join("transcript.json");
     if !transcript.is_file() {
-        log_debug(
+        log_debug!(
             &dbg,
-            &format!("missing transcript={}", transcript.display()),
+            "{}",
+            format!("missing transcript={}", transcript.display()),
         );
         return 0;
     }
@@ -112,20 +119,20 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
         let ct = context_tokens.unwrap_or(0);
         if let Ok(text) = fs::read_to_string(&transcript) {
             if let Ok(data) = serde_json::from_str::<Value>(&text) {
-                let items: Vec<Value> = data
+                let items = data
                     .get("items")
                     .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
                 let keep_small = args.keep_small_tokens.unwrap_or(228);
                 let (_, och) = govern::governable_output_stats(
-                    &items,
+                    items,
                     &Default::default(),
                     tokens_to_chars(keep_small),
                     args.doc_exempt_max_tokens.max(0),
                 );
                 let (_, ach) = govern::governable_args_stats(
-                    &items,
+                    items,
                     &Default::default(),
                     tokens_to_chars(keep_small),
                 );
@@ -147,16 +154,16 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
                     && (ct as f64) >= args.digest_tokens as f64 * 0.5
                     && (grown || !need_growth);
                 if high_and_stuck || switch_free {
-                    log_debug(
+                    log_debug!(
                         &dbg,
-                        &format!(
+                        "{}",
+                        format!(
                             "digest trigger: tokens={ct} share={:.2}% model_switched={}",
                             share * 100.0,
                             if model_switched { "True" } else { "False" }
                         ),
                     );
-                    let mut anchor = extract_anchor(&transcript);
-                    anchor.recent = recent_assistant_from_transcript(&transcript);
+                    let anchor = extract_anchor_from_items(items);
                     let semantic = summarize_checkpoint(&anchor, &cur_model, args.semantic_timeout);
                     let mut g = GovArgs::empty(Cmd::Digest);
                     g.transcript = Some(transcript.to_string_lossy().into_owned());
@@ -169,9 +176,10 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
                     }
                     g.apply = args.apply;
                     let (rc, _out) = run_gov(&g, &dbg);
-                    log_debug(
+                    log_debug!(
                         &dbg,
-                        &format!("digest: {}", if rc == 0 { "ok" } else { "skip" }),
+                        "{}",
+                        format!("digest: {}", if rc == 0 { "ok" } else { "skip" }),
                     );
                     if rc == 0 && args.apply {
                         digest_semantic = semantic;
@@ -192,18 +200,20 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
     let preemptive =
         window_shrunk && matches!(context_tokens, Some(ct) if ct >= min_tokens) && !digest_done;
     if preemptive {
-        log_debug(
+        log_debug!(
             &dbg,
-            &format!(
+            "{}",
+            format!(
                 "window shrunk {} -> {window}; preemptive compact",
                 prev_window.unwrap_or(0)
             ),
         );
     }
     if emergency {
-        log_debug(
+        log_debug!(
             &dbg,
-            &format!(
+            "{}",
+            format!(
                 "emergency: {}/{} >= {:.0}%",
                 context_tokens.unwrap_or(0),
                 window,
@@ -219,16 +229,18 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
         0
     };
     let effective_min_tokens = std::cmp::max(min_tokens, window_floor);
-    log_debug(
+    log_debug!(
         &dbg,
-        &format!(
+        "{}",
+        format!(
             "min-context-tokens={effective_min_tokens} (absolute={min_tokens}, window_floor={window_floor}, window_share={:.0}%)",
             window_share * 100.0
         ),
     );
-    log_debug(
+    log_debug!(
         &dbg,
-        &format!(
+        "{}",
+        format!(
             "scaled: outputs={} min_tokens={} growth_tokens={} sidecar_tokens={} keep_small_tokens={}",
             args.max_tool_outputs.unwrap_or(0),
             args.min_tool_output_tokens.unwrap_or(0),
@@ -237,9 +249,10 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
             args.keep_small_tokens.unwrap_or(0)
         ),
     );
-    log_debug(
+    log_debug!(
         &dbg,
-        &format!(
+        "{}",
+        format!(
             "window={window} emergency={} preemptive={}",
             if emergency { "True" } else { "False" },
             if preemptive { "True" } else { "False" }
@@ -287,7 +300,7 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
     compact_args.window_tokens = if window > 0 { Some(window) } else { None };
     compact_args.apply = args.apply;
     if context_tokens.is_none() {
-        log_debug(&dbg, "context token 不可用；仅按工具输出门槛触发");
+        log_debug!(&dbg, "context token 不可用；仅按工具输出门槛触发");
     }
     let (compact_rc, compact_stdout) = run_gov(&compact_args, &dbg);
     if compact_rc != 0 || compact_stdout.contains("无需修剪") {
@@ -304,12 +317,12 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
     let mut semantic: Option<Map<String, Value>> = None;
     let tier = extract_compact_tier(&compact_stdout);
     if args.semantic_checkpoint && tier == "full" {
-        let mut anchor = extract_anchor(&transcript);
-        anchor.recent = recent_assistant_from_transcript(&transcript);
+        let anchor = extract_anchor_with_recent(&transcript);
         semantic = summarize_checkpoint(&anchor, &cur_model, args.semantic_timeout);
-        log_debug(
+        log_debug!(
             &dbg,
-            &format!(
+            "{}",
+            format!(
                 "semantic checkpoint: {}",
                 if semantic.is_some() { "ok" } else { "fallback" }
             ),
@@ -325,7 +338,7 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
     );
     if let Some(prev) = latest_checkpoint_payload(&transcript) {
         if maps_equal(&prev, &checkpoint_semantic_payload(&checkpoint_text)) {
-            log_debug(&dbg, "checkpoint skipped: no semantic change");
+            log_debug!(&dbg, "checkpoint skipped: no semantic change");
             return 0;
         }
     }
@@ -333,7 +346,7 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
         let g = base.summary(&checkpoint_text, true);
         let (rc, _) = run_gov(&g, &dbg);
         if rc != 0 {
-            log_debug(&dbg, "checkpoint summary failed");
+            log_debug!(&dbg, "checkpoint summary failed");
         }
     } else {
         let g = base.summary(&checkpoint_text, false);

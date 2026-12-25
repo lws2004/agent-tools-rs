@@ -327,19 +327,8 @@ fn update_session_state(sid: &str, size: u64) {
         items.truncate(MAX_SESSIONS);
         state = items.into_iter().collect();
     }
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let tmp = path.with_file_name(format!(
-        "{}.tmp",
-        path.file_name().unwrap_or_default().to_string_lossy()
-    ));
     if let Ok(text) = serde_json::to_string(&Value::Object(state)) {
-        if std::fs::write(&tmp, text).is_ok() {
-            let _ = std::fs::rename(&tmp, &path);
-        } else {
-            let _ = std::fs::remove_file(&tmp);
-        }
+        let _ = at_core::tmpfile::atomic_write(&path, text.as_bytes());
     }
 }
 
@@ -570,17 +559,8 @@ pub fn run(args: &[String]) -> i32 {
         items.truncate(MAX_ENTRIES);
         ledger = items.into_iter().collect();
     }
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let tmp = path.with_file_name(format!(
-        "{}.tmp",
-        path.file_name().unwrap_or_default().to_string_lossy()
-    ));
     if let Ok(text) = serde_json::to_string(&Value::Object(ledger)) {
-        if std::fs::write(&tmp, text).is_ok() {
-            let _ = std::fs::rename(&tmp, &path);
-        }
+        let _ = at_core::tmpfile::atomic_write(&path, text.as_bytes());
     }
     0
 }

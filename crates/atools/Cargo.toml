@@ -11,7 +11,6 @@ path = "src/main.rs"
 
 [dependencies]
 at-core.workspace = true
-shell-compat.workspace = true
 find-to-bfs.workspace = true
 grep-to-ugrep.workspace = true
 find-delete-run.workspace = true

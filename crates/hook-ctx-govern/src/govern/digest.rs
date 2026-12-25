@@ -23,14 +23,14 @@ pub fn do_digest(path: &Path, args: &GovArgs, io: &mut Io) -> i32 {
             return e.code;
         }
     };
-    let items: Vec<Value> = data
+    let items = data
         .get("items")
         .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
     let before_bytes = fs::metadata(path).map(|m| m.size()).unwrap_or(0);
     let mut pending: HashSet<String> = HashSet::new();
-    for it in &items {
+    for it in items {
         if !it.is_object() {
             continue;
         }
@@ -79,6 +79,7 @@ pub fn do_digest(path: &Path, args: &GovArgs, io: &mut Io) -> i32 {
     } else {
         items.len().saturating_sub(keep_recent * 6)
     };
+    let before_len = items.len();
     let mut keep: Vec<Value> = Vec::new();
     let mut archived: Vec<Value> = Vec::new();
     for (i, it) in items.iter().enumerate() {
@@ -141,7 +142,7 @@ pub fn do_digest(path: &Path, args: &GovArgs, io: &mut Io) -> i32 {
         );
         io.o(&format!(
             "digest: items {} -> {} 归档 {}",
-            items.len(),
+            before_len,
             keep.len(),
             archived.len()
         ));
@@ -153,7 +154,7 @@ pub fn do_digest(path: &Path, args: &GovArgs, io: &mut Io) -> i32 {
     } else {
         io.o(&format!(
             "digest: dry-run items {} -> {} 归档 {}（未写回；加 --apply 生效）",
-            items.len(),
+            before_len,
             keep.len(),
             archived.len()
         ));
@@ -175,9 +176,9 @@ pub fn do_verify(path: &Path, section_title: Option<&str>, io: &mut Io) -> i32 {
     let items = data
         .get("items")
         .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let counts = count_types(&items);
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let counts = count_types(items);
     io.o(&format!(
         "verify: items={} counts={}",
         items.len(),

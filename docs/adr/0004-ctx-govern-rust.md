@@ -41,10 +41,12 @@
 
 - `ureq` 3.6（`default-features = false`，纯 HTTP）：阻塞客户端、无 async 栈；比较 reqwest（tokio 重依赖）后
   选择轻量方案；`http_status_as_error(false)` 对齐 Python urllib 的 4xx/5xx 处理；
-- `serde_json` 官方 `Formatter` 扩展点 + `serde-json-fmt` 0.2（Python 默认 `", "` / `": "` 分隔符）：
-  `dumps` 用 serde-json-fmt；`char_len` 热点改用 serde_json 自带 Formatter 只覆盖分隔符——实测
-  serde-json-fmt 的 `write_string_fragment` 逐字符写入，长字符串下比默认整段写入慢约 3x
-  （`item_context_chars` 200 次 0.6ms → 1.65ms），双路径由单测约束 `char_len == dumps.chars().count()`；
+- `serde_json` 官方 `Formatter` 扩展点（Python 默认 `", "` / `": "` 分隔符）：
+  `dumps` 与 `char_len` 共用只覆盖分隔符的 `FastPyFormatter`，字符串转义走 serde_json 默认整段写入。
+  实测 `serde-json-fmt` 0.2 的 `write_string_fragment` 逐字符写入，长字符串下比默认整段写入慢约 2.4x
+  （1.5MB/729 条 transcript：`dumps` 5.0–6.0ms → 2.1–2.5ms），故移除 `serde-json-fmt` 依赖；
+  `char_len` 进一步利用合法 UTF-8 的非续字节计数（729 条 3.3–4.1ms → 1.3–1.6ms），
+  单测约束 `char_len == dumps.chars().count()`；
 - `aho-corasick` 1.1（`ascii_case_insensitive`）：多关键词预筛（日志/代码/通过失败词表），非 ASCII 大小写折叠
   风险字符（İ/ı/ſ/K）保守回退 regex 全量判定；
 - `regex` 1.13：日志行/文档标题/代码行等判定；
