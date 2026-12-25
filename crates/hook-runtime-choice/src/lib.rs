@@ -104,6 +104,11 @@ fn inline_body(seg: &str) -> Option<String> {
         return None;
     }
     let m = py_prefix_re().find(s)?;
+    let interp = &s[..m.end()];
+    // 显式指向特定解释器（如 uv tool 的 python3.15）说明依赖该环境，不拦。
+    if interp.contains('/') {
+        return None;
+    }
     let rest = &s[m.end()..];
     let parts = at_core::shlex::split(rest).ok()?;
     let first = parts.first()?;
@@ -179,6 +184,10 @@ mod tests {
     #[test]
     fn pure_inline_is_blocked() {
         assert!(reason_for("python3 -c 'print(1+1)'").is_some());
+        assert!(reason_for(
+            "~/.local/share/uv/tools/freehand-ai/bin/python -c 'import freehand.cli'"
+        )
+        .is_none());
         assert!(reason_for("python3 - <<'PY'\nprint(1+1)\nPY").is_some());
         assert!(reason_for("jq -n '1+1'").is_none());
     }
