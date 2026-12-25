@@ -171,6 +171,26 @@ def main():
         if bad[0] != 2:
             failed += 1
             print(f"DIFF invalid-session: {bad}")
+        # 新版机械护栏：直接 cat 二进制文件拦截；管道/重定向下游消化放行。
+        for r in runners.values():
+            r.set_cfg({})
+            r.set_ledger({})
+        binp = Path("/Users/lanws/.local/bin/shims/grep")
+        if binp.is_file():
+            cases = [
+                ("binary-dump-block", f"cat {binp}", True),
+                ("binary-dump-pipe-allow", f"cat {binp} | strings | head -n 5", False),
+                ("binary-dump-redirect-allow", f"cat {binp} > /tmp/x.bin", False),
+            ]
+            for name, cmd, want_block in cases:
+                _, out, _ = runners["rs"].check(cmd)
+                blocked = out.startswith("BLOCK:")
+                if blocked != want_block:
+                    failed += 1
+                    print(f"DIFF {name}: want_block={want_block} got={out[:120]}")
+                # 同步更新 scripts/diff-ctx-route.py 中对应的新行为期望
+                if name == "binary-dump-block" and not blocked:
+                    failed += 1
         # hook 模式（stdin event）
         hook_cases = [
             ("hook-block", {"command_probation": 1}, {"command": NORMAL, "session": "h1"}),

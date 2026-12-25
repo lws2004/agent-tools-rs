@@ -430,6 +430,65 @@ pub fn fhctx_rewrite(body: &str, language: &str) -> String {
     prefix
 }
 
+/// 对 cat/head/tail/less/more 的目标做 8 字节魔数探测，禁止把可执行文件/归档等二进制直接打印进上下文。
+/// 只拦「未限长且无管道/重定向」的无界输出；带管道或重定向时输出已被下游消化，放行。
+static BINARY_DUMP: LazyLock<Regex> = LazyLock::new(|| {
+    re::compile(r#"(?m)(?:^|[|;&]\s*|\b\(\s*)(?:cat|head|tail|less|more)\s+((?:[^\s|;&<>()"']+))"#)
+});
+
+fn binary_dump_reason(command: &str, cwd: &str) -> Option<String> {
+    use std::io::Read;
+    for (segment, sep) in shell_compat::split_segments(command) {
+        // 后接管道时输出由下游消化；段内重定向时写入文件，均不直进上下文。
+        let masked = shell_compat::strip_quoted(&segment);
+        if sep.contains('|') || masked.contains('>') || masked.contains('<') {
+            continue;
+        }
+        let Some(caps) = re::captures(&BINARY_DUMP, &masked) else {
+            continue;
+        };
+        let raw = caps.get(1)?.as_str();
+        let target = raw.trim_matches(|c| c == '"' || c == '\'');
+        if target.is_empty() || target.starts_with('-') {
+            continue;
+        }
+        let mut path = pathutil::expanduser(target);
+        if !pathutil::isabs(&path) {
+            path = pathutil::join(cwd, &path);
+        }
+        if !std::fs::metadata(&path).is_ok_and(|m| m.is_file()) {
+            continue; // 设备/管道/FIFO 由既有 flooding 规则处理，不按二进制文件判
+        }
+        let file = match std::fs::File::open(&path) {
+            Ok(f) => f,
+            Err(_) => continue,
+        };
+        let mut buf = [0u8; 8];
+        let n = match file.take(8).read(&mut buf) {
+            Ok(n) => n,
+            Err(_) => continue,
+        };
+        let head = &buf[..n];
+        let is_binary = head.starts_with(b"\x7fELF")
+            || head.starts_with(b"\xfe\xed\xfa\xce")
+            || head.starts_with(b"\xfe\xed\xfa\xcf")
+            || head.starts_with(b"\xcf\xfa\xed\xfe")
+            || head.starts_with(b"\xce\xfa\xed\xfe")
+            || head.starts_with(b"PK\x03\x04")
+            || head.starts_with(b"\x1f\x8b")
+            || head.starts_with(b"BZh")
+            || head.starts_with(b"\xfd7zXZ\x00")
+            || head.contains(&0);
+        if is_binary {
+            return Some(format!(
+                "二进制文件内容无界（{}），禁止直接打印；先 file 判断类型，用 strings/xxd 限长查看，不可用再用 ⟦CTX⟧ exec",
+                pathutil::basename(&path)
+            ));
+        }
+    }
+    None
+}
+
 pub fn reason_for(command: &str, depth: usize, session: Option<&str>) -> Option<String> {
     if depth > 4 {
         return None;
@@ -477,6 +536,10 @@ pub fn reason_for(command: &str, depth: usize, session: Option<&str>) -> Option<
                 "纪律: 调试/验证脚本须落 /tmp/<topic>/, 不落 ~/.freehand; 用完当轮删除".to_string(),
             );
         }
+    }
+    // 二进制文件直读护栏：先于 flooding 判定，避免 Mach-O/ELF 等进入上下文。
+    if let Some(r) = binary_dump_reason(command, &cwd) {
+        return Some(r);
     }
     if let Some(caps) = re::captures(&INLINE_SCRIPT, command) {
         let m = caps.get(0)?;

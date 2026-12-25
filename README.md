@@ -16,7 +16,7 @@ atools -h | --version
 
 ## 能力等价与性能
 
-与 Python/shell 原版逐条差分对拍（185 条 shim 用例、154 条 ctx-route 用例、29 条 runtime-shim 用例、17 条 rtk-shell 用例、全部 hook 场景）均一致；
+与 Python/shell 原版逐条差分对拍（185 条 shim 用例、154 条 ctx-route 用例、29 条 runtime-shim 用例、17 条 rtk-shell 用例、全部 hook 场景），关键契约一致，原版缺陷与新增护栏单列验证（如 `--check` 只读、二进制文件直读拦截）；
 release 版中位耗时（macOS arm64，本机实测）：
 
 | 命令 | 原版 | Rust | 加速 |
@@ -33,7 +33,7 @@ release 版中位耗时（macOS arm64，本机实测）：
 （`runtime-shim list` 原版对 `~/.local/bin` 内每个文件起多次 grep 子进程；Rust 版单次目录遍历 + 只读文件头 3 行，无子进程。）
 
 实际 hook 入口（stdin 模式）耗时约 3.8ms，接近进程启动下限；除 bfs/ugrep/ap 等成熟外部工具外无子进程调用。
-/release 二进制 4.4M（LTO thin + strip + panic=abort）；全仓零 unsafe、零 libc 直接依赖、生产代码零 `unwrap()`。
+release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、零 libc 直接依赖、生产代码零 `unwrap()`。
 
 ## 覆盖范围与已知边界
 
