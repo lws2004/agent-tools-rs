@@ -39,6 +39,7 @@ fn hook_dispatch(name: &str, rest: &[String]) -> Option<i32> {
         "ctx-route" => Some(hook_ctx_route::run(rest)),
         "rtk-shell" => Some(hook_rtk_shell::run(rest)),
         "ctx-govern" => Some(hook_ctx_govern::run_hook(rest)),
+        "runtime-choice" => Some(hook_runtime_choice::run(rest)),
         _ => None,
     }
 }

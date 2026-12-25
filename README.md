@@ -17,7 +17,7 @@ atools -h | --version
 
 ## 能力等价与性能
 
-与 Python/shell 原版逐条差分对拍（185 条 shim 用例、154 条 ctx-route 用例、29 条 ctx-govern 用例、29 条 runtime-shim 用例、17 条 rtk-shell 用例、36 条 fhctx 用例、全部 hook 场景），关键契约一致，原版缺陷与新增护栏单列验证（如 `--check` 只读、二进制文件直读拦截）；
+与 Python/shell 原版逐条差分对拍（185 条 shim 用例、154 条 ctx-route 用例、29 条 ctx-govern 用例、29 条 runtime-shim 用例、17 条 rtk-shell 用例、36 条 fhctx 用例、12 条 runtime-choice 用例、全部 hook 场景），关键契约一致，原版缺陷与新增护栏单列验证（如 `--check` 只读、二进制文件直读拦截）；
 release 版中位耗时（macOS arm64，本机实测）：
 
 | 命令 | 原版 | Rust | 加速 |
@@ -42,7 +42,8 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、
 
 已由本工作区承接并生效的入口：
 
-- `~/.local/bin/fhctx`（薄包装转发到 `atools fhctx`，替代原 404 行 bash 脚本；见 ADR 0006）
+- `~/.local/bin/fhctx`（与 `atools` 硬链、argv0 直分发，替代原 404 行 bash 脚本；见 ADR 0006）
+- `~/.freehand/config.json` 的 `pre_bash` hook：`atools hook runtime-choice`（替代 `runtime-choice.py`；见 ADR 0007）
 
 - `~/.freehand/config.json` 的 on_session_start / pre_bash / post_bash / post_turn 全部 hook
 - PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep` / `egrep` / `fgrep`

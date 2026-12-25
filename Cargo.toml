@@ -38,6 +38,7 @@ hook-ctx-route = { path = "crates/hook-ctx-route" }
 runtime-shim = { path = "crates/runtime-shim" }
 hook-rtk-shell = { path = "crates/hook-rtk-shell" }
 hook-ctx-govern = { path = "crates/hook-ctx-govern" }
+hook-runtime-choice = { path = "crates/hook-runtime-choice" }
 fhctx = { path = "crates/fhctx" }
 fancy-regex = "0.16"
 glob = "0.3"

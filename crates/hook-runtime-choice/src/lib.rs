@@ -1,0 +1,193 @@
+//! pre_bash hook：顺手内联 Python 脚本默认改道 bun。
+//!
+//! 事件: stdin JSON {"command": "..."}。退出码 0 放行，2 拦截并在 stderr 给出改道方向。
+//! 等价基线 `tests/baseline/runtime-choice.py`，并修原版一处缺陷：
+//! 识别命令前缀 `FH_ALLOW_PYTHON_INLINE=1`，使单条命令可自助豁免。
+
+use regex::Regex;
+use serde_json::Value;
+use std::io::Read;
+
+const REASON: &str = "顺手内联 Python 脚本默认走 bun 跑 .ts（bun -e '<代码>'），\
+本条未命中数据处理/科学计算/二进制解析或 uv 例外，按纪律改道；\
+确需 Python 时用 uv run python，或由宿主进程设置 FH_ALLOW_PYTHON_INLINE=1。";
+
+/// 需要 Python 生态或二进制能力的特征：出现即放行。
+fn py_only_re() -> Regex {
+    Regex::new(
+        r##"(?i)\b(?:numpy|pandas|scipy|torch|sklearn|matplotlib|PIL|cv2|struct|zlib|gzip|sqlite3|pickle|marshal|hashlib|cryptography|sympy|pydantic|httpx|requests|asyncio|unittest|pytest|doctest|venv|site|sysconfig|importlib|ctypes)\b|['"]rb['"]|['"]wb['"]|\bbytes\b|\bmemoryview\b|\barray\.array\b"##,
+    )
+    .expect("valid regex")
+}
+
+fn py_prefix_re() -> Regex {
+    Regex::new(r"^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:[^\s=]*/)?python3?(?:\.\d+)?\s+")
+        .expect("valid regex")
+}
+
+fn heredoc_re() -> Regex {
+    Regex::new(r#"<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?"#).expect("valid regex")
+}
+
+fn uv_re() -> Regex {
+    Regex::new(r"\buv\s+(?:run|python)\b|\buvx\b").expect("valid regex")
+}
+
+fn opt_out_re() -> Regex {
+    Regex::new(r"(?:^|[\s;|&])FH_ALLOW_PYTHON_INLINE=1(?:\s|$)").expect("valid regex")
+}
+
+/// 按 shell 管道/分号切段，忽略引号内的分隔符（等价 Python segments）。
+fn segments(command: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut buf = String::new();
+    let mut quote = '\0';
+    let mut esc = false;
+    for ch in command.chars() {
+        if esc {
+            buf.push(ch);
+            esc = false;
+            continue;
+        }
+        if ch == '\\' && quote != '\'' {
+            buf.push(ch);
+            esc = true;
+            continue;
+        }
+        if quote != '\0' {
+            buf.push(ch);
+            if ch == quote {
+                quote = '\0';
+            }
+            continue;
+        }
+        if ch == '\'' || ch == '"' {
+            quote = ch;
+            buf.push(ch);
+            continue;
+        }
+        if ch == ';' || ch == '|' || (ch == '&' && buf.ends_with('&')) {
+            let s = buf.trim().to_string();
+            if !s.is_empty() {
+                out.push(s);
+            }
+            buf.clear();
+            if ch == '&' {
+                buf.push('&');
+            }
+            continue;
+        }
+        buf.push(ch);
+    }
+    let s = buf.trim().to_string();
+    if !s.is_empty() {
+        out.push(s);
+    }
+    out
+}
+
+fn heredoc_body(text: &str, marker: &str) -> String {
+    let mut body = Vec::new();
+    for line in text.lines().skip(1) {
+        if line.trim() == marker {
+            break;
+        }
+        body.push(line);
+    }
+    body.join("\n")
+}
+
+/// 返回内联脚本正文；非内联形态返回 None。
+fn inline_body(seg: &str) -> Option<String> {
+    let s = seg.trim();
+    if uv_re().is_match(s) {
+        return None;
+    }
+    let m = py_prefix_re().find(s)?;
+    let rest = &s[m.end()..];
+    let parts = at_core::shlex::split(rest).ok()?;
+    let first = parts.first()?;
+    if first == "-c" {
+        return Some(parts[1..].join(" "));
+    }
+    if first == "-" && parts.len() > 1 {
+        if let Some(h) = heredoc_re().captures(&rest[1..]) {
+            return Some(heredoc_body(&rest[1..], h.get(1)?.as_str()));
+        }
+    }
+    if let Some(h) = heredoc_re().captures(rest) {
+        return Some(heredoc_body(rest, h.get(1)?.as_str()));
+    }
+    None
+}
+
+fn has_env_opt_out(command: &str) -> bool {
+    opt_out_re().is_match(command) || std::env::var("FH_ALLOW_PYTHON_INLINE").as_deref() == Ok("1")
+}
+
+/// 判定命令是否应被拦截；返回改道理由或 None。
+pub fn reason_for(command: &str) -> Option<&'static str> {
+    if has_env_opt_out(command) {
+        return None;
+    }
+    let py_only = py_only_re();
+    for seg in segments(command) {
+        let body = match inline_body(&seg) {
+            Some(b) => b,
+            None => continue,
+        };
+        if py_only.is_match(&body) {
+            continue;
+        }
+        return Some(REASON);
+    }
+    None
+}
+
+pub fn run(_args: &[String]) -> i32 {
+    let mut raw = String::new();
+    if std::io::stdin().read_to_string(&mut raw).is_err() {
+        return 0;
+    }
+    let event: Value = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(_) => return 0,
+    };
+    let command = match event.get("command").and_then(Value::as_str) {
+        Some(c) if !c.trim().is_empty() => c,
+        _ => return 0,
+    };
+    match reason_for(command) {
+        Some(reason) => {
+            eprintln!("{reason}");
+            2
+        }
+        None => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opt_out_prefix_works() {
+        assert!(reason_for("FH_ALLOW_PYTHON_INLINE=1 python3 -c 'print(1)'").is_none());
+        assert!(reason_for("python3 -c \"import numpy; print(1)\"").is_none());
+    }
+
+    #[test]
+    fn pure_inline_is_blocked() {
+        assert!(reason_for("python3 -c 'print(1+1)'").is_some());
+        assert!(reason_for("python3 - <<'PY'\nprint(1+1)\nPY").is_some());
+        assert!(reason_for("jq -n '1+1'").is_none());
+    }
+
+    #[test]
+    fn segments_ignore_quoted_separators() {
+        assert_eq!(
+            segments("echo 'a;b'; python3 -c 'print(1)'"),
+            vec!["echo 'a;b'", "python3 -c 'print(1)'"]
+        );
+    }
+}

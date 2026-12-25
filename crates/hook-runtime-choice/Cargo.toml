@@ -1,0 +1,11 @@
+[package]
+name = "hook-runtime-choice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+at-core.workspace = true
+regex = "1"
+serde_json.workspace = true
