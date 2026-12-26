@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""行为回归：atools ctx-govern / hook ctx-govern 的治理契约。
+"""行为回归：atools govern / hook ctx-govern 的治理契约。
 
 原版 govern.py / post_turn.py 已退役（tests/baseline 已删）；本脚本以退役前
 逐条对拍锁定的 golden（tests/golden/ctx-govern.json.gz）为准，直接断言 Rust 输出
@@ -132,7 +132,7 @@ def compare_govern_case(label, argv_builder):
         setup_query_file(Path(tb), "rs")
         env = base_env(tb)
         pb = Path(tb) / "transcript.json"
-        rb = run([RUST, "ctx-govern"] + [x.replace("{TRANSCRIPT}", str(pb)) for x in argv_builder("rs")], env, cwd=tb)
+        rb = run([RUST, "govern"] + [x.replace("{TRANSCRIPT}", str(pb)) for x in argv_builder("rs")], env, cwd=tb)
         ob = (rb[0], normalize(rb[1], tb), normalize(rb[2], tb))
         tb_tree = tree(tb)
         want = GOLDEN["govern"][label]

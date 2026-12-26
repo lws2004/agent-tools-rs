@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""行为回归：atools shim find-to-bfs / grep-to-ugrep 的改写与透传契约。
+"""行为回归：atools shim find / grep 的改写与透传契约。
 
 原版 ~/.agents/scripts/{find-to-bfs,grep-to-ugrep}（Python 兼容层）已退役，
 本脚本按退役前逐条对拍锁定的固定期望值（rc + stdout / --args JSON）直接断言
@@ -59,7 +59,7 @@ EXPECTED_COMMANDS = [
         "cmd": "find . -type f -delete",
         "find": [
             0,
-            "<ATOOLS> shim find-to-bfs --exec . -type f -delete\n"
+            "<ATOOLS> shim find --exec . -type f -delete\n"
         ],
         "grep": [
             1,
@@ -906,7 +906,7 @@ EXPECTED_COMMANDS = [
 
 EXPECTED_ARGS = [
     {
-        "tool": "find-to-bfs",
+        "tool": "find",
         "name": "find",
         "argv": [
             ".",
@@ -926,7 +926,7 @@ EXPECTED_ARGS = [
         ]
     },
     {
-        "tool": "find-to-bfs",
+        "tool": "find",
         "name": "find",
         "argv": [
             "-type",
@@ -936,7 +936,7 @@ EXPECTED_ARGS = [
         "stdout": ""
     },
     {
-        "tool": "find-to-bfs",
+        "tool": "find",
         "name": "find",
         "argv": [
             "--help"
@@ -945,7 +945,7 @@ EXPECTED_ARGS = [
         "stdout": ""
     },
     {
-        "tool": "find-to-bfs",
+        "tool": "find",
         "name": "find",
         "argv": [
             "-help"
@@ -954,7 +954,7 @@ EXPECTED_ARGS = [
         "stdout": ""
     },
     {
-        "tool": "find-to-bfs",
+        "tool": "find",
         "name": "find",
         "argv": [
             ".",
@@ -966,7 +966,7 @@ EXPECTED_ARGS = [
         "stdout": [
             "<ATOOLS>",
             "shim",
-            "find-to-bfs",
+            "find",
             "--exec",
             ".",
             "-type",
@@ -975,7 +975,7 @@ EXPECTED_ARGS = [
         ]
     },
     {
-        "tool": "find-to-bfs",
+        "tool": "find",
         "name": "find",
         "argv": [
             ".",
@@ -991,7 +991,7 @@ EXPECTED_ARGS = [
         "stdout": ""
     },
     {
-        "tool": "find-to-bfs",
+        "tool": "find",
         "name": "find",
         "argv": [
             ".",
@@ -1006,7 +1006,7 @@ EXPECTED_ARGS = [
         "stdout": ""
     },
     {
-        "tool": "find-to-bfs",
+        "tool": "find",
         "name": "find",
         "argv": [
             ".",
@@ -1026,7 +1026,7 @@ EXPECTED_ARGS = [
         ]
     },
     {
-        "tool": "find-to-bfs",
+        "tool": "find",
         "name": "find",
         "argv": [
             "-f",
@@ -1038,7 +1038,7 @@ EXPECTED_ARGS = [
         "stdout": ""
     },
     {
-        "tool": "find-to-bfs",
+        "tool": "find",
         "name": "find",
         "argv": [
             ".",
@@ -1058,7 +1058,7 @@ EXPECTED_ARGS = [
         ]
     },
     {
-        "tool": "find-to-bfs",
+        "tool": "find",
         "name": "find",
         "argv": [
             "-H",
@@ -1080,7 +1080,7 @@ EXPECTED_ARGS = [
         ]
     },
     {
-        "tool": "find-to-bfs",
+        "tool": "find",
         "name": "find",
         "argv": [
             "-L",
@@ -1102,7 +1102,7 @@ EXPECTED_ARGS = [
         ]
     },
     {
-        "tool": "grep-to-ugrep",
+        "tool": "grep",
         "name": "grep",
         "argv": [
             "-w",
@@ -1119,7 +1119,7 @@ EXPECTED_ARGS = [
         ]
     },
     {
-        "tool": "grep-to-ugrep",
+        "tool": "grep",
         "name": "grep",
         "argv": [
             "-P",
@@ -1130,7 +1130,7 @@ EXPECTED_ARGS = [
         "stdout": ""
     },
     {
-        "tool": "grep-to-ugrep",
+        "tool": "grep",
         "name": "grep",
         "argv": [
             "--help"
@@ -1139,7 +1139,7 @@ EXPECTED_ARGS = [
         "stdout": ""
     },
     {
-        "tool": "grep-to-ugrep",
+        "tool": "grep",
         "name": "grep",
         "argv": [
             "-V"
@@ -1148,7 +1148,7 @@ EXPECTED_ARGS = [
         "stdout": ""
     },
     {
-        "tool": "grep-to-ugrep",
+        "tool": "grep",
         "name": "grep",
         "argv": [
             "-rn",
@@ -1165,7 +1165,7 @@ EXPECTED_ARGS = [
         ]
     },
     {
-        "tool": "grep-to-ugrep",
+        "tool": "grep",
         "name": "grep",
         "argv": [
             "--max-count",
@@ -1184,7 +1184,7 @@ EXPECTED_ARGS = [
         ]
     },
     {
-        "tool": "grep-to-ugrep",
+        "tool": "grep",
         "name": "grep",
         "argv": [
             "--max-count=5",
@@ -1201,7 +1201,7 @@ EXPECTED_ARGS = [
         ]
     },
     {
-        "tool": "grep-to-ugrep",
+        "tool": "grep",
         "name": "grep",
         "argv": [
             "--max-count"
@@ -1210,7 +1210,7 @@ EXPECTED_ARGS = [
         "stdout": ""
     },
     {
-        "tool": "grep-to-ugrep",
+        "tool": "grep",
         "name": "grep",
         "argv": [
             "-m"
@@ -1219,7 +1219,7 @@ EXPECTED_ARGS = [
         "stdout": ""
     },
     {
-        "tool": "grep-to-ugrep",
+        "tool": "grep",
         "name": "grep",
         "argv": [
             "-y",
@@ -1230,7 +1230,7 @@ EXPECTED_ARGS = [
         "stdout": ""
     },
     {
-        "tool": "grep-to-ugrep",
+        "tool": "grep",
         "name": "grep",
         "argv": [
             "--",
@@ -1247,7 +1247,7 @@ EXPECTED_ARGS = [
         ]
     },
     {
-        "tool": "grep-to-ugrep",
+        "tool": "grep",
         "name": "egrep",
         "argv": [
             "a|b",
@@ -1262,7 +1262,7 @@ EXPECTED_ARGS = [
         ]
     },
     {
-        "tool": "grep-to-ugrep",
+        "tool": "grep",
         "name": "fgrep",
         "argv": [
             "a.b",
@@ -1282,7 +1282,7 @@ EXPECTED_ARGS = [
 def norm_delete_run(text):
     """`-delete` 改写走 atools `--exec`：把 atools 路径归一化为 <ATOOLS>，
     避免 golden 依赖本机部署状态。"""
-    text = re.sub(r"(?:[^\s\"'\[\],]*/)?atools(?=\s+shim\s+find-to-bfs)", "<ATOOLS>", text)
+    text = re.sub(r"(?:[^\s\"'\[\],]*/)?atools(?=\s+shim\s+find)", "<ATOOLS>", text)
     return text
 
 
@@ -1303,7 +1303,7 @@ def main():
     total = 0
     for row in EXPECTED_COMMANDS:
         c = row["cmd"]
-        for tool, sub in (("find", "find-to-bfs"), ("grep", "grep-to-ugrep")):
+        for tool, sub in (("find", "find"), ("grep", "grep")):
             total += 1
             got = run([RUST, "shim", sub, "--command", c])
             want = row[tool]
@@ -1333,6 +1333,20 @@ def main():
         elif got_out != want_out:
             failed += 1
             print(f"FAIL --args stdout [{tool}] {name} {argv}\n  got ={got_out!r}\n  want={want_out!r}")
+    # 显式 `atools shim <name>`：无模式旗标默认 --exec（等价 argv0）；
+    # --help 走入口帮助，不再依赖已删除的 find-to-bfs / grep-to-ugrep 名。
+    extra = [
+        (["shim", "find", "/tmp", "-maxdepth", "0"], 0, lambda out: out == "/tmp\n"),
+        (["shim", "find", "--help"], 0, lambda out: "atools shim find" in out),
+        (["shim", "grep", "-c", "atools", str(ROOT / "README.md")], 0, lambda out: out.strip().isdigit()),
+        (["shim", "grep", "--help"], 0, lambda out: "atools shim grep" in out),
+    ]
+    for argv, want_rc, check_out in extra:
+        total += 1
+        r = subprocess.run([RUST, *argv], capture_output=True, text=True)
+        if r.returncode != want_rc or not check_out(r.stdout):
+            failed += 1
+            print(f"FAIL shim default {argv}\n  got rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
     print(f"checked={total} failed={failed}")
     return 1 if failed else 0
 

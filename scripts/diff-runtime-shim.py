@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""行为回归：atools runtime-shim <bun|native> 的 add/remove/list/check 契约。
+"""行为回归：atools runtime <bun|native> 的 add/remove/list/check 契约。
 
 原版 bun-shim.sh / native-shim.sh 已退役（tests/baseline 已删），本脚本用固定期望值
 （由退役前原版逐条对拍锁定的契约，占位符 <ENTRY>/<NATIVE>/<NONEXEC>/<HOME>/<TS>）
@@ -427,7 +427,7 @@ def check_case(kind, label, args, expected, *, prepare=None, path_mode="before",
             .replace("<NONEXEC>", str(non_exec))
             for a in args
         ]
-        res = norm(run([RUST, "runtime-shim", kind, *effective], env), home)
+        res = norm(run([RUST, "runtime", kind, *effective], env), home)
         entries = {p.name: read_shim(p) for p in sorted(shim_dir.iterdir()) if p.is_file()}
         # 参考期望里 <ENTRY>/<NATIVE>/<NONEXEC> 指真实临时文件路径，此处同样替换，
         # 并像 norm() 一样把 <HOME> 归一化（期望值侧保持占位符，实际输出侧已替换为 <HOME>）。

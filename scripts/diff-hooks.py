@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""行为回归：atools hook lang / link-agent-skills / hook skill-autolink / hook output-ledger。
+"""行为回归：atools hook lang / skills link / hook skill-autolink / hook output-ledger。
 
 原版 Python 脚本（output-ledger.py / skill-autolink.py / link-agent-skills.sh）已退役，
 本脚本以退役前逐条对拍锁定的 golden（tests/golden/hooks-other.json）为准直接断言
@@ -331,7 +331,7 @@ def test_link_skills():
 
         for args in cases:
             g = GOLDEN["link"][" ".join(args)]
-            got = norm(run([RUST, "link-agent-skills", *args], base_env(rs_home)), rs_home)
+            got = norm(run([RUST, "skills", "link", *args], base_env(rs_home)), rs_home)
             if got != g["result"]:
                 failed += 1
                 print(f"FAIL link {args}:\n  got ={got}\n  want={g['result']}")
@@ -340,14 +340,14 @@ def test_link_skills():
                 failed += 1
                 print(f"FAIL link state {args}:\n  got ={state}\n  want={g['state']}")
         g = GOLDEN["link"]["bad client"]
-        got = list(run([RUST, "link-agent-skills", "--client", "foo"], base_env(rs_home)))
+        got = list(run([RUST, "skills", "link", "--client", "foo"], base_env(rs_home)))
         if got != g["result"]:
             failed += 1
             print(f"FAIL link bad client:\n  got ={got}\n  want={g['result']}")
         empty = Path(tempfile.mkdtemp(prefix="fh-link-empty-"))
         try:
             g = GOLDEN["link"]["no src"]
-            r = run([RUST, "link-agent-skills"], base_env(empty))
+            r = run([RUST, "skills", "link"], base_env(empty))
             got = [r[0], r[1].replace(str(empty), "<HOME>"), r[2].replace(str(empty), "<HOME>")]
             if got != g["result"]:
                 failed += 1

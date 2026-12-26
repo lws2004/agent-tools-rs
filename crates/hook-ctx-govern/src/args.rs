@@ -112,9 +112,9 @@ impl GovArgs {
 }
 
 /// 与 govern.py 一致的 usage 输出（简版，仅退出码 2 时打印）。
-pub const GOV_USAGE: &str = "usage: atools ctx-govern {summary,compact,cycle,digest,verify} ...";
+pub const GOV_USAGE: &str = "usage: atools govern {summary,compact,cycle,digest,verify} ...";
 
-pub const GOV_HELP: &str = "用法: atools ctx-govern <子命令> [参数]
+pub const GOV_HELP: &str = "用法: atools govern <子命令> [参数]
 
 子命令（等价 context-compaction/scripts/govern.py）:
   summary   写入阶段摘要到 transcript（--text/--file 二选一，--apply 写回）
@@ -127,7 +127,7 @@ pub const GOV_HELP: &str = "用法: atools ctx-govern <子命令> [参数]
 帮助: 各子命令 -h 查看完整参数
 ";
 
-const COMPACT_HELP: &str = "用法: atools ctx-govern compact [参数]
+const COMPACT_HELP: &str = "用法: atools govern compact [参数]
 
   --transcript PATH             transcript.json 路径（默认最近修改的会话）
   --apply                       实际写回；默认 dry-run
@@ -156,7 +156,7 @@ const COMPACT_HELP: &str = "用法: atools ctx-govern compact [参数]
   --state-file PATH             治理状态文件路径
 ";
 
-const SUMMARY_HELP: &str = "用法: atools ctx-govern summary --text <正文>|--file <路径> [参数]
+const SUMMARY_HELP: &str = "用法: atools govern summary --text <正文>|--file <路径> [参数]
 
   --transcript PATH       transcript.json 路径（默认最近修改的会话）
   --section-title TITLE   摘要标题（默认 阶段摘要）
@@ -168,12 +168,12 @@ const SUMMARY_HELP: &str = "用法: atools ctx-govern summary --text <正文>|--
   --max-sections N        append-only 时同名章节最多保留数（默认 3）
 ";
 
-const CYCLE_HELP: &str = "用法: atools ctx-govern cycle --text <正文>|--file <路径> [参数]
+const CYCLE_HELP: &str = "用法: atools govern cycle --text <正文>|--file <路径> [参数]
 
 组合流程：写摘要 -> 压缩 -> 回读验证（参数同 summary/compact，--force 等透传）。
 ";
 
-const DIGEST_HELP: &str = "用法: atools ctx-govern digest [参数]
+const DIGEST_HELP: &str = "用法: atools govern digest [参数]
 
   --transcript PATH       transcript.json 路径
   --apply                 实际写回；默认 dry-run
@@ -185,8 +185,7 @@ const DIGEST_HELP: &str = "用法: atools ctx-govern digest [参数]
   --state-file PATH       治理状态文件路径
 ";
 
-const VERIFY_HELP: &str =
-    "用法: atools ctx-govern verify [--transcript PATH] [--section-title TITLE]
+const VERIFY_HELP: &str = "用法: atools govern verify [--transcript PATH] [--section-title TITLE]
 ";
 
 pub const POST_TURN_HELP: &str = "用法: atools hook ctx-govern [--apply] [参数]

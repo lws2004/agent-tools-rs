@@ -5,15 +5,16 @@
 ## 用法
 
 ```
-atools shim find-to-bfs|grep-to-ugrep|find|grep|egrep|fgrep [args...]
-atools link-agent-skills [args...]
-atools hook lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell|runtime-choice|pre-bash|post-turn [args...]
-atools ctx-govern summary|compact|cycle|digest|verify [args...]
-atools runtime-shim <bun|native> add|remove|list|check [args...]
+atools shim <find|grep|egrep|fgrep> [--command CMD | --args ... | --exec ...] [args...]
+atools hook pre-bash|post-turn|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell|runtime-choice [args...]
+atools govern <summary|compact|cycle|digest|verify> [args...]
+atools runtime <bun|native> add|remove|list|check [args...]
+atools skills link [args...]
+atools fhctx <命令> [args...]
 atools -h | --version
 ```
 
-以 `find` / `grep` / `egrep` / `fgrep` 命名调用（argv0）等价于对应 shim 子命令。`-delete` 由 `find-to-bfs --exec` 进程内归一化退出码，无独立包装程序。
+`atools shim <name>` 无模式旗标时默认 `--exec`（等价 argv0 `find` / `grep` / `egrep` / `fgrep` 分发）；`--command` / `--args` 供 dsh 委托层改写整条命令。`-delete` 由 `atools shim find --exec` 进程内归一化退出码，无独立包装程序。
 
 ## 能力等价与性能
 
@@ -27,13 +28,13 @@ release 版中位耗时（macOS arm64，本机实测）：
 | hook lang (--check) | 70.7ms | 16.4ms | 4.3x |
 | hook skill-autolink | 43.5ms | 5.3ms | 8.2x |
 | hook ctx-route | 62.4ms | 12.8ms | 4.9x |
-| hook ctx-govern（464KB 会话 dry-run） | 159.9ms | 11.8ms | 13.6x |
-| runtime-shim bun list | 7520ms | 6.0ms | 1250x |
-| runtime-shim bun check | 15.0ms | 4.0ms | 3.8x |
+| govern（464KB 会话 dry-run） | 159.9ms | 11.8ms | 13.6x |
+| runtime bun list | 7520ms | 6.0ms | 1250x |
+| runtime bun check | 15.0ms | 4.0ms | 3.8x |
 | hook rtk-shell（生成） | — | 3.9ms | 会话启动一次 |
 | fhctx exec（含 MCP 往返） | 237ms | 79.9ms | 3.0x |
 
-（上表「迁移前」列是迁移当时原版的实测值，仅作历史记录；原版代码已删除。`runtime-shim list` 原版对 `~/.local/bin` 内每个文件起多次 grep 子进程；Rust 版单次目录遍历 + 只读文件头 3 行，无子进程。）
+（上表「迁移前」列是迁移当时原版的实测值，仅作历史记录；原版代码已删除。`runtime list` 原版对 `~/.local/bin` 内每个文件起多次 grep 子进程；Rust 版单次目录遍历 + 只读文件头 3 行，无子进程。）
 
 实际 hook 入口（stdin 模式）耗时约 3.8ms，接近进程启动下限；除 bfs/ugrep/ap 等成熟外部工具外无子进程调用。
 release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、零 libc 直接依赖、生产代码零 `unwrap()`。
@@ -47,11 +48,11 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、
 
 - `~/.freehand/config.json` 的 on_session_start / pre_bash / post_bash / post_turn 全部 hook
 - PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep` / `egrep` / `fgrep`
-- `~/.local/bin/atools` 与 `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools link-agent-skills`）
-- `~/.agents/skills/bun-shim/scripts/{bun-shim,native-shim}.sh`（薄包装转发到 `atools runtime-shim bun|native`）
+- `~/.local/bin/atools` 与 `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools skills link`）
+- `~/.agents/skills/bun-shim/scripts/{bun-shim,native-shim}.sh`（薄包装转发到 `atools runtime bun|native`）
 - `~/.bash_profile` 的 `rtk-shim` 加载点（`FREEHAND_SESSION` 下 `eval "$(atools hook rtk-shell)"`）
 - `~/.freehand/config.json` 的 `post_turn` hook：`atools hook post-turn --apply`（合并 lang + ctx-govern，一次进程）
-- 手动上下文治理：`atools ctx-govern summary|compact|cycle|digest|verify`（等价 govern.py）
+- 手动上下文治理：`atools govern summary|compact|cycle|digest|verify`（等价 govern.py）
 
 未纳入本工作区、仍保留原实现的入口：
 

@@ -3,7 +3,7 @@
 //! 与 `~/.agents/skills/bun-shim/scripts/{bun-shim,native-shim}.sh` 行为等价，
 //! 保持 `# bun-shim:` / `# native-shim:` 标记和生成格式兼容，不触碰已生成产物。
 //!
-//! 用法: `atools runtime-shim <bun|native> <add|remove|list|check> [args...]`
+//! 用法: `atools runtime <bun|native> <add|remove|list|check> [args...]`
 
 use at_core::pathutil;
 use chrono::Local;
@@ -12,7 +12,7 @@ use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-pub const HELP: &str = "用法: atools runtime-shim <bun|native> <add|remove|list|check> [args...]
+pub const HELP: &str = "用法: atools runtime <bun|native> <add|remove|list|check> [args...]
 
 管理 PATH 前置的运行时 shim（零改源码，删除 shim 即回滚）：
 
@@ -182,10 +182,7 @@ fn header_owned_by(path: &Path, kind: Kind) -> bool {
 
 fn cmd_add(kind: Kind, dir: &Path, args: &[String]) -> i32 {
     let (Some(name), Some(entry)) = (args.first(), args.get(1)) else {
-        eprintln!(
-            "用法: atools runtime-shim {} add <name> <entry>",
-            kind.mark()
-        );
+        eprintln!("用法: atools runtime {} add <name> <entry>", kind.mark());
         return 1;
     };
     if name.is_empty() || name == "." || name == ".." || name.contains('/') {
@@ -248,7 +245,7 @@ fn cmd_add(kind: Kind, dir: &Path, args: &[String]) -> i32 {
 
 fn cmd_remove(kind: Kind, dir: &Path, args: &[String]) -> i32 {
     let Some(name) = args.first() else {
-        eprintln!("用法: atools runtime-shim {} remove <name>", kind.mark());
+        eprintln!("用法: atools runtime {} remove <name>", kind.mark());
         return 1;
     };
     if name.is_empty() || name == "." || name == ".." || name.contains('/') {
@@ -364,11 +361,11 @@ pub fn run(args: &[String]) -> i32 {
         return 0;
     }
     let Some(kind) = args.first().and_then(|s| Kind::parse(s)) else {
-        eprintln!("atools runtime-shim: 需要指定类型 bun|native (try --help)");
+        eprintln!("atools runtime: 需要指定类型 bun|native (try --help)");
         return 2;
     };
     let Some(cmd) = args.get(1).map(|s| s.as_str()) else {
-        eprintln!("atools runtime-shim: missing command (add|remove|list|check)");
+        eprintln!("atools runtime: missing command (add|remove|list|check)");
         return 2;
     };
     let dir = shim_dir(kind);
@@ -379,7 +376,7 @@ pub fn run(args: &[String]) -> i32 {
         "list" => cmd_list(kind, &dir),
         "check" => cmd_check(&dir),
         other => {
-            eprintln!("atools runtime-shim: unknown command {other:?}");
+            eprintln!("atools runtime: unknown command {other:?}");
             2
         }
     }

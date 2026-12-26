@@ -12,13 +12,13 @@ use std::path::{Path, PathBuf};
 pub const USAGE: &str = "  把 ~/.agents/skills 的技能同步为各 agent 用户级技能目录的相对软链。
 
   用法:
-    link-agent-skills.sh                    默认同步 freehand
-    link-agent-skills.sh --client freehand  指定目标客户端(当前仅支持 freehand)
-    link-agent-skills.sh --dry-run          只报告, 不改动
-    link-agent-skills.sh --exclude 'lark-*' 追加排除模式(逗号分隔 glob, 可多次)
-    link-agent-skills.sh --only 'lark*'     只处理匹配的技能(逗号分隔 glob)
-    link-agent-skills.sh --no-prune         不清理旧链接
-    link-agent-skills.sh --force            目标指向别处时改指向本脚本源(默认跳过)
+    atools skills link                    默认同步 freehand
+    atools skills link --client freehand  指定目标客户端(当前仅支持 freehand)
+    atools skills link --dry-run          只报告, 不改动
+    atools skills link --exclude 'lark-*' 追加排除模式(逗号分隔 glob, 可多次)
+    atools skills link --only 'lark*'     只处理匹配的技能(逗号分隔 glob)
+    atools skills link --no-prune         不清理旧链接
+    atools skills link --force            目标指向别处时改指向本脚本源(默认跳过)
 ";
 
 pub fn run(args: &[String]) -> i32 {

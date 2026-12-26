@@ -28,9 +28,10 @@ fn head_regex() -> &'static Regex {
     &RE
 }
 
-pub const HELP: &str = "usage: find-to-bfs [-h] (--command CMD | --args ... | --exec ...)
+pub const HELP: &str = "usage: atools shim find [-h] (--command CMD | --args ... | --exec ...)
 
 把 shell 命令里的 find 段等价改写为 bfs（语法兼容层）。
+无模式旗标时默认 --exec（等价 argv0 find）。
 
 options:
   -h, --help            show this help message and exit
@@ -59,13 +60,13 @@ fn has_delete(tokens: &[String]) -> bool {
     tokens.iter().any(|t| t == "-delete")
 }
 
-/// `-delete` 的改写目标：`<atools> shim find-to-bfs --exec <find 参数...>`。
+/// `-delete` 的改写目标：`<atools> shim find --exec <find 参数...>`。
 /// 直接打 bfs 会丢 macOS find 的退出码语义，`--exec` 会跑归一化后再返回。
 fn delete_exec_argv(raw: &[String]) -> Vec<String> {
     let mut v = vec![
         atools_program(),
         "shim".to_string(),
-        "find-to-bfs".to_string(),
+        "find".to_string(),
         "--exec".to_string(),
     ];
     v.extend(raw.iter().cloned());
@@ -213,7 +214,7 @@ pub fn rewrite_command(command: &str) -> String {
         if has_delete(&tokens) {
             // -delete 走 atools --exec（进程内归一化退出码），不用独立包装程序名。
             out.push_str(&format!(
-                "{} shim find-to-bfs --exec{}",
+                "{} shim find --exec{}",
                 shlex::quote(&atools_program()),
                 rest
             ));
@@ -235,7 +236,7 @@ pub fn rewrite_command(command: &str) -> String {
 }
 
 fn usage_error(msg: &str) -> i32 {
-    eprintln!("find-to-bfs: error: {}", msg);
+    eprintln!("find: error: {}", msg);
     eprintln!("{}", HELP);
     2
 }
@@ -246,7 +247,7 @@ enum Mode {
     Exec(Vec<String>),
 }
 
-/// CLI 入口（`atools shim find-to-bfs` / argv0=find）。
+/// CLI 入口（`atools shim find` / argv0=find）。
 pub fn run_cli(args: &[String]) -> i32 {
     if args
         .first()

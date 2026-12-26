@@ -68,9 +68,11 @@ const SAFE_LONG_FLAGS: &[&str] = &[
     "--binary",
 ];
 
-pub const HELP: &str = "usage: grep-to-ugrep [-h] (--command CMD | --args ... | --exec ...)
+pub const HELP: &str =
+    "usage: atools shim grep|egrep|fgrep [-h] (--command CMD | --args ... | --exec ...)
 
 把 grep 段等价改写为 ugrep。
+无模式旗标时默认 --exec（等价 argv0 grep|egrep|fgrep）。
 
 options:
   -h, --help            show this help message and exit
@@ -204,7 +206,7 @@ pub fn rewrite_command(command: &str) -> String {
 }
 
 fn usage_error(msg: &str) -> i32 {
-    eprintln!("grep-to-ugrep: error: {}", msg);
+    eprintln!("grep: error: {}", msg);
     eprintln!("{}", HELP);
     2
 }
@@ -215,7 +217,7 @@ enum Mode {
     Exec(Vec<String>),
 }
 
-/// CLI 入口（`atools shim grep-to-ugrep` / argv0=grep|egrep|fgrep）。
+/// CLI 入口（`atools shim grep|egrep|fgrep` / argv0=grep|egrep|fgrep）。
 pub fn run_cli(args: &[String]) -> i32 {
     if args
         .first()
