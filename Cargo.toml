@@ -5,6 +5,7 @@ members = [
     "crates/find-to-bfs",
     "crates/grep-to-ugrep",
     "crates/link-agent-skills",
+    "crates/lang-eval",
     "crates/hook-lang",
     "crates/hook-skill-autolink",
     "crates/hook-output-ledger",
@@ -31,6 +32,7 @@ shell-compat = { path = "crates/shell-compat" }
 find-to-bfs = { path = "crates/find-to-bfs" }
 grep-to-ugrep = { path = "crates/grep-to-ugrep" }
 link-agent-skills = { path = "crates/link-agent-skills" }
+lang-eval = { path = "crates/lang-eval" }
 hook-lang = { path = "crates/hook-lang" }
 hook-skill-autolink = { path = "crates/hook-skill-autolink" }
 hook-output-ledger = { path = "crates/hook-output-ledger" }

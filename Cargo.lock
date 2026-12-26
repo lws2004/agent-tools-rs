@@ -46,6 +46,7 @@ dependencies = [
  "hook-rtk-shell",
  "hook-runtime-choice",
  "hook-skill-autolink",
+ "lang-eval",
  "link-agent-skills",
  "ovm",
  "runtime-shim",
@@ -344,6 +345,7 @@ name = "hook-lang"
 version = "0.23.0"
 dependencies = [
  "at-core",
+ "lang-eval",
  "regex",
  "serde_json",
  "unicode-script",
@@ -456,6 +458,15 @@ dependencies = [
  "futures-util",
  "tokio",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "lang-eval"
+version = "0.23.0"
+dependencies = [
+ "regex",
+ "serde_json",
+ "unicode-script",
 ]
 
 [[package]]

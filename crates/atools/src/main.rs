@@ -5,7 +5,9 @@
 //!   atools hook pre-bash|post-turn|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell|runtime-choice [args...]
 //!   atools govern <summary|compact|cycle|digest|verify> [args...]
 //!   atools runtime <bun|native> add|remove|list|check [args...]
+//!   atools lang evaluate     # 共享语言漂移判定(读 stdin JSON, 输出 JSON)
 //!   atools skills link [args...]
+//!   atools lang evaluate   # 共享语言漂移判定(读 stdin JSON, 输出 JSON)
 //!   atools fhctx <命令> [args...]
 //!   atools -h | --help | --version
 //!
@@ -257,6 +259,32 @@ fn main() {
             }
         },
         Some("runtime") => runtime_shim::run(&rest[1..]),
+        Some("lang") => match rest.get(1).map(|x| x.as_str()) {
+            Some("evaluate") => {
+                use std::io::Read;
+                let mut raw = String::new();
+                if std::io::stdin().read_to_string(&mut raw).is_err() {
+                    eprintln!("atools lang evaluate: 读取 stdin 失败");
+                    2
+                } else {
+                    match serde_json::from_str::<serde_json::Value>(&raw) {
+                        Ok(v) => {
+                            println!("{}", lang_eval::evaluate(&v));
+                            0
+                        }
+                        Err(e) => {
+                            eprintln!("atools lang evaluate: JSON 解析失败: {e}");
+                            2
+                        }
+                    }
+                }
+            }
+            _ => {
+                println!("用法: atools lang evaluate < input.json");
+                println!("跨 agent 共享的语言漂移判定与连续漂移升级策略(纯函数)。");
+                0
+            }
+        },
         Some("govern") => hook_ctx_govern::run_govern(&rest[1..]),
         Some("fhctx") => fhctx::run(&rest[1..]),
         Some("ovm") => dispatch_ovm(&rest[1..]),

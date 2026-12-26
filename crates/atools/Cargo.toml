@@ -15,6 +15,7 @@ serde_json.workspace = true
 find-to-bfs.workspace = true
 grep-to-ugrep.workspace = true
 hook-lang.workspace = true
+lang-eval.workspace = true
 hook-skill-autolink.workspace = true
 hook-output-ledger.workspace = true
 hook-ctx-route.workspace = true

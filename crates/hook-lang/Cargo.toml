@@ -10,3 +10,4 @@ at-core.workspace = true
 serde_json.workspace = true
 regex = "1"
 unicode-script = "0.5"
+lang-eval.workspace = true

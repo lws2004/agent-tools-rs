@@ -109,18 +109,7 @@ fn strip_code(text: &str) -> String {
 }
 
 fn is_drifted(text: &str) -> bool {
-    let t = strip_code(text);
-    let mut cjk = 0usize;
-    let mut latin = 0usize;
-    for ch in t.chars() {
-        if ch.script() == Script::Han {
-            cjk += 1;
-        } else if ch.is_ascii_alphabetic() {
-            latin += 1;
-        }
-    }
-    let n = cjk + latin;
-    n >= DRIFT_MIN_LETTERS && (cjk as f64) / (n as f64) < DRIFT_MAX_CJK_RATIO
+    lang_eval::is_drifted(text)
 }
 
 fn read_tail(path: &Path, max: u64) -> Option<String> {
@@ -215,16 +204,11 @@ fn save_state(
 }
 
 fn should_inject(reminded_before: bool, consecutive_drift: i64) -> bool {
-    // 首次漂移立即提醒；之后至少隔 DRIFT_ESCALATE_EVERY 轮再升级重发。
-    let after_first = consecutive_drift.saturating_sub(1);
-    !reminded_before
-        || (after_first >= DRIFT_ESCALATE_EVERY && after_first % DRIFT_ESCALATE_EVERY == 0)
+    lang_eval::should_inject(reminded_before, consecutive_drift)
 }
 
 fn escalation_hint(turns: i64, base: &str) -> String {
-    format!(
-        "【连续 {turns} 轮检测到英文思考漂移】请立即停止英文内部推理，全程用简体中文思考并回复；这是自动提醒，无需人工打断。\n{base}"
-    )
+    lang_eval::reminder_text(turns, base)
 }
 
 /// 按 transcript 里已有 user 消息的块形状构造提醒 item(兼容各 provider 格式)。
