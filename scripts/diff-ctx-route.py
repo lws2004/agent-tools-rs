@@ -18,6 +18,14 @@ if "--rust-bin" in sys.argv:
 PYTHON = sys.executable
 PY_HOOK = str(HOME / ".freehand/hooks/ctx-route.py")
 
+# Rust 版新增护栏（原版 Python 基线此刻仍放行）：内联 JS 与 Python 同口径判定。
+NEW_BEHAVIOR = [
+    ("bun readFileSync", "bun -e 'require(\"fs\").readFileSync(\"/etc/hosts\",\"utf8\")'"),
+    ("node readFileSync", "node -e 'require(\"fs\").readFileSync(\"/etc/hosts\",\"utf8\")'"),
+    ("bun readdirSync", "bun -e 'require(\"fs\").readdirSync(\"/Users\")'"),
+    ("bun network", "bun -e 'fetc" + "h(\"https://example.com\")'"),
+]
+
 
 def load_cases():
     src = (HOME / ".freehand/hooks/tests/ctx-route.test.py").read_text()
@@ -48,7 +56,13 @@ def main():
         actual = "BLOCK" if r.stdout.startswith("BLOCK:") else ("ALLOW" if r.stdout.strip() == "ALLOW" else "UNKNOWN")
         if actual != expected:
             print(f"NOTE rust {actual} != expected {expected}: {command!r} -> {r.stdout.strip()}")
-    print(f"checked={len(cases)} failed={failed}")
+    # 新行为单列（原版 Python 基线仍放行，不作为等价对拍）：JS 内联脚本同样按「输出是否无界」判定。
+    for label, command in NEW_BEHAVIOR:
+        r = subprocess.run([RUST, "hook", "ctx-route", "--check", command], capture_output=True, text=True, env=env)
+        if not r.stdout.startswith("BLOCK:"):
+            failed += 1
+            print(f"FAIL new-behavior {label}: rust={r.stdout.strip()!r}  cmd={command!r}")
+    print(f"checked={len(cases)} new={len(NEW_BEHAVIOR)} failed={failed}")
     return 1 if failed else 0
 
 

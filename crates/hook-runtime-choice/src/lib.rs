@@ -1,8 +1,8 @@
 //! pre_bash hook：顺手内联 Python 脚本默认改道 bun。
 //!
 //! 事件: stdin JSON {"command": "..."}。退出码 0 放行，2 拦截并在 stderr 给出改道方向。
-//! 等价基线 `tests/baseline/runtime-choice.py`，并修原版一处缺陷：
-//! 识别命令前缀 `FH_ALLOW_PYTHON_INLINE=1`，使单条命令可自助豁免。
+//! 等价基线 `tests/baseline/runtime-choice.py`；不再提供 `FH_ALLOW_PYTHON_INLINE=1` 逃逸开关
+//! （前缀与宿主 env 均不豁免），需要 Python 时走 `uv run python` 或改用 bun。
 
 use regex::Regex;
 use serde_json::Value;
@@ -10,7 +10,7 @@ use std::io::Read;
 
 const REASON: &str = "顺手内联 Python 脚本默认走 bun 跑 .ts（bun -e '<代码>'），\
 本条未命中数据处理/科学计算/二进制解析或 uv 例外，按纪律改道；\
-确需 Python 时用 uv run python，或由宿主进程设置 FH_ALLOW_PYTHON_INLINE=1。";
+确需 Python 时用 uv run python。";
 
 /// 需要 Python 生态或二进制能力的特征：出现即放行。
 fn py_only_re() -> Regex {
@@ -31,10 +31,6 @@ fn heredoc_re() -> Regex {
 
 fn uv_re() -> Regex {
     Regex::new(r"\buv\s+(?:run|python)\b|\buvx\b").expect("valid regex")
-}
-
-fn opt_out_re() -> Regex {
-    Regex::new(r"(?:^|[\s;|&])FH_ALLOW_PYTHON_INLINE=1(?:\s|$)").expect("valid regex")
 }
 
 /// 按 shell 管道/分号切段，忽略引号内的分隔符（等价 Python segments）。
@@ -126,15 +122,8 @@ fn inline_body(seg: &str) -> Option<String> {
     None
 }
 
-fn has_env_opt_out(command: &str) -> bool {
-    opt_out_re().is_match(command) || std::env::var("FH_ALLOW_PYTHON_INLINE").as_deref() == Ok("1")
-}
-
 /// 判定命令是否应被拦截；返回改道理由或 None。
 pub fn reason_for(command: &str) -> Option<&'static str> {
-    if has_env_opt_out(command) {
-        return None;
-    }
     let py_only = py_only_re();
     for seg in segments(command) {
         let body = match inline_body(&seg) {
@@ -189,8 +178,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn opt_out_prefix_works() {
-        assert!(reason_for("FH_ALLOW_PYTHON_INLINE=1 python3 -c 'print(1)'").is_none());
+    fn no_env_opt_out_escape() {
+        // 逃逸开关已移除：前缀与宿主 env 都不再豁免。
+        assert!(reason_for("FH_ALLOW_PYTHON_INLINE=1 python3 -c 'print(1)'").is_some());
         assert!(reason_for("python3 -c \"import numpy; print(1)\"").is_none());
     }
 

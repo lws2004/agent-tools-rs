@@ -17,7 +17,7 @@ atools -h | --version
 
 ## 能力等价与性能
 
-与 Python/shell 原版逐条差分对拍（185 条 shim 用例、154 条 ctx-route 用例、29 条 ctx-govern 用例、29 条 runtime-shim 用例、17 条 rtk-shell 用例、36 条 fhctx 用例、12 条 runtime-choice 用例、全部 hook 场景），关键契约一致，原版缺陷与新增护栏单列验证（如 `--check` 只读、二进制文件直读拦截）；
+与 Python/shell 原版逐条差分对拍（185 条 shim 用例、154 条 ctx-route 用例、29 条 ctx-govern 用例、29 条 runtime-shim 用例、17 条 rtk-shell 用例、36 条 fhctx 用例、12 条 runtime-choice 用例、全部 hook 场景），关键契约一致，原版缺陷与新增护栏单列验证（如 `--check` 只读、二进制文件直读拦截、JS 内联脚本无界输出拦截）；
 release 版中位耗时（macOS arm64，本机实测）：
 
 | 命令 | 原版 | Rust | 加速 |

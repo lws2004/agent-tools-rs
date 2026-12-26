@@ -612,8 +612,49 @@ pub fn lang_of(interpreter: &str) -> Option<&'static str> {
     }
 }
 
+/// 剥掉 shell 包裹内联代码的首尾单/双引号；双引号内还原 `\"` `\\` `\$` `\``。
+pub fn unquote_shell_wrapper(body: &str) -> String {
+    let b = body.trim();
+    let chars: Vec<char> = b.chars().collect();
+    if chars.len() < 2
+        || chars[0] != chars[chars.len() - 1]
+        || (chars[0] != '\u{27}' && chars[0] != '"')
+    {
+        return b.to_string();
+    }
+    let inner: String = chars[1..chars.len() - 1].iter().collect();
+    if chars[0] == '\u{27}' {
+        return inner;
+    }
+    let mut out = String::with_capacity(inner.len());
+    let mut esc = false;
+    for ch in inner.chars() {
+        if esc {
+            if matches!(ch, '"' | '\\' | '$' | '`') {
+                out.push(ch);
+            } else {
+                out.push('\\');
+                out.push(ch);
+            }
+            esc = false;
+        } else if ch == '\\' {
+            esc = true;
+        } else {
+            out.push(ch);
+        }
+    }
+    if esc {
+        out.push('\\');
+    }
+    out
+}
+
 /// 等价 `_ast_clears_wrapped`：原 body 带首尾引号时剥引号后用 AST 判定。
-pub fn ast_clears_wrapped(body: &str, cwd: Option<&str>) -> bool {
+/// 仅适用于 Python 内联脚本；JS/Bash 的引号 body 不能拿 Python AST 翻案。
+pub fn ast_clears_wrapped(body: &str, cwd: Option<&str>, language: Option<&str>) -> bool {
+    if !matches!(language, None | Some("python")) {
+        return false;
+    }
     let b = body.trim();
     let chars: Vec<char> = b.chars().collect();
     if !(chars.len() >= 2
@@ -641,7 +682,13 @@ pub fn script_risk(body: &str, cwd: Option<&str>, language: Option<&str>) -> Opt
     let token = match m {
         None => {
             if let Some(lang) = language {
-                return ts_guard::analyze(body, lang);
+                // Python 侧引号 body 由 py_verdict/正则判定覆盖；ts_guard 只补 JS 等，
+                // 需先剥 shell 引号，否则整段被解析成字面量、检测形同虚设。
+                if lang == "python" {
+                    return ts_guard::analyze(body, lang);
+                }
+                let code = unquote_shell_wrapper(body);
+                return ts_guard::analyze(&code, lang);
             }
             return None;
         }

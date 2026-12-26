@@ -31,8 +31,10 @@ EQUIV = [
     ("empty", "   "),
 ]
 
+# 原版「env 前缀自助豁免」已按 0007 修订移除：新实现与原版一致都拦截；
+# 提示语也不再提 FH_ALLOW_PYTHON_INLINE。
 NEW_BEHAVIOR = [
-    ("env prefix opt-out", "FH_ALLOW_PYTHON_INLINE=1 python3 -c 'print(1+1)'"),
+    ("env prefix no longer opt-out", "FH_ALLOW_PYTHON_INLINE=1 python3 -c 'print(1+1)'"),
 ]
 
 def invoke(cmd, command):
@@ -45,7 +47,10 @@ failures = 0
 for label, command in EQUIV:
     py = invoke([sys.executable, str(BASELINE)], command)
     rs = invoke([RUST, "hook", "runtime-choice"], command)
-    norm = lambda t: t.replace("或由宿主进程设置 FH_ALLOW_PYTHON_INLINE=1。", "或设置 FH_ALLOW_PYTHON_INLINE=1。")
+    # 原版提示语尾句「…或由宿主进程设置 FH_ALLOW_PYTHON_INLINE=1。」已随逃逸开关移除。
+    norm = lambda t: t.replace("，或由宿主进程设置 FH_ALLOW_PYTHON_INLINE=1。", "。").replace(
+        "或设置 FH_ALLOW_PYTHON_INLINE=1。", "。"
+    )
     if (py.returncode, norm(py.stderr.strip())) != (rs.returncode, norm(rs.stderr.strip())):
         failures += 1
         print(f"FAIL {label}:\n  py=({py.returncode}, {py.stderr.strip()!r})\n  rs=({rs.returncode}, {rs.stderr.strip()!r})")
@@ -53,7 +58,7 @@ for label, command in EQUIV:
 for label, command in NEW_BEHAVIOR:
     py = invoke([sys.executable, str(BASELINE)], command)
     rs = invoke([RUST, "hook", "runtime-choice"], command)
-    if py.returncode != 2 or rs.returncode != 0 or rs.stderr.strip() or "由宿主进程" in rs.stderr:
+    if py.returncode != 2 or rs.returncode != 2 or "FH_ALLOW_PYTHON_INLINE" in rs.stderr:
         failures += 1
         print(f"FAIL {label}: py={py.returncode} rs={rs.returncode} err={rs.stderr.strip()!r}")
 

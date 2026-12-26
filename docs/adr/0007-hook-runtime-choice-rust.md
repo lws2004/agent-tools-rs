@@ -36,3 +36,21 @@
 - `scripts/diff-runtime-choice.py` 12 条用例（11 条等价对拍 + 1 条新增行为）全过；`./scripts/check.sh` 全量门禁通过；
 - 单条命令自助豁免落地，拦截文案与可执行动作一致；
 - 纪律与实现同步生效，不再出现「规则说可豁免但 hook 不认」的失效引导。
+
+## 修订（2026-12-25 晚）：移除环境变量豁免开关
+
+会话回放（全库 287 会话 / 16,280 条 bash）显示 runtime-choice 真实拦截 11 次，集中在 3 个会话，
+其中 `/tmp` 自测与探针占多数；且其改道方向 `bun -e` 当时在 ctx-route 侧完全不被检测
+（`ts_guard::analyze` 直接解析带 shell 引号的 body，整段被当作字符串字面量；
+`ast_clears_wrapped` 又用 Python AST 给 JS 翻案）。等于把模型从「被保护的 Python 内联」
+推向「无保护的 Bun 内联」。同期 `FH_ALLOW_PYTHON_INLINE=1` 前缀豁免被用于本体改造与自测，
+门禁等于自带钥匙。
+
+决策与后果：
+
+- `crates/hook-ctx-route` 修 `ts_guard`：非 Python 语言先剥 shell 外层引号再建树；
+  `ast_clears_wrapped` 仅对 Python 生效（`scripts/diff-ctx-route.py` 新增 4 条 JS 新行为用例）；
+- `crates/hook-runtime-choice` 移除 `FH_ALLOW_PYTHON_INLINE` 豁免：命令行前缀与宿主进程 env 都不再放行，
+  提示语不再提该变量；`scripts/diff-runtime-choice.py` 的 NEW_BEHAVIOR 改为断言 `rc=2`；
+- 纪律 SSOT 的「单条豁免前置 FH_ALLOW_PYTHON_INLINE=1」改为「确需 Python 仍走 `uv run python`」，经
+  `sync_discipline.py` 同步到全部 agent 落点。

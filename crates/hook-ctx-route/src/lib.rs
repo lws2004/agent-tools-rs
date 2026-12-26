@@ -234,7 +234,7 @@ fn is_inline_script_flooding(segment: &str) -> bool {
     if script_risk(body, None, lang_of(interp)).is_none() {
         return false;
     }
-    !ast_clears_wrapped(body, None)
+    !ast_clears_wrapped(body, None, lang_of(interp))
 }
 
 pub fn is_flooding(segment: &str, cwd: Option<&str>, session: Option<&str>) -> bool {
@@ -547,7 +547,7 @@ pub fn reason_for(command: &str, depth: usize, session: Option<&str>) -> Option<
         let body = &command[m.end()..];
         let lcwd = leading_cwd(command);
         let mut risk = script_risk(body, lcwd.as_deref(), lang_of(interp));
-        if risk.is_some() && ast_clears_wrapped(body, lcwd.as_deref()) {
+        if risk.is_some() && ast_clears_wrapped(body, lcwd.as_deref(), lang_of(interp)) {
             risk = None;
         }
         if let Some(r) = risk.filter(|_| !script_allows(command, session)) {
