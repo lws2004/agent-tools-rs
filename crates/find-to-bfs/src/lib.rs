@@ -6,6 +6,8 @@
 //!   --exec <find 参数...>     直接 exec bfs（不可改写则 exec 原生）
 //!   -h | --help               打印帮助并退出 0
 
+pub mod delete_run;
+
 use at_core::{exec, pathutil, re, shlex};
 use fancy_regex::Regex;
 use shell_compat::{

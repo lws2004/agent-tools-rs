@@ -37,7 +37,6 @@ version = "0.9.0"
 dependencies = [
  "at-core",
  "fhctx",
- "find-delete-run",
  "find-to-bfs",
  "grep-to-ugrep",
  "hook-ctx-govern",
@@ -217,10 +216,6 @@ dependencies = [
  "serde_json",
  "sha2",
 ]
-
-[[package]]
-name = "find-delete-run"
-version = "0.9.0"
 
 [[package]]
 name = "find-msvc-tools"

@@ -14,7 +14,6 @@ at-core.workspace = true
 serde_json.workspace = true
 find-to-bfs.workspace = true
 grep-to-ugrep.workspace = true
-find-delete-run.workspace = true
 hook-lang.workspace = true
 hook-skill-autolink.workspace = true
 hook-output-ledger.workspace = true

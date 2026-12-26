@@ -1,4 +1,4 @@
-//! find-delete-run — 执行 bfs 的 find -delete，并对齐 macOS find 的退出码。
+//! `-delete` 的退出码归一化（原独立 crate `find-delete-run`，已并入本 crate）。
 //!
 //! macOS find 在 -delete 失败（权限不足、目录非空）时仍退出 0，而 bfs/GNU find
 //! 退出 1；遍历错误（路径不存在、目录不可读）两边都退出 1。本包装先直接跑 bfs；
@@ -7,9 +7,7 @@
 
 use std::process::{Command, Stdio};
 
-const SIDE_EFFECT_ACTIONS: &[&str] = &[
-    "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls", "-quit",
-];
+use crate::DELETE_UNSAFE_ACTIONS;
 
 pub const USAGE: &str = "用法: find-delete-run <bfs 参数...>
 执行 bfs，并在 -delete 失败时按 macOS find 的语义归一化退出码。
@@ -37,6 +35,7 @@ fn status_code(status: std::io::Result<std::process::ExitStatus>) -> i32 {
     }
 }
 
+/// `atools shim find-delete-run` / argv0=`find-delete-run` 入口。
 pub fn run(argv: &[String]) -> i32 {
     if argv.len() == 1 && (argv[0] == "-h" || argv[0] == "--help") {
         print!("{}", USAGE);
@@ -46,7 +45,7 @@ pub fn run(argv: &[String]) -> i32 {
     let has_delete = argv.iter().any(|t| t == "-delete");
     let has_side_effect = argv
         .iter()
-        .any(|t| SIDE_EFFECT_ACTIONS.contains(&t.as_str()));
+        .any(|t| DELETE_UNSAFE_ACTIONS.contains(&t.as_str()));
     if !has_delete || has_side_effect {
         let st = Command::new(&bfs).args(argv).status();
         return status_code(st);

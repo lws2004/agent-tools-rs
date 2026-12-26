@@ -18,7 +18,7 @@ fn shim_dispatch(name: &str, rest: &[String]) -> Option<i32> {
     match name {
         "find-to-bfs" => Some(find_to_bfs::run_cli(rest)),
         "grep-to-ugrep" => Some(grep_to_ugrep::run_cli(rest)),
-        "find-delete-run" => Some(find_delete_run::run(rest)),
+        "find-delete-run" => Some(find_to_bfs::delete_run::run(rest)),
         "find" | "grep" | "egrep" | "fgrep" => {
             let mut args: Vec<String> = vec!["--exec".to_string(), name.to_string()];
             args.extend(rest.iter().cloned());
