@@ -173,7 +173,6 @@ pub fn run(args: &[String]) -> i32 {
                 return 0;
             }
             let mut write_args = vec![
-                "replace".to_string(), // 交给 atools ovm replace（即本 crate 的 replace）
                 uri.clone(),
                 "--from-file".to_string(),
                 opt.file.clone(),
