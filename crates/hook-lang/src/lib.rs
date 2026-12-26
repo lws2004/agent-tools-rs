@@ -214,6 +214,7 @@ fn inject_reminder(session_dir: &Path, hint: &str) -> bool {
         _ => return false,
     };
     let body = format!("<system-reminder>\n{}\n</system-reminder>", hint);
+    let item = reminder_item(&items, &body);
     if let Some(last) = items.last() {
         if let Some(content) = last.get("content").and_then(|c| c.as_array()) {
             if content
@@ -224,7 +225,13 @@ fn inject_reminder(session_dir: &Path, hint: &str) -> bool {
             }
         }
     }
-    let item = reminder_item(&items, &body);
+    let mut item = item;
+    if let Some(obj) = item.as_object_mut() {
+        obj.insert(
+            "lang_drift_silent".to_string(),
+            serde_json::Value::Bool(true),
+        );
+    }
     items.push(item);
     match &mut data {
         Value::Object(m) => {
