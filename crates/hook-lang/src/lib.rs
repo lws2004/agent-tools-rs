@@ -215,9 +215,10 @@ fn save_state(
 }
 
 fn should_inject(reminded_before: bool, consecutive_drift: i64) -> bool {
+    // 首次漂移立即提醒；之后至少隔 DRIFT_ESCALATE_EVERY 轮再升级重发。
+    let after_first = consecutive_drift.saturating_sub(1);
     !reminded_before
-        || (consecutive_drift >= DRIFT_ESCALATE_EVERY
-            && consecutive_drift % DRIFT_ESCALATE_EVERY == 0)
+        || (after_first >= DRIFT_ESCALATE_EVERY && after_first % DRIFT_ESCALATE_EVERY == 0)
 }
 
 fn escalation_hint(turns: i64, base: &str) -> String {
@@ -312,7 +313,7 @@ fn inject_reminder(session_dir: &Path, hint: &str) -> bool {
     std::fs::write(&p, text).is_ok()
 }
 
-/// post_turn 主逻辑: 漂移才注入, 已提醒未恢复不重复, 恢复后复位。
+/// post_turn 主逻辑: 首次漂移即提醒，连续漂移每 DRIFT_ESCALATE_EVERY 轮升级重发，读到中文 reasoning 复位。
 fn handle_post_turn(sid: &str) {
     let session_dir = sessions_dir().join(sid);
     if !session_dir.is_dir() {
@@ -349,7 +350,7 @@ fn handle_post_turn(sid: &str) {
     };
     let reminded_turn = st.get("reminded_turn").and_then(|t| t.as_i64());
     let reminders = st.get("reminders").and_then(|v| v.as_i64()).unwrap_or(0);
-    if should_inject(reminded_turn.is_none(), consec) {
+    if should_inject(reminded_turn.is_some(), consec) {
         let base = read_near_hint();
         let hint = if reminded_turn.is_none() {
             base
@@ -541,10 +542,10 @@ mod tests {
         // 首次漂移必提醒；提醒后连续漂移每 DRIFT_ESCALATE_EVERY 轮升级一次。
         assert!(should_inject(false, 1));
         assert!(!should_inject(true, 1));
-        assert!(!should_inject(true, DRIFT_ESCALATE_EVERY - 1));
-        assert!(should_inject(true, DRIFT_ESCALATE_EVERY));
-        assert!(!should_inject(true, DRIFT_ESCALATE_EVERY + 1));
-        assert!(should_inject(true, DRIFT_ESCALATE_EVERY * 2));
+        assert!(!should_inject(true, DRIFT_ESCALATE_EVERY));
+        assert!(should_inject(true, DRIFT_ESCALATE_EVERY + 1));
+        assert!(!should_inject(true, DRIFT_ESCALATE_EVERY + 2));
+        assert!(should_inject(true, DRIFT_ESCALATE_EVERY * 2 + 1));
     }
 
     #[test]
