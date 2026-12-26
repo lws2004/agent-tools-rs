@@ -14,6 +14,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1347,6 +1348,22 @@ def main():
         if r.returncode != want_rc or not check_out(r.stdout):
             failed += 1
             print(f"FAIL shim default {argv}\n  got rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+    # egrep/fgrep 不再是 shim 入口：显式子命令拒绝，argv0 也不再分发。
+    for bad in (["shim", "egrep"], ["shim", "fgrep"]):
+        total += 1
+        r = subprocess.run([RUST, *bad], capture_output=True, text=True)
+        if r.returncode != 2:
+            failed += 1
+            print(f"FAIL removed entry {bad}\n  got rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+    with tempfile.TemporaryDirectory() as td:
+        for name in ("egrep", "fgrep"):
+            total += 1
+            link = Path(td) / name
+            link.symlink_to(RUST)
+            r = subprocess.run([str(link), "-n", "foo", "."], capture_output=True, text=True)
+            if r.returncode != 2:
+                failed += 1
+                print(f"FAIL removed argv0 {name}\n  got rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
     print(f"checked={total} failed={failed}")
     return 1 if failed else 0
 

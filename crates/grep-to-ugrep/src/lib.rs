@@ -217,7 +217,7 @@ enum Mode {
     Exec(Vec<String>),
 }
 
-/// CLI 入口（`atools shim grep|egrep|fgrep` / argv0=grep|egrep|fgrep）。
+/// CLI 入口（`atools shim grep` / argv0=grep）。
 pub fn run_cli(args: &[String]) -> i32 {
     if args
         .first()

@@ -5,7 +5,7 @@
 ## 用法
 
 ```
-atools shim <find|grep|egrep|fgrep> [--command CMD | --args ... | --exec ...] [args...]
+atools shim <find|grep> [--command CMD | --args ... | --exec ...] [args...]
 atools hook pre-bash|post-turn|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell|runtime-choice [args...]
 atools govern <summary|compact|cycle|digest|verify> [args...]
 atools runtime <bun|native> add|remove|list|check [args...]
@@ -14,7 +14,7 @@ atools fhctx <命令> [args...]
 atools -h | --version
 ```
 
-`atools shim <name>` 无模式旗标时默认 `--exec`（等价 argv0 `find` / `grep` / `egrep` / `fgrep` 分发）；`--command` / `--args` 供 dsh 委托层改写整条命令。`-delete` 由 `atools shim find --exec` 进程内归一化退出码，无独立包装程序。
+`atools shim <name>` 无模式旗标时默认 `--exec`（等价 argv0 `find` / `grep` 分发；`egrep`/`fgrep` 不再是 shim 入口，交回系统原生命令）；`--command` / `--args` 供 dsh 委托层改写整条命令。`-delete` 由 `atools shim find --exec` 进程内归一化退出码，无独立包装程序。
 
 ## 能力等价与性能
 
@@ -47,7 +47,7 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、
 - `~/.freehand/config.json` 的 `pre_bash` hook：`atools hook pre-bash`（合并 ctx-route + runtime-choice，一次进程；两个单入口仍保留可用）
 
 - `~/.freehand/config.json` 的 on_session_start / pre_bash / post_bash / post_turn 全部 hook
-- PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep` / `egrep` / `fgrep`
+- PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep`
 - `~/.local/bin/atools` 与 `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools skills link`）
 - `~/.agents/skills/bun-shim/scripts/{bun-shim,native-shim}.sh`（薄包装转发到 `atools runtime bun|native`）
 - `~/.bash_profile` 的 `rtk-shim` 加载点（`FREEHAND_SESSION` 下 `eval "$(atools hook rtk-shell)"`）

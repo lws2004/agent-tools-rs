@@ -14,3 +14,4 @@
 - [0010: find-delete-run 并入 find-to-bfs](0010-merge-find-delete-run.md)
 - [0011: 去掉 find-delete-run 独立入口，-delete 归一化并入 find-to-bfs --exec](0011-remove-find-delete-run-entry.md)
 - [0012: 入口命令规整——顶层只留分组，合并重复子命令名](0012-entry-consolidation.md)
+- [0013: 去掉 egrep / fgrep 入口](0013-drop-egrep-fgrep-entries.md)
