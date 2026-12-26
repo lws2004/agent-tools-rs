@@ -11,11 +11,9 @@
 //! observational hook: 任何异常都不阻断会话。
 
 use at_core::pathutil;
-use regex::Regex;
 use serde_json::{Map, Value};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 pub const HELP: &str = "用法: atools hook lang [--clean | --check | -h]
 
@@ -106,14 +104,16 @@ fn read_tail(path: &Path, max: u64) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// 读 journal.jsonl 尾部, 返回 (最后 turn, 该 turn 的 reasoning 拼接文本)。
-fn last_turn_reasoning(session_dir: &Path) -> Option<(i64, String)> {
-    let raw = read_tail(
-        &session_dir.join("log").join("journal.jsonl"),
-        JOURNAL_TAIL_BYTES,
-    )?;
-    let mut rows: Vec<(i64, String)> = Vec::new();
-    for line in raw.lines() {
+/// 读 journal.jsonl 尾部所有 reasoning 行，返回 (seq, turn, text) 列表。
+/// seq 为 journal 中的绝对行号，用于区分同一 turn 内多步模型输出（逐步检测）。
+fn reasoning_rows(session_dir: &Path) -> Vec<(u64, i64, String)> {
+    let path = session_dir.join("log").join("journal.jsonl");
+    let Some(raw) = read_tail(&path, JOURNAL_TAIL_BYTES) else {
+        return Vec::new();
+    };
+    let skipped = tail_offset_lines(&path, raw.len());
+    let mut rows = Vec::new();
+    for (idx, line) in raw.lines().enumerate() {
         let line = line.trim();
         if !line.starts_with('{') {
             continue;
@@ -128,19 +128,34 @@ fn last_turn_reasoning(session_dir: &Path) -> Option<(i64, String)> {
             continue;
         };
         let turn = v.get("turn").and_then(|t| t.as_i64()).unwrap_or(0);
-        rows.push((turn, text.to_string()));
+        rows.push((skipped + idx as u64, turn, text.to_string()));
     }
-    if rows.is_empty() {
-        return None;
+    rows
+}
+
+/// 估算从文件头被 read_tail 裁掉的字节里包含的行数，保持 seq 单调递增。
+fn tail_offset_lines(path: &Path, read_bytes: usize) -> u64 {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return 0;
+    };
+    let size = meta.len();
+    if size <= read_bytes as u64 {
+        return 0;
     }
-    let turn = rows.iter().map(|(t, _)| *t).max().unwrap_or(0);
-    let text = rows
-        .iter()
-        .filter(|(t, _)| *t == turn)
-        .map(|(_, s)| s.as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
-    Some((turn, text))
+    let start = size - read_bytes as u64;
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return 0;
+    };
+    use std::io::{Read, Seek, SeekFrom};
+    if f.seek(SeekFrom::Start(start)).is_err() {
+        return 0;
+    }
+    let mut buf = Vec::new();
+    if f.read_to_end(&mut buf).is_err() {
+        return 0;
+    }
+    // 第一段可能是不完整行，故已完整行数 = newline 数（截断在行中时少算一条，安全单调）。
+    buf.iter().filter(|&&b| b == b'\n').count() as u64
 }
 
 fn state_path(session_dir: &Path) -> PathBuf {
@@ -280,56 +295,79 @@ fn inject_reminder(session_dir: &Path, hint: &str) -> bool {
     std::fs::write(&p, text).is_ok()
 }
 
-/// post_turn 主逻辑: 首次漂移即提醒，连续漂移每 DRIFT_ESCALATE_EVERY 轮升级重发，读到中文 reasoning 复位。
+/// 逐步漂移检测：post_bash 每次执行时扫描 journal 中所有未处理的 reasoning 行，
+/// 逐条喂给共享核心；发现漂移就在本步之前/之后注入提醒，不等 turn 结束。
 fn handle_post_turn(sid: &str) {
     let session_dir = sessions_dir().join(sid);
     if !session_dir.is_dir() {
         return;
     }
-    let Some((turn, text)) = last_turn_reasoning(&session_dir) else {
+    let rows = reasoning_rows(&session_dir);
+    if rows.is_empty() {
         return;
-    };
+    }
     let st = load_state(&session_dir);
-    let last_seen = st.get("last_seen_turn").and_then(|t| t.as_i64());
-    if last_seen == Some(turn) {
-        return; // 同一 turn 幂等
-    }
-    if !lang_eval::is_drifted(&text) {
-        if st.contains_key("reminded_turn")
-            || st
-                .get("consecutive_drift")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(0)
-                > 0
-        {
-            save_state(&session_dir, None, 0, Some(turn), 0);
-        }
-        return;
-    }
-    let prev_consec = st
+    let mut last_seq = st.get("seq").and_then(|v| v.as_u64()).unwrap_or(0);
+    let mut consecutive = st
         .get("consecutive_drift")
         .and_then(|v| v.as_i64())
         .unwrap_or(0);
-    let consec = if last_seen.is_some_and(|l| turn == l + 1) {
-        prev_consec + 1
-    } else {
-        1
-    };
-    let reminded_turn = st.get("reminded_turn").and_then(|t| t.as_i64());
-    let reminders = st.get("reminders").and_then(|v| v.as_i64()).unwrap_or(0);
-    if should_inject(reminded_turn.is_some(), consec) {
-        let base = read_near_hint();
-        let hint = if reminded_turn.is_none() {
-            base
-        } else {
-            escalation_hint(consec, &base)
-        };
-        if inject_reminder(&session_dir, &hint) {
-            save_state(&session_dir, Some(turn), consec, Some(turn), reminders + 1);
-            return;
+    let mut reminded_turn = st.get("reminded_turn").and_then(|v| v.as_i64());
+    let mut reminders = st.get("reminders").and_then(|v| v.as_i64()).unwrap_or(0);
+    let base = read_near_hint();
+    for (seq, _turn, text) in rows {
+        if seq <= last_seq {
+            continue;
+        }
+        let core = serde_json::json!({
+            "reminded_turn": reminded_turn,
+            "consecutive_drift": consecutive,
+            "last_seen_turn": last_seq,
+            "reminders": reminders,
+        });
+        let res = lang_eval::evaluate(&serde_json::json!({
+            "turn": seq,
+            "reasoning": text,
+            "base_hint": base,
+            "state": core,
+        }));
+        last_seq = seq;
+        consecutive = res["state"]["consecutive_drift"].as_i64().unwrap_or(0);
+        reminders = res["state"]["reminders"].as_i64().unwrap_or(0);
+        if res["inject"].as_bool() == Some(true) {
+            let hint = res["text"].as_str().unwrap_or(&base);
+            if inject_reminder(&session_dir, hint) {
+                reminded_turn = Some(seq as i64);
+                consecutive = res["state"]["consecutive_drift"].as_i64().unwrap_or(0);
+                reminders = res["state"]["reminders"].as_i64().unwrap_or(0);
+            }
+        } else if res["reset"].as_bool() == Some(true) {
+            reminded_turn = None;
+            consecutive = 0;
+            reminders = 0;
         }
     }
-    save_state(&session_dir, reminded_turn, consec, Some(turn), reminders);
+    let mut m = st.clone();
+    m.insert("seq".to_string(), serde_json::Value::from(last_seq));
+    m.insert(
+        "reminded_turn".to_string(),
+        reminded_turn.map_or(serde_json::Value::Null, serde_json::Value::from),
+    );
+    m.insert(
+        "consecutive_drift".to_string(),
+        serde_json::Value::from(consecutive),
+    );
+    m.insert("reminders".to_string(), serde_json::Value::from(reminders));
+    save_state_map(&session_dir, &m);
+}
+
+fn save_state_map(session_dir: &Path, m: &Map<String, Value>) {
+    let dir = session_dir.join(".state");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let text = format!("{}\n", Value::Object(m.clone()));
+    let _ = std::fs::write(state_path(session_dir), text);
 }
 
 /// 删掉所有 start...end 块与孤立标记行, 返回去尾空行的文本。
