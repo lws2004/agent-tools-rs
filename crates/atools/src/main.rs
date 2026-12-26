@@ -207,6 +207,9 @@ fn main() {
     if prog == "fhctx" {
         std::process::exit(fhctx::run(rest));
     }
+    if prog == "ovm" {
+        std::process::exit(dispatch_ovm(rest));
+    }
     if let Some(code) = shim_dispatch(&prog, rest, true) {
         std::process::exit(code);
     }
