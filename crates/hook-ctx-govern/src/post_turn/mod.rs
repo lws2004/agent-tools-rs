@@ -359,7 +359,11 @@ fn pyjson_compact(v: &Value) -> String {
 }
 
 pub fn run(args: &PostTurnArgs) -> i32 {
-    let mut args = args.clone();
     let event = read_event();
-    main_flow(&mut args, &event)
+    run_event(args.clone(), &event)
+}
+
+/// hook 判定：给定已解析事件执行 post_turn 治理流程（合并入口与 `run()` 共用）。
+pub fn run_event(mut args: PostTurnArgs, event: &Value) -> i32 {
+    main_flow(&mut args, event)
 }

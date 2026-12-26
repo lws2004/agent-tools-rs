@@ -455,15 +455,20 @@ pub fn run_with(args: &[String], out: &mut dyn Write, _err: &mut dyn Write) -> i
     let Ok(ev) = serde_json::from_str::<Value>(&raw) else {
         return 0;
     };
+    handle_event(&ev);
+    0
+}
+
+/// hook 判定：给定已解析事件执行 post_turn 漂移兜底（合并入口与 `run()` 共用）。
+pub fn handle_event(ev: &Value) {
     if ev.get("event").and_then(|v| v.as_str()) != Some("post_turn") {
-        return 0;
+        return;
     }
     let Some(sid) = ev.get("session").and_then(|v| v.as_str()) else {
-        return 0;
+        return;
     };
     if !valid_sid(sid) {
-        return 0;
+        return;
     }
     handle_post_turn(sid);
-    0
 }

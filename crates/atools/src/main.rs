@@ -41,8 +41,87 @@ fn hook_dispatch(name: &str, rest: &[String]) -> Option<i32> {
         "rtk-shell" => Some(hook_rtk_shell::run(rest)),
         "ctx-govern" => Some(hook_ctx_govern::run_hook(rest)),
         "runtime-choice" => Some(hook_runtime_choice::run(rest)),
+        "pre-bash" => Some(hook_pre_bash(rest)),
+        "post-turn" => Some(hook_post_turn(rest)),
         _ => None,
     }
+}
+
+/// `atools hook pre-bash`：一次进程完成原 ctx-route + runtime-choice 两段 pre_bash 判定。
+///
+/// 语义对齐 freehand 的顺序执行：ctx-route 先判，命中即拦（并保留其台账/试探副作用）；
+/// 未命中再判 runtime-choice。两端各自的 `--check` / `--help` 参数不接受，误传即报错。
+fn hook_pre_bash(rest: &[String]) -> i32 {
+    if matches!(rest.first().map(|s| s.as_str()), Some("-h" | "--help")) {
+        println!("用法: atools hook pre-bash");
+        println!("Freehand pre_bash 合并入口：等价 ctx-route + runtime-choice（先 ctx-route 后 runtime-choice）。");
+        println!("从 stdin 读 JSON 事件；exit 0 放行，exit 2 拦截（stderr 为模型可见理由）。");
+        return 0;
+    }
+    if !rest.is_empty() {
+        eprintln!(
+            "pre-bash: error: unrecognized arguments: {}",
+            rest.join(" ")
+        );
+        return 2;
+    }
+    let mut raw = String::new();
+    if std::io::Read::read_to_string(&mut std::io::stdin(), &mut raw).is_err() {
+        return 0;
+    }
+    let ev: serde_json::Value = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(_) => return 0,
+    };
+    let command = ev.get("command").and_then(|v| v.as_str()).unwrap_or("");
+    if command.trim().is_empty() {
+        return 0;
+    }
+    let session = ev
+        .get("session")
+        .and_then(|v| v.as_str())
+        .filter(|s| at_core::pathutil::valid_session_id(s));
+    if let Some(reason) = hook_ctx_route::verdict(command, session) {
+        eprintln!("{reason}");
+        return 2;
+    }
+    if let Some(reason) = hook_runtime_choice::verdict(command) {
+        eprintln!("{reason}");
+        return 2;
+    }
+    0
+}
+
+/// `atools hook post-turn`：一次进程完成原 lang + ctx-govern 两段 post_turn 处理。
+fn hook_post_turn(rest: &[String]) -> i32 {
+    if matches!(rest.first().map(|s| s.as_str()), Some("-h" | "--help")) {
+        println!("用法: atools hook post-turn [--apply]");
+        println!("Freehand post_turn 合并入口：等价 lang + ctx-govern（先 lang 后 ctx-govern）。");
+        println!("从 stdin 读 JSON 事件；观察式，始终 exit 0。");
+        return 0;
+    }
+    let args = match hook_ctx_govern::args::parse_post_turn(rest) {
+        Ok((_, true)) => {
+            print!("{}", hook_ctx_govern::help_text());
+            return 0;
+        }
+        Ok((args, false)) => args,
+        Err(msg) => {
+            eprintln!("{msg}");
+            return 2;
+        }
+    };
+    let mut raw = String::new();
+    if std::io::Read::read_to_string(&mut std::io::stdin(), &mut raw).is_err() {
+        return 0;
+    }
+    let ev: serde_json::Value = match serde_json::from_str::<serde_json::Value>(&raw) {
+        Ok(v) if v.is_object() => v,
+        _ => serde_json::json!({}),
+    };
+    hook_lang::handle_event(&ev);
+    let _ = hook_ctx_govern::post_turn::run_event(args, &ev);
+    0
 }
 
 fn print_help() {
@@ -68,6 +147,8 @@ hook 命令（freehand 会话 hook）:
   ctx-govern       上下文治理（post_turn；等价 post_turn.py）
   rtk-shell        生成 rtk 改写 shell function（freehand bash 会话）
   runtime-choice   顺手内联 Python 脚本改道判定（pre_bash）
+  pre-bash         pre_bash 合并入口（ctx-route + runtime-choice，一次进程）
+  post-turn        post_turn 合并入口（lang + ctx-govern，一次进程）
 
 上下文治理工具:
   ctx-govern <summary|compact|cycle|digest|verify>   手动治理入口（等价 govern.py）

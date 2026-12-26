@@ -211,6 +211,79 @@ def test_lang():
 
 
 
+def test_combined_entries():
+    """合并入口：pre-bash = ctx-route→runtime-choice，post-turn = lang→ctx-govern（一次进程）。"""
+    failed = 0
+    home = Path(tempfile.mkdtemp(prefix="fh-combined-"))
+    try:
+        # 1) pre-bash：与单入口同样的事件序列逐一对比
+        for label, ev, want_rc in (
+            ("plain allow", {"session": "c1", "cwd": "/tmp", "command": "ls -la"}, 0),
+            ("python inline", {"session": "c1", "cwd": "/tmp", "command": "python3 -c 'print(1+1)'"}, 2),
+            ("git log", {"session": "c1", "cwd": "/tmp", "command": "git log"}, 2),
+            ("empty command", {"session": "c1", "cwd": "/tmp", "command": ""}, 0),
+            ("invalid session", {"session": "../x", "cwd": "/tmp", "command": "python3 -c 'print(1)'"}, 2),
+        ):
+            env = base_env(home)
+            payload = json.dumps(ev)
+            rc, out, err = run([RUST, "hook", "pre-bash"], env, stdin=payload)
+            if rc != want_rc:
+                failed += 1
+                print(f"FAIL pre-bash {label}: rc={rc} want={want_rc} err={err!r}")
+        # 非法 stdin 容错退出 0
+        rc, out, err = run([RUST, "hook", "pre-bash"], base_env(home), stdin="not-json")
+        if rc != 0 or out or err:
+            failed += 1
+            print(f"FAIL pre-bash not-json: rc={rc} out={out!r} err={err!r}")
+        # 多余参数报错
+        rc, _, err = run([RUST, "hook", "pre-bash", "--check", "x"], base_env(home))
+        if rc != 2 or "unrecognized" not in err:
+            failed += 1
+            print(f"FAIL pre-bash extra args: rc={rc} err={err!r}")
+        rc, out, _ = run([RUST, "hook", "pre-bash", "--help"], base_env(home))
+        if rc != 0 or "用法" not in out:
+            failed += 1
+            print(f"FAIL pre-bash --help: rc={rc} out={out!r}")
+
+        # 2) post-turn：lang 漂移注入 + ctx-govern（观察式，始终 0）
+        s1 = home / ".freehand/sessions/s1"
+        s1.mkdir(parents=True)
+        write_transcript(s1, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
+        write_journal(s1, [(1, DRIFT_TEXT)])
+        (home / ".freehand/config.json").write_text("{}")
+        ev = json.dumps({"event": "post_turn", "session": "s1"})
+        rc, out, err = run([RUST, "hook", "post-turn", "--apply"], base_env(home), stdin=ev)
+        items = read_transcript(s1)
+        if rc != 0 or out or err or len(items) != 2:
+            failed += 1
+            print(f"FAIL post-turn drift: rc={rc} out={out!r} err={err!r} items={len(items)}")
+        if not (s1 / ".state/lang_drift.json").is_file():
+            failed += 1
+            print("FAIL post-turn lang state missing")
+        # 非 post_turn 事件不动作
+        s2 = home / ".freehand/sessions/s2"
+        s2.mkdir(parents=True)
+        write_transcript(s2, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]}])
+        write_journal(s2, [(1, DRIFT_TEXT)])
+        rc, out, err = run([RUST, "hook", "post-turn", "--apply"], base_env(home),
+                           stdin=json.dumps({"event": "on_session_start", "session": "s2"}))
+        if rc != 0 or len(read_transcript(s2)) != 1:
+            failed += 1
+            print(f"FAIL post-turn on_session_start: rc={rc} items={len(read_transcript(s2))}")
+        for payload in ("not-json", "{}"):
+            rc, out, err = run([RUST, "hook", "post-turn", "--apply"], base_env(home), stdin=payload)
+            if rc != 0 or out or err:
+                failed += 1
+                print(f"FAIL post-turn stdin {payload!r}: rc={rc} out={out!r} err={err!r}")
+        rc, out, _ = run([RUST, "hook", "post-turn", "--help"], base_env(home))
+        if rc != 0 or "用法" not in out:
+            failed += 1
+            print(f"FAIL post-turn --help: rc={rc} out={out!r}")
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+    return failed
+
+
 def setup_link_fixture(home):
     skills = home / ".agents/skills"
     for name in ("a", "b", "lark-x", "real", "old"):
@@ -404,6 +477,7 @@ def main():
         ("link-agent-skills", test_link_skills),
         ("skill-autolink", test_skill_autolink),
         ("output-ledger", test_output_ledger),
+        ("combined", test_combined_entries),
     ):
         f = fn()
         print(f"{name}: {'OK' if f == 0 else f'FAILED ({f})'}")

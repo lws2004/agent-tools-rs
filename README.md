@@ -7,7 +7,7 @@
 ```
 atools shim find-to-bfs|grep-to-ugrep|find-delete-run|find|grep|egrep|fgrep [args...]
 atools link-agent-skills [args...]
-atools hook lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell [args...]
+atools hook lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell|runtime-choice|pre-bash|post-turn [args...]
 atools ctx-govern summary|compact|cycle|digest|verify [args...]
 atools runtime-shim <bun|native> add|remove|list|check [args...]
 atools -h | --version
@@ -43,14 +43,14 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、
 已由本工作区承接并生效的入口：
 
 - `~/.local/bin/fhctx`（与 `atools` 硬链、argv0 直分发，替代原 404 行 bash 脚本；见 ADR 0006）
-- `~/.freehand/config.json` 的 `pre_bash` hook：`atools hook runtime-choice`（替代 `runtime-choice.py`；见 ADR 0007）
+- `~/.freehand/config.json` 的 `pre_bash` hook：`atools hook pre-bash`（合并 ctx-route + runtime-choice，一次进程；两个单入口仍保留可用）
 
 - `~/.freehand/config.json` 的 on_session_start / pre_bash / post_bash / post_turn 全部 hook
 - PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep` / `egrep` / `fgrep` / `find-delete-run`
 - `~/.local/bin/atools` 与 `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools link-agent-skills`）
 - `~/.agents/skills/bun-shim/scripts/{bun-shim,native-shim}.sh`（薄包装转发到 `atools runtime-shim bun|native`）
 - `~/.bash_profile` 的 `rtk-shim` 加载点（`FREEHAND_SESSION` 下 `eval "$(atools hook rtk-shell)"`）
-- `~/.freehand/config.json` 的 `post_turn` hook：`atools hook ctx-govern --apply`（等价 post_turn.py + govern.py）
+- `~/.freehand/config.json` 的 `post_turn` hook：`atools hook post-turn --apply`（合并 lang + ctx-govern，一次进程）
 - 手动上下文治理：`atools ctx-govern summary|compact|cycle|digest|verify`（等价 govern.py）
 
 未纳入本工作区、仍保留原实现的入口：

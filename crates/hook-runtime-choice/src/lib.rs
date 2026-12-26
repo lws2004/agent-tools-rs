@@ -164,13 +164,21 @@ pub fn run(args: &[String]) -> i32 {
         Some(c) if !c.trim().is_empty() => c,
         _ => return 0,
     };
-    match reason_for(command) {
+    match verdict(command) {
         Some(reason) => {
             eprintln!("{reason}");
             2
         }
         None => 0,
     }
+}
+
+/// hook 判定：给定命令返回模型可见的改道理由；合并入口（atools hook pre-bash）与 `run()` 共用。
+pub fn verdict(command: &str) -> Option<&'static str> {
+    if command.trim().is_empty() {
+        return None;
+    }
+    reason_for(command)
 }
 
 #[cfg(test)]

@@ -690,9 +690,7 @@ pub fn run(args: &[String]) -> i32 {
     }
     // --check 是人工只读判定，不写真实会话台账/试探计数。
     let session = if is_check { None } else { session.as_deref() };
-    let reason = reason_for(&command, 0, session);
-    let reason = reason.map(|r| r.replace(PH_CTX, CTX_CMD));
-    match reason {
+    match verdict(&command, session) {
         None => {
             if is_check {
                 println!("ALLOW");
@@ -709,4 +707,13 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
     }
+}
+
+/// hook 判定：给定命令与会话，返回模型可见的拦截理由（已把占位符替换为 fhctx）。
+/// 合并入口（atools hook pre-bash）与 `run()` 共用，保证台账/试探语义一致。
+pub fn verdict(command: &str, session: Option<&str>) -> Option<String> {
+    if command.trim().is_empty() {
+        return None;
+    }
+    reason_for(command, 0, session).map(|r| r.replace(PH_CTX, CTX_CMD))
 }

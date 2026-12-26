@@ -10,3 +10,4 @@
 - [0007: runtime-choice hook 纯 Rust 化与成本纠偏](0007-hook-runtime-choice-rust.md)
 - [0006: fhctx 前端纯 Rust 化](0006-fhctx-rust.md)
 - [0008: 迁移收尾——删除原版实现，对拍转为行为回归](0008-migration-closeout.md)
+- [0009: 活跃链收缩——合并 hook 进程与去除薄包装](0009-active-chain-slimming.md)
