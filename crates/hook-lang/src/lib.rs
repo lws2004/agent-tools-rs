@@ -197,11 +197,12 @@ fn reminder_item(items: &[Value], text: &str) -> Value {
     Value::Object(m)
 }
 
-/// 往 transcript.json 末尾追加中文提醒(末尾已是同文提醒时不重复)。返回是否注入。
-
 /// Freehand 是否装了本地 `append_note` 桥补丁：有桥则写待注入文件，由 Freehand
 /// 在下一次请求前以内部 developer note 注入；无桥退回 transcript 编辑注入。
 fn note_bridge_installed() -> bool {
+    if std::env::var_os("ATOOLS_LANG_NO_BRIDGE").is_some() {
+        return false;
+    }
     const MARKER: &str = "[local-lang-append-note-v1]";
     let home = PathBuf::from(home());
     let mut candidates = vec![
@@ -233,6 +234,7 @@ fn queue_reminder(session_dir: &Path, hint: &str) -> bool {
     std::fs::write(dir.join(PENDING_NAME), body).is_ok()
 }
 
+/// 往 transcript.json 末尾追加中文提醒(末尾已是同文提醒时不重复)。返回是否注入。
 fn inject_reminder(session_dir: &Path, hint: &str) -> bool {
     let p = session_dir.join("transcript.json");
     let Ok(raw) = std::fs::read_to_string(&p) else {

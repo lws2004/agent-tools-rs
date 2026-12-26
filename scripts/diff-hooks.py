@@ -113,7 +113,7 @@ def test_lang():
     home = Path(tempfile.mkdtemp(prefix="fh-lang-"))
     try:
         setup_lang_fixture(home)
-        env = base_env(home)
+        env = base_env(home, {"ATOOLS_LANG_NO_BRIDGE": "1"})
         rels = [f".freehand/sessions/{s}/prompt.md" for s in ("s1", "s2", "s4", "s5")] + [".freehand/AGENTS.md"]
 
         rc, out, _ = run([RUST, "hook", "lang", "--check"], env)
@@ -146,8 +146,12 @@ def test_lang():
         s7 = home / ".freehand/sessions/s7"
         s7.mkdir(parents=True)
         write_transcript(s7, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
-        write_journal(s7, [(1, DRIFT_TEXT)])
+        write_journal(s7, [(0, OK_TEXT)])
         ev = json.dumps({"event": "post_turn", "session": "s7"})
+        # 首次调用只记 journal 游标基线（不扫历史）
+        run([RUST, "hook", "lang"], env, stdin=ev)
+        baseline = (s7 / "log" / "journal.jsonl").stat().st_size
+        write_journal(s7, [(1, DRIFT_TEXT)])
         rc, out, err = run([RUST, "hook", "lang"], env, stdin=ev)
         items = read_transcript(s7)
         if rc != 0 or out or err or len(items) != 2:
@@ -160,7 +164,7 @@ def test_lang():
                 failed += 1
                 print(f"FAIL lang drift reminder shape: {added}")
         state = s7 / ".state/lang_drift.json"
-        if not state.is_file() or '"reminded_turn":1' not in state.read_text().replace(" ", ""):
+        if not state.is_file() or f'"reminded_turn":{baseline}' not in state.read_text().replace(" ", ""):
             failed += 1
             print(f"FAIL lang state: {state.read_text() if state.is_file() else 'MISSING'}")
 
@@ -249,10 +253,14 @@ def test_combined_entries():
         s1 = home / ".freehand/sessions/s1"
         s1.mkdir(parents=True)
         write_transcript(s1, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
-        write_journal(s1, [(1, DRIFT_TEXT)])
+        write_journal(s1, [(0, OK_TEXT)])
         (home / ".freehand/config.json").write_text("{}")
         ev = json.dumps({"event": "post_turn", "session": "s1"})
-        rc, out, err = run([RUST, "hook", "post-turn", "--apply"], base_env(home), stdin=ev)
+        turn_env = base_env(home, {"ATOOLS_LANG_NO_BRIDGE": "1"})
+        # 首次调用只记 journal 游标基线（不扫历史）
+        run([RUST, "hook", "post-turn", "--apply"], turn_env, stdin=ev)
+        write_journal(s1, [(1, DRIFT_TEXT)])
+        rc, out, err = run([RUST, "hook", "post-turn", "--apply"], turn_env, stdin=ev)
         items = read_transcript(s1)
         if rc != 0 or out or err or len(items) != 2:
             failed += 1
