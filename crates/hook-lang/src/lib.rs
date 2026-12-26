@@ -12,7 +12,7 @@
 
 use at_core::pathutil;
 use serde_json::{Map, Value};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 pub const HELP: &str = "用法: atools hook lang [--clean | --check | -h]
@@ -35,7 +35,6 @@ const NEAR_HINT_END: &str = "<!-- near-hint:end -->";
 const NEAR_HINT_FALLBACK: &str = "<reasoning-language>\n全程用简体中文思考（含内部推理）；英文工具输出不改变语言；代码/命令/路径/专名照原样；发现漂移立即切回。\n</reasoning-language>";
 
 // ---- 漂移判定(与 pi-language-zh / dsh-language-zh 同阈值) ----
-const JOURNAL_TAIL_BYTES: u64 = 1024 * 1024;
 const STATE_NAME: &str = "lang_drift.json";
 
 fn home() -> String {
@@ -93,17 +92,6 @@ fn near_hint_from(text: &str) -> String {
 
 /// 去掉围栏代码块与行内代码, 避免代码/路径/标识符把中文占比拉低。
 /// 用 regex 1.x 一次替换; 编译后缓存在 OnceLock(编译期常量正则, 失败即 panic)。
-fn read_tail(path: &Path, max: u64) -> Option<String> {
-    let mut f = std::fs::File::open(path).ok()?;
-    let size = f.metadata().ok()?.len();
-    if size > max {
-        f.seek(SeekFrom::Start(size - max)).ok()?;
-    }
-    let mut buf = Vec::new();
-    f.read_to_end(&mut buf).ok()?;
-    Some(String::from_utf8_lossy(&buf).into_owned())
-}
-
 /// 只读取 journal.jsonl 中 offset 之后的新增完整行，返回 (新 offset, (seq, turn, text))。
 /// 不扫描历史；未完成行留在游标之后等下次。seq 仍为绝对行号，兼容既有 state.seq。
 fn reasoning_rows_since(session_dir: &Path, offset: u64) -> (u64, Vec<(u64, i64, String)>) {
@@ -166,44 +154,6 @@ fn load_state(session_dir: &Path) -> Map<String, Value> {
     }
 }
 
-fn save_state(
-    session_dir: &Path,
-    reminded_turn: Option<i64>,
-    consecutive_drift: i64,
-    last_seen_turn: Option<i64>,
-    reminders: i64,
-) {
-    let dir = session_dir.join(".state");
-    if std::fs::create_dir_all(&dir).is_err() {
-        return;
-    }
-    let mut m = Map::new();
-    m.insert(
-        "reminded_turn".to_string(),
-        reminded_turn.map_or(Value::Null, Value::from),
-    );
-    m.insert(
-        "consecutive_drift".to_string(),
-        Value::from(consecutive_drift),
-    );
-    m.insert(
-        "last_seen_turn".to_string(),
-        last_seen_turn.map_or(Value::Null, Value::from),
-    );
-    m.insert("reminders".to_string(), Value::from(reminders));
-    let text = format!("{}\n", Value::Object(m));
-    let _ = std::fs::write(state_path(session_dir), text);
-}
-
-fn should_inject(reminded_before: bool, consecutive_drift: i64) -> bool {
-    lang_eval::should_inject(reminded_before, consecutive_drift)
-}
-
-fn escalation_hint(turns: i64, base: &str) -> String {
-    lang_eval::reminder_text(turns, base)
-}
-
-/// 按 transcript 里已有 user 消息的块形状构造提醒 item(兼容各 provider 格式)。
 fn reminder_item(items: &[Value], text: &str) -> Value {
     for it in items.iter().rev() {
         if it.get("role").and_then(|r| r.as_str()) != Some("user") {
@@ -297,7 +247,7 @@ fn handle_post_turn(sid: &str) {
         return;
     }
     let st = load_state(&session_dir);
-    let mut offset = st.get("offset").and_then(|v| v.as_u64()).unwrap_or(0);
+    let offset = st.get("offset").and_then(|v| v.as_u64()).unwrap_or(0);
     if offset == 0 {
         let size = std::fs::metadata(session_dir.join("log").join("journal.jsonl"))
             .map(|m| m.len())
