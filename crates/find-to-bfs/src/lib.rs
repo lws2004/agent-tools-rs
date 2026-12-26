@@ -1,6 +1,6 @@
 //! find-to-bfs — 把 shell 命令里的 find 段等价改写为 bfs（语法兼容层）。
 //!
-//! 与 ~/.agents/scripts/find-to-bfs 行为等价：
+//! 替代已退役的原版 find-to-bfs（Python 兼容层，见 ADR 0008）：契约：
 //!   --command '<shell 命令>'  输出改写后的命令；exit 0=改写, 1=透传
 //!   --args <find 参数...>     输出 bfs 参数(JSON 数组)；exit 0=改写, 1=透传
 //!   --exec <find 参数...>     直接 exec bfs（不可改写则 exec 原生）
@@ -39,15 +39,18 @@ options:
 exit 0=发生改写, 1=透传, 2=参数错误
 ";
 
+/// `-delete` 要走的包装程序名：优先 `~/.local/bin/find-delete-run`（部署入口），
+/// 其次 `~/.local/bin/shims/find-delete-run`（argv0 硬链），再退回 PATH 同名程序。
+/// 原 `~/.agents/scripts/find-delete-run` 已随迁移退役，不再解析该路径。
 fn delete_run_program() -> String {
     let home = pathutil::home();
-    let local = format!("{}/.local/bin/find-delete-run", home);
-    if std::path::Path::new(&local).exists() {
-        return local;
-    }
-    let legacy = format!("{}/.agents/scripts/find-delete-run", home);
-    if std::path::Path::new(&legacy).exists() {
-        return legacy;
+    for cand in [
+        format!("{}/.local/bin/find-delete-run", home),
+        format!("{}/.local/bin/shims/find-delete-run", home),
+    ] {
+        if std::path::Path::new(&cand).exists() {
+            return cand;
+        }
     }
     "find-delete-run".to_string()
 }

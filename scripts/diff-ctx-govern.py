@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""差分测试：Rust atools ctx-govern / hook ctx-govern 与 Python 原版逐项对拍。
+"""行为回归：atools ctx-govern / hook ctx-govern 的治理契约。
 
-覆盖 govern.py 的 summary/compact/cycle/digest/verify 与 post_turn.py 的
-post_turn hook 流程（隔离 HOME，临时 transcript/state/sidecar）。
+原版 govern.py / post_turn.py 已退役（tests/baseline 已删）；本脚本以退役前
+逐条对拍锁定的 golden（tests/golden/ctx-govern.json.gz）为准，直接断言 Rust 输出
+rc/stdout/stderr 与生成文件树（transcript/state/sidecar/obs）。覆盖
+summary/compact/cycle/digest/verify 与 post_turn 各触发路径 + 本地 mock gateway
+的语义检查点成功/重试/失败回退。
 用法: diff-ctx-govern.py [--rust-bin PATH]
-退出码: 0 全部一致 / 1 有差异
+退出码: 0 全部通过 / 1 有失败
 """
+import gzip
 import json
 import re
 import shutil
@@ -20,10 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RUST = str(ROOT / "target/debug/atools")
 if "--rust-bin" in sys.argv:
     RUST = sys.argv[sys.argv.index("--rust-bin") + 1]
-BASELINE = ROOT / "tests/baseline"
-PY_GOV = str(BASELINE / "govern.py")
-PY_POST = str(BASELINE / "post_turn.py")
-PYTHON = sys.executable
+GOLDEN = json.loads(gzip.decompress((ROOT / "tests/golden/ctx-govern.json.gz").read_bytes()).decode("utf-8"))
 
 FAILED = 0
 TOTAL = 0
@@ -34,7 +35,7 @@ def check(label, cond, detail=""):
     TOTAL += 1
     if not cond:
         FAILED += 1
-        print(f"DIFF {label}\n{detail}")
+        print(f"FAIL {label}\n{detail}")
 
 
 def run(cmd, env, stdin=None, cwd=None):
@@ -57,6 +58,7 @@ def normalize(text, root):
     text = re.sub(r"govern\.\d+\.json", "govern.TS.json", text)
     text = re.sub(r"digests/transcript\.\d+\.json", "digests/transcript.TS.json", text)
     text = re.sub(r"(?m)^usage: .*$", "usage: USAGE", text)
+    text = re.sub(r"127\.0\.0\.1:\d+/v1", "127.0.0.1:PORT/v1", text)
     return text
 
 
@@ -84,7 +86,17 @@ def tree(root):
             out[rel] = rows
         else:
             out[rel] = p.read_text(errors="replace")
-    return out
+    return _norm_ports(out)
+
+
+def _norm_ports(obj):
+    if isinstance(obj, str):
+        return re.sub(r"127\.0\.0\.1:\d+/v1", "127.0.0.1:PORT/v1", obj)
+    if isinstance(obj, list):
+        return [_norm_ports(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _norm_ports(v) for k, v in obj.items()}
+    return obj
 
 
 def build_heavy_items(n=8):
@@ -109,36 +121,32 @@ def build_heavy_items(n=8):
     return {"items": items}
 
 
-def compare_govern_case(label, argv_builder, setup=None):
-    with tempfile.TemporaryDirectory() as ta, tempfile.TemporaryDirectory() as tb:
-        for tag, t in (("py", ta), ("rs", tb)):
-            p = Path(t) / "transcript.json"
-            p.write_text(json.dumps(build_heavy_items(), ensure_ascii=False))
-            if setup:
-                setup(Path(t), tag)
-        py_env = base_env(ta)
-        rs_env = base_env(tb)
-        pa = Path(ta) / "transcript.json"
-        pb = Path(tb) / "transcript.json"
-        ra = run([PYTHON, PY_GOV] + [x.replace("{TRANSCRIPT}", str(pa)) for x in argv_builder("py")], py_env, cwd=ta)
-        rb = run([RUST, "ctx-govern"] + [x.replace("{TRANSCRIPT}", str(pb)) for x in argv_builder("rs")], rs_env, cwd=tb)
-        oa = (ra[0], normalize(ra[1], ta), normalize(ra[2], ta))
-        ob = (rb[0], normalize(rb[1], tb), normalize(rb[2], tb))
-        ta_tree, tb_tree = tree(ta), tree(tb)
-        detail = ""
-        if oa != ob:
-            detail += f"  out/rc differ:\n   py={oa}\n   rs={ob}\n"
-        if ta_tree != tb_tree:
-            keys = sorted(set(ta_tree) | set(tb_tree))
-            for k in keys:
-                if ta_tree.get(k) != tb_tree.get(k):
-                    detail += f"  file {k} differ:\n   py={str(ta_tree.get(k))[:600]}\n   rs={str(tb_tree.get(k))[:600]}\n"
-                    break
-        check(label, oa == ob and ta_tree == tb_tree, detail)
-
-
 def setup_query_file(root, tag):
     (Path(root) / "note.txt").write_text("阶段结论正文\n", encoding="utf-8")
+
+
+def compare_govern_case(label, argv_builder):
+    with tempfile.TemporaryDirectory() as tb:
+        p = Path(tb) / "transcript.json"
+        p.write_text(json.dumps(build_heavy_items(), ensure_ascii=False))
+        setup_query_file(Path(tb), "rs")
+        env = base_env(tb)
+        pb = Path(tb) / "transcript.json"
+        rb = run([RUST, "ctx-govern"] + [x.replace("{TRANSCRIPT}", str(pb)) for x in argv_builder("rs")], env, cwd=tb)
+        ob = (rb[0], normalize(rb[1], tb), normalize(rb[2], tb))
+        tb_tree = tree(tb)
+        want = GOLDEN["govern"][label]
+        oa = tuple(want["result"])
+        ta_tree = want["tree"]
+        detail = ""
+        if list(ob) != list(oa):
+            detail += f"  out/rc differ:\n   want={oa}\n   got ={ob}\n"
+        if tb_tree != ta_tree:
+            for k in sorted(set(ta_tree) | set(tb_tree)):
+                if ta_tree.get(k) != tb_tree.get(k):
+                    detail += f"  file {k} differ:\n   want={str(ta_tree.get(k))[:600]}\n   got ={str(tb_tree.get(k))[:600]}\n"
+                    break
+        check(label, list(ob) == list(oa) and tb_tree == ta_tree, detail)
 
 
 def govern_cases():
@@ -177,7 +185,7 @@ def govern_cases():
         ("cycle apply", lambda tag: ["cycle", "--transcript", "{TRANSCRIPT}", "--text", "阶段结论X", "--force", "--apply"]),
     ]
     for label, builder in cases:
-        compare_govern_case(label, builder, setup=setup_query_file)
+        compare_govern_case(label, builder)
 
 
 def make_session(home, sid, transcript, model="m1", window=200000, journal_tokens=100, state=None,
@@ -202,46 +210,42 @@ def make_session(home, sid, transcript, model="m1", window=200000, journal_token
 
 
 def compare_post_turn_case(label, event, transcript=None, model="m1", window=200000, state=None,
-                           journal_tokens=100, apply=True, extra_args=None, gateway=None, full_tier=False):
-    with tempfile.TemporaryDirectory() as ta, tempfile.TemporaryDirectory() as tb:
-        outs = {}
-        for tag, home in (("py", ta), ("rs", tb)):
-            sid = event.get("session")
-            if sid:
-                sd = make_session(home, sid, transcript or build_heavy_items(), model, window,
-                                  journal_tokens, state, gateway)
-                (sd / "debug.log").write_text("")
-            env = base_env(home)
-            stdin = json.dumps(event, ensure_ascii=False)
-            args = list(extra_args or [])
-            if apply:
-                args = ["--apply"] + args
-            if tag == "py":
-                cmd = [PYTHON, PY_POST] + args + (["--debug-log", str(Path(home) / f".freehand/sessions/{sid}/debug.log")] if sid else [])
-            else:
-                cmd = [RUST, "hook", "ctx-govern"] + args + (["--debug-log", str(Path(home) / f".freehand/sessions/{sid}/debug.log")] if sid else [])
-            outs[tag] = run(cmd, env, stdin=stdin)
-        oa = (outs["py"][0], normalize(outs["py"][1], ta), normalize(outs["py"][2], ta))
-        ob = (outs["rs"][0], normalize(outs["rs"][1], tb), normalize(outs["rs"][2], tb))
-        ta_tree, tb_tree = tree(ta), tree(tb)
-        # debug 日志中的 event 行含绝对路径差异，归一化后比较
-        for t in (ta_tree, tb_tree):
-            for k in list(t):
-                if k.endswith("debug.log"):
-                    text = t[k]
-                    text = re.sub(r'ROOT|' + re.escape(str(ta)) + r'|' + re.escape(str(tb)), "ROOT", text)
-                    text = re.sub(r"sid=(None|'[^']*')", "sid=SID", text)
-                    text = re.sub(r"govern\.\d+\.json", "govern.TS.json", text)
-                    t[k] = text
+                           journal_tokens=100, apply=True, extra_args=None, gateway=None):
+    with tempfile.TemporaryDirectory() as tb:
+        home = tb
+        sid = event.get("session")
+        if sid:
+            sd = make_session(home, sid, transcript or build_heavy_items(), model, window,
+                              journal_tokens, state, gateway)
+            (sd / "debug.log").write_text("")
+        env = base_env(home)
+        stdin = json.dumps(event, ensure_ascii=False)
+        args = list(extra_args or [])
+        if apply:
+            args = ["--apply"] + args
+        cmd = [RUST, "hook", "ctx-govern"] + args + (["--debug-log", str(Path(home) / f".freehand/sessions/{sid}/debug.log")] if sid else [])
+        rb = run(cmd, env, stdin=stdin)
+        ob = (rb[0], normalize(rb[1], tb), normalize(rb[2], tb))
+        tb_tree = tree(tb)
+        for k in list(tb_tree):
+            if k.endswith("debug.log"):
+                text = tb_tree[k]
+                text = re.sub(r'ROOT|' + re.escape(str(tb)), "ROOT", text)
+                text = re.sub(r"sid=(None|'[^']*')", "sid=SID", text)
+                text = re.sub(r"govern\.\d+\.json", "govern.TS.json", text)
+                tb_tree[k] = text
+        want = GOLDEN["post_turn"][label]
+        oa = tuple(want["result"])
+        ta_tree = want["tree"]
         detail = ""
-        if oa != ob:
-            detail += f"  out/rc differ:\n   py={oa}\n   rs={ob}\n"
-        if ta_tree != tb_tree:
+        if list(ob) != list(oa):
+            detail += f"  out/rc differ:\n   want={oa}\n   got ={ob}\n"
+        if tb_tree != ta_tree:
             for k in sorted(set(ta_tree) | set(tb_tree)):
                 if ta_tree.get(k) != tb_tree.get(k):
-                    detail += f"  file {k} differ:\n   py={str(ta_tree.get(k))[:900]}\n   rs={str(tb_tree.get(k))[:900]}\n"
+                    detail += f"  file {k} differ:\n   want={str(ta_tree.get(k))[:900]}\n   got ={str(tb_tree.get(k))[:900]}\n"
                     break
-        check(label, oa == ob and ta_tree == tb_tree, detail)
+        check(label, list(ob) == list(oa) and tb_tree == ta_tree, detail)
 
 
 class MockGateway:
@@ -318,8 +322,9 @@ def post_turn_cases():
             {"status": "replied", "session": "20261225-000000-sem", "context_tokens": 120000, "elapsed_s": 2},
             transcript=semantic_transcript(), gateway=gw.base,
         )
-        check("post_turn semantic request count", len(gw.requests) == 4,
-              f"expected 4 requests (2 runs x 400-retry), got {len(gw.requests)}")
+        check("post_turn semantic request count",
+              len(gw.requests) == GOLDEN["meta"]["semantic_request_count"],
+              f"expected {GOLDEN['meta']['semantic_request_count']} requests, got {len(gw.requests)}")
         check("post_turn semantic retry dropped thinking",
               all('"thinking"' not in r for r in gw.requests[1::2]),
               "second request of each run should omit thinking")
@@ -366,9 +371,9 @@ def main():
     govern_cases()
     post_turn_cases()
     if FAILED:
-        print(f"diff-ctx-govern: {FAILED}/{TOTAL} cases differ")
+        print(f"diff-ctx-govern: {FAILED}/{TOTAL} cases failed")
         return 1
-    print(f"diff-ctx-govern: {TOTAL} cases all match")
+    print(f"diff-ctx-govern: {TOTAL} cases passed")
     return 0
 
 

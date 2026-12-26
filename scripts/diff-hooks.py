@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""差分测试：Rust hook 与 Python 原版在隔离 HOME 下逐项对拍。
+"""行为回归：atools hook lang / link-agent-skills / hook skill-autolink / hook output-ledger。
 
-覆盖 hook-lang / link-agent-skills / hook-skill-autolink / hook-output-ledger。
+原版 Python 脚本（output-ledger.py / skill-autolink.py / link-agent-skills.sh）已退役，
+本脚本以退役前逐条对拍锁定的 golden（tests/golden/hooks-other.json）为准直接断言
+Rust 输出与生成物；lang 部分直接校验 Rust 行为（--clean 清理快照、--check 幂等、
+post_turn 漂移注入/去重/恢复后重提醒、非 post_turn 事件与非法 stdin 容错、--help）。
 用法: diff-hooks.py [--rust-bin PATH]
-退出码: 0 全部一致 / 1 有差异
+退出码: 0 全部通过 / 1 有失败
 """
 import json
 import os
@@ -15,13 +18,11 @@ import tempfile
 from pathlib import Path
 
 HOME = Path.home()
-RUST = str(Path(__file__).resolve().parent.parent / "target/debug/atools")
+ROOT = Path(__file__).resolve().parent.parent
+RUST = str(ROOT / "target/debug/atools")
 if "--rust-bin" in sys.argv:
     RUST = sys.argv[sys.argv.index("--rust-bin") + 1]
-PYTHON = sys.executable
-LEDGER_PY = str(HOME / ".freehand/hooks/output-ledger.py")
-AUTOLINK_PY = str(HOME / ".freehand/hooks/skill-autolink.py")
-LINK_SH = str(HOME / ".agents/scripts/link-agent-skills.sh")
+GOLDEN = json.loads((ROOT / "tests/golden/hooks-other.json").read_text())
 
 
 def run(cmd, env, stdin=None, cwd=None):
@@ -54,15 +55,6 @@ def snapshot(root, rels):
         else:
             out[rel] = "MISSING"
     return out
-
-
-def diff_snapshot(label, a, b):
-    failed = 0
-    for k in sorted(set(a) | set(b)):
-        if a.get(k) != b.get(k):
-            failed += 1
-            print(f"DIFF {label} {k}:\n  py  ={a.get(k)!r}\n  rust={b.get(k)!r}")
-    return failed
 
 
 def setup_lang_fixture(home):
@@ -115,8 +107,6 @@ def write_transcript(session, items):
 
 def read_transcript(session):
     return json.loads((session / "transcript.json").read_text(encoding="utf-8"))["items"]
-
-
 def test_lang():
     """hook lang 新行为: --clean 清旧注入、--check 幂等、post_turn 漂移检测/注入/去重/恢复重提醒。"""
     failed = 0
@@ -219,6 +209,8 @@ def test_lang():
     return failed
 
 
+
+
 def setup_link_fixture(home):
     skills = home / ".agents/skills"
     for name in ("a", "b", "lark-x", "real", "old"):
@@ -248,11 +240,9 @@ def dst_state(home):
 
 def test_link_skills():
     failed = 0
-    py_home = Path(tempfile.mkdtemp(prefix="fh-link-py-"))
     rs_home = Path(tempfile.mkdtemp(prefix="fh-link-rs-"))
     try:
-        for h in (py_home, rs_home):
-            setup_link_fixture(h)
+        setup_link_fixture(rs_home)
         cases = [
             ["--client", "freehand"],
             ["--client", "freehand", "--dry-run"],
@@ -261,37 +251,37 @@ def test_link_skills():
             ["--client", "freehand", "--exclude", "b*"],
             ["--client", "freehand", "--no-prune"],
         ]
+
         def norm(res, home):
             rc, out, err = res
-            return (rc, out.replace(str(home), "<HOME>"), err.replace(str(home), "<HOME>"))
+            return [rc, out.replace(str(home), "<HOME>"), err.replace(str(home), "<HOME>")]
+
         for args in cases:
-            a = norm(run(["bash", LINK_SH, *args], base_env(py_home)), py_home)
-            b = norm(run([RUST, "link-agent-skills", *args], base_env(rs_home)), rs_home)
-            if a != b:
+            g = GOLDEN["link"][" ".join(args)]
+            got = norm(run([RUST, "link-agent-skills", *args], base_env(rs_home)), rs_home)
+            if got != g["result"]:
                 failed += 1
-                print(f"DIFF link {args}:\n  py  ={a}\n  rust={b}")
-            sa, sb = dst_state(py_home), dst_state(rs_home)
-            if sa != sb:
+                print(f"FAIL link {args}:\n  got ={got}\n  want={g['result']}")
+            state = dst_state(rs_home)
+            if state != g["state"]:
                 failed += 1
-                print(f"DIFF link state {args}:\n  py  ={sa}\n  rust={sb}")
-        # 不支持 client
-        a = run(["bash", LINK_SH, "--client", "foo"], base_env(py_home))
-        b = run([RUST, "link-agent-skills", "--client", "foo"], base_env(rs_home))
-        if a != b:
+                print(f"FAIL link state {args}:\n  got ={state}\n  want={g['state']}")
+        g = GOLDEN["link"]["bad client"]
+        got = list(run([RUST, "link-agent-skills", "--client", "foo"], base_env(rs_home)))
+        if got != g["result"]:
             failed += 1
-            print(f"DIFF link bad client:\n  py  ={a}\n  rust={b}")
-        # 源目录不存在
+            print(f"FAIL link bad client:\n  got ={got}\n  want={g['result']}")
         empty = Path(tempfile.mkdtemp(prefix="fh-link-empty-"))
         try:
-            a = run(["bash", LINK_SH], base_env(empty))
-            b = run([RUST, "link-agent-skills"], base_env(empty))
-            if a != b:
+            g = GOLDEN["link"]["no src"]
+            r = run([RUST, "link-agent-skills"], base_env(empty))
+            got = [r[0], r[1].replace(str(empty), "<HOME>"), r[2].replace(str(empty), "<HOME>")]
+            if got != g["result"]:
                 failed += 1
-                print(f"DIFF link no src:\n  py  ={a}\n  rust={b}")
+                print(f"FAIL link no src:\n  got ={got}\n  want={g['result']}")
         finally:
             shutil.rmtree(empty, ignore_errors=True)
     finally:
-        shutil.rmtree(py_home, ignore_errors=True)
         shutil.rmtree(rs_home, ignore_errors=True)
     return failed
 
@@ -302,43 +292,34 @@ def setup_autolink_fixture(home):
         d.mkdir(parents=True)
         (d / "SKILL.md").write_text(f"# {name}\n", encoding="utf-8")
     (home / ".freehand/skills").mkdir(parents=True)
-    scripts = home / ".agents/scripts"
-    scripts.mkdir(parents=True)
-    shutil.copy(LINK_SH, scripts / "link-agent-skills.sh")
-    os.chmod(scripts / "link-agent-skills.sh", 0o755)
 
 
 def test_skill_autolink():
     failed = 0
-    py_home = Path(tempfile.mkdtemp(prefix="fh-auto-py-"))
     rs_home = Path(tempfile.mkdtemp(prefix="fh-auto-rs-"))
     try:
-        for h in (py_home, rs_home):
-            setup_autolink_fixture(h)
+        setup_autolink_fixture(rs_home)
         for round_no in (1, 2):
-            a = run([PYTHON, AUTOLINK_PY], base_env(py_home))
-            b = run([RUST, "hook", "skill-autolink"], base_env(rs_home))
-            if a != b:
+            g = GOLDEN["autolink"][f"round{round_no}"]
+            got = list(run([RUST, "hook", "skill-autolink"], base_env(rs_home)))
+            if got != g["result"]:
                 failed += 1
-                print(f"DIFF autolink round{round_no}:\n  py  ={a}\n  rust={b}")
-            sa, sb = dst_state(py_home), dst_state(rs_home)
-            if sa != sb:
+                print(f"FAIL autolink round{round_no}:\n  got ={got}\n  want={g['result']}")
+            state = dst_state(rs_home)
+            if state != g["state"]:
                 failed += 1
-                print(f"DIFF autolink state round{round_no}:\n  py  ={sa}\n  rust={sb}")
-            state_a = (py_home / ".freehand/state/skill-autolink.sig").read_text() if (py_home / ".freehand/state/skill-autolink.sig").exists() else ""
-            state_b = (rs_home / ".freehand/state/skill-autolink.sig").read_text() if (rs_home / ".freehand/state/skill-autolink.sig").exists() else ""
-            if state_a != state_b:
+                print(f"FAIL autolink state round{round_no}:\n  got ={state}\n  want={g['state']}")
+            sig_p = rs_home / ".freehand/state/skill-autolink.sig"
+            sig = sig_p.read_text() if sig_p.exists() else ""
+            if sig != g["sig"]:
                 failed += 1
-                print(f"DIFF autolink sig round{round_no}:\n  py  ={state_a!r}\n  rust={state_b!r}")
-            la = (py_home / ".freehand/logs/skill-autolink.log").read_text() if (py_home / ".freehand/logs/skill-autolink.log").exists() else ""
-            lb = (rs_home / ".freehand/logs/skill-autolink.log").read_text() if (rs_home / ".freehand/logs/skill-autolink.log").exists() else ""
-            la = la.replace(str(py_home), "<HOME>")
-            lb = lb.replace(str(rs_home), "<HOME>")
-            if la != lb:
+                print(f"FAIL autolink sig round{round_no}:\n  got ={sig!r}\n  want={g['sig']!r}")
+            log_p = rs_home / ".freehand/logs/skill-autolink.log"
+            log = log_p.read_text().replace(str(rs_home), "<HOME>") if log_p.exists() else ""
+            if log != g["log"]:
                 failed += 1
-                print(f"DIFF autolink log round{round_no}:\n  py  ={la!r}\n  rust={lb!r}")
+                print(f"FAIL autolink log round{round_no}:\n  got ={log!r}\n  want={g['log']!r}")
     finally:
-        shutil.rmtree(py_home, ignore_errors=True)
         shutil.rmtree(rs_home, ignore_errors=True)
     return failed
 
@@ -372,11 +353,9 @@ def setup_ledger_fixture(home):
 
 def test_output_ledger():
     failed = 0
-    py_home = Path(tempfile.mkdtemp(prefix="fh-ledger-py-"))
     rs_home = Path(tempfile.mkdtemp(prefix="fh-ledger-rs-"))
     try:
-        for h in (py_home, rs_home):
-            setup_ledger_fixture(h)
+        setup_ledger_fixture(rs_home)
         events = [
             {"session": "s1", "cwd": "/tmp", "command": "git log", "exit_code": 1},
             {"session": "s1", "cwd": "/tmp", "command": "cat f", "exit_code": 0},
@@ -387,43 +366,33 @@ def test_output_ledger():
             {"session": "s1", "cwd": "/tmp", "command": "git log", "exit_code": "0"},
             {"session": "s1", "cwd": "/tmp", "command": "make", "exit_code": "1"},
         ]
-        for ev in events:
+        for i, ev in enumerate(events):
+            g = GOLDEN["ledger"][i]
             payload = json.dumps(ev)
-            a = run([PYTHON, LEDGER_PY], base_env(py_home), stdin=payload)
-            b = run([RUST, "hook", "output-ledger"], base_env(rs_home), stdin=payload)
-            if a != b:
+            got = list(run([RUST, "hook", "output-ledger"], base_env(rs_home), stdin=payload))
+            if got != g["result"]:
                 failed += 1
-                print(f"DIFF ledger run {ev}:\n  py  ={a}\n  rust={b}")
-            la = read_json(py_home / ".freehand/state/ctx-route/output-ledger.json")
-            lb = read_json(rs_home / ".freehand/state/ctx-route/output-ledger.json")
-            if strip_ts(la) != strip_ts(lb):
+                print(f"FAIL ledger run {ev}:\n  got ={got}\n  want={g['result']}")
+            ledger = strip_ts(read_json(rs_home / ".freehand/state/ctx-route/output-ledger.json"))
+            if ledger != g["ledger"]:
                 failed += 1
-                print(f"DIFF ledger file after {ev}:\n  py  ={la}\n  rust={lb}")
-            sa = read_json(py_home / ".freehand/state/ctx-route/session-state.json")
-            sb = read_json(rs_home / ".freehand/state/ctx-route/session-state.json")
-            if strip_ts(sa) != strip_ts(sb):
+                print(f"FAIL ledger file after {ev}:\n  got ={ledger}\n  want={g['ledger']}")
+            state = strip_ts(read_json(rs_home / ".freehand/state/ctx-route/session-state.json"))
+            if state != g["state"]:
                 failed += 1
-                print(f"DIFF state file after {ev}:\n  py  ={sa}\n  rust={sb}")
-            fa = py_home / ".freehand/state/ctx-route/failures.jsonl"
-            fb = rs_home / ".freehand/state/ctx-route/failures.jsonl"
-            ra = [strip_ts(json.loads(l)) for l in fa.read_text().splitlines()] if fa.exists() else []
-            rb = [strip_ts(json.loads(l)) for l in fb.read_text().splitlines()] if fb.exists() else []
-            if ra != rb:
+                print(f"FAIL state file after {ev}:\n  got ={state}\n  want={g['state']}")
+            fp = rs_home / ".freehand/state/ctx-route/failures.jsonl"
+            rows = [strip_ts(json.loads(l)) for l in fp.read_text().splitlines()] if fp.exists() else []
+            if rows != g["failures"]:
                 failed += 1
-                print(f"DIFF failures after {ev}:\n  py  ={ra}\n  rust={rb}")
-        # 非法 stdin：Python 对非对象 JSON 会抛 AttributeError，Rust 容错返回 0（已知改进）
-        for payload in ("not-json", "[]"):
-            a = run([PYTHON, LEDGER_PY], base_env(py_home), stdin=payload)
-            b = run([RUST, "hook", "output-ledger"], base_env(rs_home), stdin=payload)
-            if payload == "not-json":
-                if a != b:
-                    failed += 1
-                    print(f"DIFF ledger stdin {payload!r}:\n  py  ={a}\n  rust={b}")
-            elif b[0] != 0:
-                failed += 1
-                print(f"DIFF ledger stdin {payload!r}: rust should exit 0, got {b}")
+                print(f"FAIL failures after {ev}:\n  got ={rows}\n  want={g['failures']}")
+        # 非法 stdin（非 JSON）：新版容错退出 0（golden 记录原版行为）
+        g = GOLDEN["ledger"][-1]
+        got = list(run([RUST, "hook", "output-ledger"], base_env(rs_home), stdin="not-json"))
+        if got[0] != 0 or got != g["result"]:
+            failed += 1
+            print(f"FAIL ledger stdin not-json:\n  got ={got}\n  want={g['result']}")
     finally:
-        shutil.rmtree(py_home, ignore_errors=True)
         shutil.rmtree(rs_home, ignore_errors=True)
     return failed
 

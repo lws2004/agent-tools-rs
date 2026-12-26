@@ -17,10 +17,10 @@ atools -h | --version
 
 ## 能力等价与性能
 
-与 Python/shell 原版逐条差分对拍（185 条 shim 用例、154 条 ctx-route 用例、29 条 ctx-govern 用例、29 条 runtime-shim 用例、17 条 rtk-shell 用例、36 条 fhctx 用例、12 条 runtime-choice 用例、全部 hook 场景），关键契约一致，原版缺陷与新增护栏单列验证（如 `--check` 只读、二进制文件直读拦截、JS 内联脚本无界输出拦截）；
+原版 Python/shell 实现已随迁移退役；`scripts/diff-*.py` 已转为不依赖原版的行为回归（185 条 shim、154 条 ctx-route、29 条 ctx-govern、29 条 runtime-shim、18 条 rtk-shell、37 条 fhctx、13 条 runtime-choice、全部 hook 场景），断言锁定契约与新增护栏（如 `--check` 只读、二进制文件直读拦截、JS 内联脚本无界输出拦截）；
 release 版中位耗时（macOS arm64，本机实测）：
 
-| 命令 | 原版 | Rust | 加速 |
+| 命令 | 迁移前（原版，历史记录） | Rust | 加速 |
 | --- | --- | --- | --- |
 | find shim | 45.6ms | 5.6ms | 8.1x |
 | grep shim | 44.5ms | 5.4ms | 8.2x |
@@ -33,7 +33,7 @@ release 版中位耗时（macOS arm64，本机实测）：
 | hook rtk-shell（生成） | — | 3.9ms | 会话启动一次 |
 | fhctx exec（含 MCP 往返） | 237ms | 79.9ms | 3.0x |
 
-（`runtime-shim list` 原版对 `~/.local/bin` 内每个文件起多次 grep 子进程；Rust 版单次目录遍历 + 只读文件头 3 行，无子进程。）
+（上表「迁移前」列是迁移当时原版的实测值，仅作历史记录；原版代码已删除。`runtime-shim list` 原版对 `~/.local/bin` 内每个文件起多次 grep 子进程；Rust 版单次目录遍历 + 只读文件头 3 行，无子进程。）
 
 实际 hook 入口（stdin 模式）耗时约 3.8ms，接近进程启动下限；除 bfs/ugrep/ap 等成熟外部工具外无子进程调用。
 release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、零 libc 直接依赖、生产代码零 `unwrap()`。
@@ -46,7 +46,7 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、
 - `~/.freehand/config.json` 的 `pre_bash` hook：`atools hook runtime-choice`（替代 `runtime-choice.py`；见 ADR 0007）
 
 - `~/.freehand/config.json` 的 on_session_start / pre_bash / post_bash / post_turn 全部 hook
-- PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep` / `egrep` / `fgrep`
+- PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep` / `egrep` / `fgrep` / `find-delete-run`
 - `~/.local/bin/atools` 与 `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools link-agent-skills`）
 - `~/.agents/skills/bun-shim/scripts/{bun-shim,native-shim}.sh`（薄包装转发到 `atools runtime-shim bun|native`）
 - `~/.bash_profile` 的 `rtk-shim` 加载点（`FREEHAND_SESSION` 下 `eval "$(atools hook rtk-shell)"`）
@@ -57,13 +57,13 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、
 
 - 一次性本地并发补丁：`~/.agents/scripts/freehand-parallel/patch.py` 维护 freehand-ai 的并发与 ACP 工具 ID 锚点，由 `on_session_start` 直接调用，不纳入本工作区。
 
-原版 Python/shell 脚本仍保留在 `~/.freehand/hooks`、`~/.agents/scripts` 与 `tests/baseline/`（含 `post_turn.py` / `govern.py`），作为 `scripts/diff-*.py` 的等价对拍基线，不再被活跃入口调用。
+迁移收尾：原版 Python/shell 实现已删除（仓库内 `tests/baseline/`、本机 `~/.freehand/hooks/*.py`、`~/.freehand/context-mode/{route,ts_guard}.py`、`~/.agents/scripts/{find-to-bfs,grep-to-ugrep,find-delete-run,shell_compat.py,link-agent-skills.sh}`），避免误用；Rust 实现是唯一实体，后续优化都在新版进行（见 ADR 0008）。`scripts/diff-*.py` 已改为不依赖原版的行为回归，ctx-govern / hooks 的 golden 快照存于 `tests/golden/`。
 
 ## 开发
 
 ```
-./scripts/check.sh        # fmt / clippy / test / release build / 差分对拍
-python3 scripts/diff-*.py # 与 Python 原版逐条对拍
+./scripts/check.sh        # fmt / clippy / test / release build / 行为回归
+python3 scripts/diff-*.py # 不依赖原版的行为回归（可由 --rust-bin 指定二进制）
 ```
 
 ## 架构决策

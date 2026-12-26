@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""差分测试：atools hook rtk-shell 与 tests/baseline/rtk-shim.sh 逐条对拍。
+"""行为回归：atools hook rtk-shell 生成的 shell function。
 
-用可控 fake rtk / 原生命令在隔离 PATH 下比较 rc、stdout、stderr 与调用序列；
-额外验证原脚本 `|| true; rc=$?` 退出码缺陷的修复（rc=2 且带输出时回落原生）。
+原版 rtk-shim.sh 已退役，本脚本用可控 fake rtk / 原生命令在隔离 PATH 下
+逐条断言 atools hook rtk-shell 的 rc、stdout、stderr 与调用序列：
+- 0/3 采纳改写后 eval；1/2 回落原生命令；
+- 命令含参数 / 写子命令 / cat 无参 / git 无子命令等回落原生；
+- eval 退出码透传；rtk 改写结果与原命令等价时不递归；
+- 修复原脚本 `|| true; rc=$?` 吞掉 rc=2 的缺陷：rc=2 且带输出时回落原生。
 用法: diff-rtk-shell.py [--rust-bin PATH]
-退出码: 0 全部一致 / 1 有差异
+退出码: 0 全部通过 / 1 有失败
 """
 import shutil
 import subprocess
@@ -20,7 +24,6 @@ ROOT = Path(__file__).resolve().parent.parent
 RUST = str(ROOT / "target/debug/atools")
 if "--rust-bin" in sys.argv:
     RUST = sys.argv[sys.argv.index("--rust-bin") + 1]
-BASELINE = ROOT / "tests/baseline/rtk-shim.sh"
 
 FAKE_RTK = '''#!/usr/bin/env python3
 import os, shlex, sys
@@ -78,67 +81,65 @@ def run_case(loader, command, bin_dir, log, extra_env=None):
     return r.returncode, r.stdout, r.stderr, calls
 
 
+# (label, command, extra_env, expected (rc, stdout, stderr, calls))
+CASES = [
+    ("rg foo", "rg foo", {},
+     (0, "EVAL:rtk rg foo\n", "", ["rewrite\trg foo ", "eval\trg foo"])),
+    ("rg quoted", "rg -n 'a b' file", {},
+     (0, "EVAL:rtk rg -n a b file\n", "", ["rewrite\trg -n a\\ b file ", "eval\trg -n a b file"])),
+    ("ls -la", "ls -la", {},
+     (0, "EVAL:rtk ls -la\n", "", ["rewrite\tls -la ", "eval\tls -la"])),
+    ("cat file", "cat file", {},
+     (0, "EVAL:rtk cat file\n", "", ["rewrite\tcat file ", "eval\tcat file"])),
+    ("cat no args", "cat", {},
+     (0, "NATIVE:cat\n", "", ["native\tcat\t"])),
+    ("cat redirect", "cat < /dev/null", {},
+     (0, "NATIVE:cat\n", "", ["native\tcat\t"])),
+    ("git status", "git status", {},
+     (0, "EVAL:rtk git status\n", "", ["rewrite\tgit status ", "eval\tgit status"])),
+    ("git log", "git log --oneline -5", {},
+     (0, "EVAL:rtk git log --oneline -5\n", "", ["rewrite\tgit log --oneline -5 ", "eval\tgit log --oneline -5"])),
+    ("git write", "git add x", {},
+     (0, "NATIVE:git add x\n", "", ["native\tgit\tadd x"])),
+    ("git no sub", "git", {},
+     (0, "NATIVE:git\n", "", ["native\tgit\t"])),
+    ("rg no args", "rg", {},
+     (0, "EVAL:rtk rg \n", "", ["rewrite\trg '' ", "eval\trg "])),
+    ("rc=1 no rewrite", "rg foo", {"FAKE_RTK_RC": "1", "FAKE_RTK_OUT": ""},
+     (0, "NATIVE:rg foo\n", "", ["rewrite\trg foo ", "native\trg\tfoo"])),
+    ("rc=2 deny empty", "rg foo", {"FAKE_RTK_RC": "2", "FAKE_RTK_OUT": ""},
+     (0, "NATIVE:rg foo\n", "", ["rewrite\trg foo ", "native\trg\tfoo"])),
+    ("rc=0 auto allow", "ls -la", {"FAKE_RTK_RC": "0"},
+     (0, "EVAL:rtk ls -la\n", "", ["rewrite\tls -la ", "eval\tls -la"])),
+    ("eval rc propagate", "rg foo", {"FAKE_EVAL_RC": "17"},
+     (17, "EVAL:rtk rg foo\n", "", ["rewrite\trg foo ", "eval\trg foo"])),
+    # 真实 rtk rewrite 输出为 `rtk rg foo`；此处覆盖带引号的等价形态
+    ("rtk quoted form", "rg foo", {"FAKE_RTK_OUT": "rtk 'rg' 'foo'"},
+     (0, "EVAL:rtk rg foo\n", "", ["rewrite\trg foo ", "eval\trg foo"])),
+    # 缺陷修复：rc=2 且带 deny 输出时必须回落原生，不能误 eval 被拒绝的改写。
+    ("deny with output", "rg foo", {"FAKE_RTK_RC": "2", "FAKE_RTK_OUT": "denied message"},
+     (0, "NATIVE:rg foo\n", "", ["rewrite\trg foo ", "native\trg\tfoo"])),
+    # 防递归：rtk rewrite 原样返回命令时不得 eval 自身。
+    ("no recursion", "rg foo", {"FAKE_RTK_RC": "3", "FAKE_RTK_OUT": "rg foo"},
+     (0, "NATIVE:rg foo\n", "", ["rewrite\trg foo ", "native\trg\tfoo"])),
+]
+
+
 def main():
     tmp = Path(tempfile.mkdtemp(prefix="atools-rtk-shell-"))
     failed = 0
-    total = 0
     try:
         bin_dir = make_fake_bin(tmp)
         log = tmp / "calls.log"
-        load_py = f'source "{BASELINE}"'
         load_rs = f'eval "$("{RUST}" hook rtk-shell)"'
-        cases = [
-            ("rg foo", "rg foo", {}),
-            ("rg quoted", "rg -n 'a b' file", {}),
-            ("ls -la", "ls -la", {}),
-            ("cat file", "cat file", {}),
-            ("cat no args", "cat", {}),
-            ("cat redirect", "cat < /dev/null", {}),
-            ("git status", "git status", {}),
-            ("git log", "git log --oneline -5", {}),
-            ("git write", "git add x", {}),
-            ("git no sub", "git", {}),
-            ("rg no args", "rg", {}),
-            ("rc=1 no rewrite", "rg foo", {"FAKE_RTK_RC": "1", "FAKE_RTK_OUT": ""}),
-            ("rc=2 deny empty", "rg foo", {"FAKE_RTK_RC": "2", "FAKE_RTK_OUT": ""}),
-            ("rc=0 auto allow", "ls -la", {"FAKE_RTK_RC": "0"}),
-            ("eval rc propagate", "rg foo", {"FAKE_EVAL_RC": "17"}),
-            # 真实 rtk rewrite 输出为 `rtk rg foo`；此处覆盖带引号的等价形态
-            ("rtk quoted form", "rg foo", {"FAKE_RTK_OUT": "rtk 'rg' 'foo'"}),
-        ]
-        for label, cmd, extra in cases:
-            total += 1
-            a = run_case(load_py, cmd, bin_dir, log, extra)
-            b = run_case(load_rs, cmd, bin_dir, log, extra)
-            if a != b:
+        for label, cmd, extra, expected in CASES:
+            got = run_case(load_rs, cmd, bin_dir, log, extra)
+            if got != expected:
                 failed += 1
-                print(f"DIFF {label}:\n  py  ={a}\n  rust={b}")
-
-        # 修复验证：原脚本 `|| true; rc=$?` 把 rc=2 当作 0，误 eval deny 消息；
-        # Rust 版正确捕获 rc=2 并回落原生命令。
-        total += 1
-        rc, out, err, calls = run_case(
-            load_rs, "rg foo", bin_dir, log, {"FAKE_RTK_RC": "2", "FAKE_RTK_OUT": "denied message"}
-        )
-        if (rc, out, calls) != (0, "NATIVE:rg foo\n", ["rewrite\trg foo ", "native\trg\tfoo"]):
-            failed += 1
-            print(f"DIFF deny-with-output fix: rc={rc} out={out!r} calls={calls}")
-
-        # 防递归：rtk rewrite 原样返回命令时不得 eval 自身。
-        total += 1
-        rc, out, err, calls = run_case(
-            load_rs,
-            "rg foo",
-            bin_dir,
-            log,
-            {"FAKE_RTK_RC": "3", "FAKE_RTK_OUT": "rg foo"},
-        )
-        if (rc, out, calls) != (0, "NATIVE:rg foo\n", ["rewrite\trg foo ", "native\trg\tfoo"]):
-            failed += 1
-            print(f"DIFF no-recursion: rc={rc} out={out!r} calls={calls}")
+                print(f"FAIL {label}:\n  got     ={got}\n  expected={expected}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    print(f"checked={total} failed={failed}")
+    print(f"checked={len(CASES)} failed={failed}")
     return 1 if failed else 0
 
 

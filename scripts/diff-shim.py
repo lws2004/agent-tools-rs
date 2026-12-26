@@ -1,175 +1,1331 @@
 #!/usr/bin/env python3
-"""差分测试：Rust atools shim 与 Python 兼容层逐条对拍（rc + stdout）。
+"""行为回归：atools shim find-to-bfs / grep-to-ugrep 的改写与透传契约。
+
+原版 ~/.agents/scripts/{find-to-bfs,grep-to-ugrep}（Python 兼容层）已退役，
+本脚本按退役前逐条对拍锁定的固定期望值（rc + stdout / --args JSON）直接断言
+Rust 实现，不再依赖任何原版脚本。
+覆盖：破坏性动作与命令替换护栏、元选项透传、GNU 扩展旗标、`-delete` 经
+find-delete-run、引号内字面量、环境变量前缀与段尾重定向等。
 
 用法: diff-shim.py [--rust-bin PATH]
-退出码: 0 全部一致 / 1 有差异
+退出码: 0 全部通过 / 1 有失败
 """
+import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
-HOME = Path.home()
-PY_FIND = str(HOME / ".agents/scripts/find-to-bfs")
-PY_GREP = str(HOME / ".agents/scripts/grep-to-ugrep")
-RUST = str(Path(__file__).resolve().parent.parent / "target/debug/atools")
+ROOT = Path(__file__).resolve().parent.parent
+RUST = str(ROOT / "target/debug/atools")
 if "--rust-bin" in sys.argv:
     RUST = sys.argv[sys.argv.index("--rust-bin") + 1]
 
-COMMANDS = [
-    "find . -name '*.rs'",
-    "find . -type f -exec wc -l {} +",
-    "find . -type f -exec rm {} +",
-    "find . -type f -delete",
-    "find . -type f -exec echo {} + -delete",
-    "find . -type f -fprint out.txt",
-    "find . -type f -fprint0 out.bin",
-    "find . -type f -fprintf out.txt '%p\\n'",
-    "find . -type f -fls out.txt",
-    "find . -type f -ok echo {} \\;",
-    "find . -type f -okdir echo {} \\;",
-    "find . -type f -ok echo {} +",
-    "find . -type f -okdir echo {} +",
-    "find . -name x > /tmp/o",
-    "find . -name \"a>b\" | head",
-    "find . -name \"a&&b\" | head",
-    "find . -name \"$(echo x)\" | head",
-    "find --help",
-    "find --he",
-    "find -help",
-    "find -version",
-    "find -type f",
-    "find",
-    "find -f . -name x",
-    "find . -regextype posix-extended -regex '.*\\.rs'",
-    "find . -printf '%p\\n' | head",
-    "find . -name '*.rs' 2>/dev/null | head",
-    "cd /tmp && find . -type f",
-    "ls && find . -type d",
-    "time find . -maxdepth 2",
-    "FOO=bar find . -name x",
-    "/usr/bin/find . -name x",
-    "find . -type f -name 'a b'",
-    "find . -type f -newer /tmp/x",
-    "find . -type f -size +1k",
-    "find . -type f -mtime -1",
-    "grep -w TODO src/a.py",
-    "grep -P \"\\\\d+\" src/a.py",
-    "/usr/bin/grep -n foo src/a.py",
-    "grep -rn foo /tmp/x 2>/dev/null | head -20",
-    "grep -rn foo /tmp/x 2>&1 | head -20",
-    "grep -rn foo /tmp/x 2>/dev/null",
-    "grep -rn foo /tmp/x > /tmp/out",
-    "grep -rn foo > /tmp/out /tmp/x | head",
-    "grep -rn \"->\" src | head",
-    "grep -rn \"=>\" src | head",
-    "grep -n \"a>b\" /tmp/x | head",
-    "grep --help",
-    "grep --he",
-    "grep --version",
-    "grep --zzz foo",
-    "grep -V",
-    "grep -rn \"$(echo x)\" src | head",
-    "grep -n foo f | head",
-    "grep -E 'a|b' f",
-    "grep -A 2 -B 3 foo f",
-    "grep -m5 foo f",
-    "grep --max-count=5 foo f",
-    "grep --max-count 5 foo f",
-    "grep --include '*.py' -rn foo .",
-    "grep -y foo f",
-    "grep -z foo f",
-    "grep -u foo f",
-    "grep -J 4 foo f",
-    "grep --perl-regexp foo f",
-    "grep -e foo f",
-    "grep -e foo -e bar f",
-    "grep -- -foo f",
-    "egrep 'a|b' f",
-    "fgrep 'a.b' f",
-    "cd /tmp && grep -n foo f",
-    "cat f | grep -n foo",
-    "grep -n foo f && grep -n bar g",
-    "grep -n 'a b' f",
-    "grep -rn foo . 2>/dev/null > /tmp/x",
-    "grep -c foo f",
-    "grep -l foo *.py",
-    "grep -q foo f",
-    "grep --line-number --ignore-case foo f",
-    "grep --color=always foo f",
+EXPECTED_COMMANDS = [
+    {
+        "cmd": "find . -name '*.rs'",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -name '*.rs'\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -exec wc -l {} +",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -type f -exec wc -l {} +\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -exec rm {} +",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -type f -exec rm {} +\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -delete",
+        "find": [
+            0,
+            "<DELETE_RUN> -S dfs -regextype findutils-default . -type f -delete\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -exec echo {} + -delete",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -fprint out.txt",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -type f -fprint out.txt\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -fprint0 out.bin",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -type f -fprint0 out.bin\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -fprintf out.txt '%p\\n'",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -type f -fprintf out.txt '%p\\n'\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -fls out.txt",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -type f -fls out.txt\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -ok echo {} \\;",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -type f -ok echo {} \\;\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -okdir echo {} \\;",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -type f -okdir echo {} \\;\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -ok echo {} +",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -okdir echo {} +",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -name x > /tmp/o",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -name x > /tmp/o\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -name \"a>b\" | head",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -name \"a>b\" | head\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -name \"a&&b\" | head",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -name \"a&&b\" | head\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -name \"$(echo x)\" | head",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find --help",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find --he",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find -help",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find -version",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find -type f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find -f . -name x",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -regextype posix-extended -regex '.*\\.rs'",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -regextype posix-extended -regex '.*\\.rs'\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -printf '%p\\n' | head",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -printf '%p\\n' | head\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -name '*.rs' 2>/dev/null | head",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -name '*.rs' 2>/dev/null | head\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "cd /tmp && find . -type f",
+        "find": [
+            0,
+            "cd /tmp && bfs -S dfs -regextype findutils-default . -type f\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "ls && find . -type d",
+        "find": [
+            0,
+            "ls && bfs -S dfs -regextype findutils-default . -type d\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "time find . -maxdepth 2",
+        "find": [
+            0,
+            "time bfs -S dfs -regextype findutils-default . -maxdepth 2\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "FOO=bar find . -name x",
+        "find": [
+            0,
+            "FOO=bar bfs -S dfs -regextype findutils-default . -name x\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "/usr/bin/find . -name x",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -name 'a b'",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -type f -name 'a b'\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -newer /tmp/x",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -type f -newer /tmp/x\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -size +1k",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -type f -size +1k\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "find . -type f -mtime -1",
+        "find": [
+            0,
+            "bfs -S dfs -regextype findutils-default . -type f -mtime -1\n"
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "grep -w TODO src/a.py",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -w TODO src/a.py\n"
+        ]
+    },
+    {
+        "cmd": "grep -P \"\\\\d+\" src/a.py",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "/usr/bin/grep -n foo src/a.py",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "grep -rn foo /tmp/x 2>/dev/null | head -20",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -rn foo /tmp/x 2>/dev/null | head -20\n"
+        ]
+    },
+    {
+        "cmd": "grep -rn foo /tmp/x 2>&1 | head -20",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -rn foo /tmp/x 2>&1 | head -20\n"
+        ]
+    },
+    {
+        "cmd": "grep -rn foo /tmp/x 2>/dev/null",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -rn foo /tmp/x 2>/dev/null\n"
+        ]
+    },
+    {
+        "cmd": "grep -rn foo /tmp/x > /tmp/out",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -rn foo /tmp/x > /tmp/out\n"
+        ]
+    },
+    {
+        "cmd": "grep -rn foo > /tmp/out /tmp/x | head",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "grep -rn \"->\" src | head",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -rn \"->\" src | head\n"
+        ]
+    },
+    {
+        "cmd": "grep -rn \"=>\" src | head",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -rn \"=>\" src | head\n"
+        ]
+    },
+    {
+        "cmd": "grep -n \"a>b\" /tmp/x | head",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -n \"a>b\" /tmp/x | head\n"
+        ]
+    },
+    {
+        "cmd": "grep --help",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "grep --he",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "grep --version",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "grep --zzz foo",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "grep -V",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "grep -rn \"$(echo x)\" src | head",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "grep -n foo f | head",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -n foo f | head\n"
+        ]
+    },
+    {
+        "cmd": "grep -E 'a|b' f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -E 'a|b' f\n"
+        ]
+    },
+    {
+        "cmd": "grep -A 2 -B 3 foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -A 2 -B 3 foo f\n"
+        ]
+    },
+    {
+        "cmd": "grep -m5 foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -m5 foo f\n"
+        ]
+    },
+    {
+        "cmd": "grep --max-count=5 foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G --max-count=5 foo f\n"
+        ]
+    },
+    {
+        "cmd": "grep --max-count 5 foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G --max-count 5 foo f\n"
+        ]
+    },
+    {
+        "cmd": "grep --include '*.py' -rn foo .",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G --include '*.py' -rn foo .\n"
+        ]
+    },
+    {
+        "cmd": "grep -y foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "grep -z foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "grep -u foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "grep -J 4 foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "grep --perl-regexp foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            1,
+            ""
+        ]
+    },
+    {
+        "cmd": "grep -e foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -e foo f\n"
+        ]
+    },
+    {
+        "cmd": "grep -e foo -e bar f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -e foo -e bar f\n"
+        ]
+    },
+    {
+        "cmd": "grep -- -foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -- -foo f\n"
+        ]
+    },
+    {
+        "cmd": "egrep 'a|b' f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -E 'a|b' f\n"
+        ]
+    },
+    {
+        "cmd": "fgrep 'a.b' f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -F 'a.b' f\n"
+        ]
+    },
+    {
+        "cmd": "cd /tmp && grep -n foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "cd /tmp && ugrep -G -n foo f\n"
+        ]
+    },
+    {
+        "cmd": "cat f | grep -n foo",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "cat f | ugrep -G -n foo\n"
+        ]
+    },
+    {
+        "cmd": "grep -n foo f && grep -n bar g",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -n foo f && ugrep -G -n bar g\n"
+        ]
+    },
+    {
+        "cmd": "grep -n 'a b' f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -n 'a b' f\n"
+        ]
+    },
+    {
+        "cmd": "grep -rn foo . 2>/dev/null > /tmp/x",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -rn foo . 2>/dev/null > /tmp/x\n"
+        ]
+    },
+    {
+        "cmd": "grep -c foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -c foo f\n"
+        ]
+    },
+    {
+        "cmd": "grep -l foo *.py",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -l foo *.py\n"
+        ]
+    },
+    {
+        "cmd": "grep -q foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G -q foo f\n"
+        ]
+    },
+    {
+        "cmd": "grep --line-number --ignore-case foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G --line-number --ignore-case foo f\n"
+        ]
+    },
+    {
+        "cmd": "grep --color=always foo f",
+        "find": [
+            1,
+            ""
+        ],
+        "grep": [
+            0,
+            "ugrep -G --color=always foo f\n"
+        ]
+    }
 ]
 
-ARGS_CASES = [
-    ("find", [".", "-name", "*.rs"]),
-    ("find", ["-type", "f"]),
-    ("find", ["--help"]),
-    ("find", ["-help"]),
-    ("find", [".", "-type", "f", "-delete"]),
-    ("find", [".", "-type", "f", "-exec", "echo", "{}", "+", "-delete"]),
-    ("find", [".", "-type", "f", "-ok", "echo", "{}", "+"]),
-    ("find", [".", "-fprint", "out.txt"]),
-    ("find", ["-f", ".", "-name", "x"]),
-    ("find", [".", "-name", "a>b"]),
-    ("find", ["-H", ".", "-name", "x"]),
-    ("find", ["-L", ".", "-type", "l"]),
-    ("grep", ["-w", "TODO", "src/a.py"]),
-    ("grep", ["-P", "\\d+", "src/a.py"]),
-    ("grep", ["--help"]),
-    ("grep", ["-V"]),
-    ("grep", ["-rn", "foo", "/tmp/x"]),
-    ("grep", ["--max-count", "5", "foo", "f"]),
-    ("grep", ["--max-count=5", "foo", "f"]),
-    ("grep", ["--max-count"]),
-    ("grep", ["-m"]),
-    ("grep", ["-y", "foo", "f"]),
-    ("grep", ["--", "-foo", "f"]),
-    ("egrep", ["a|b", "f"]),
-    ("fgrep", ["a.b", "f"]),
+EXPECTED_ARGS = [
+    {
+        "tool": "find-to-bfs",
+        "name": "find",
+        "argv": [
+            ".",
+            "-name",
+            "*.rs"
+        ],
+        "rc": 0,
+        "stdout": [
+            "bfs",
+            "-S",
+            "dfs",
+            "-regextype",
+            "findutils-default",
+            ".",
+            "-name",
+            "*.rs"
+        ]
+    },
+    {
+        "tool": "find-to-bfs",
+        "name": "find",
+        "argv": [
+            "-type",
+            "f"
+        ],
+        "rc": 1,
+        "stdout": ""
+    },
+    {
+        "tool": "find-to-bfs",
+        "name": "find",
+        "argv": [
+            "--help"
+        ],
+        "rc": 1,
+        "stdout": ""
+    },
+    {
+        "tool": "find-to-bfs",
+        "name": "find",
+        "argv": [
+            "-help"
+        ],
+        "rc": 1,
+        "stdout": ""
+    },
+    {
+        "tool": "find-to-bfs",
+        "name": "find",
+        "argv": [
+            ".",
+            "-type",
+            "f",
+            "-delete"
+        ],
+        "rc": 0,
+        "stdout": [
+            "<DELETE_RUN>",
+            "-S",
+            "dfs",
+            "-regextype",
+            "findutils-default",
+            ".",
+            "-type",
+            "f",
+            "-delete"
+        ]
+    },
+    {
+        "tool": "find-to-bfs",
+        "name": "find",
+        "argv": [
+            ".",
+            "-type",
+            "f",
+            "-exec",
+            "echo",
+            "{}",
+            "+",
+            "-delete"
+        ],
+        "rc": 1,
+        "stdout": ""
+    },
+    {
+        "tool": "find-to-bfs",
+        "name": "find",
+        "argv": [
+            ".",
+            "-type",
+            "f",
+            "-ok",
+            "echo",
+            "{}",
+            "+"
+        ],
+        "rc": 1,
+        "stdout": ""
+    },
+    {
+        "tool": "find-to-bfs",
+        "name": "find",
+        "argv": [
+            ".",
+            "-fprint",
+            "out.txt"
+        ],
+        "rc": 0,
+        "stdout": [
+            "bfs",
+            "-S",
+            "dfs",
+            "-regextype",
+            "findutils-default",
+            ".",
+            "-fprint",
+            "out.txt"
+        ]
+    },
+    {
+        "tool": "find-to-bfs",
+        "name": "find",
+        "argv": [
+            "-f",
+            ".",
+            "-name",
+            "x"
+        ],
+        "rc": 1,
+        "stdout": ""
+    },
+    {
+        "tool": "find-to-bfs",
+        "name": "find",
+        "argv": [
+            ".",
+            "-name",
+            "a>b"
+        ],
+        "rc": 0,
+        "stdout": [
+            "bfs",
+            "-S",
+            "dfs",
+            "-regextype",
+            "findutils-default",
+            ".",
+            "-name",
+            "a>b"
+        ]
+    },
+    {
+        "tool": "find-to-bfs",
+        "name": "find",
+        "argv": [
+            "-H",
+            ".",
+            "-name",
+            "x"
+        ],
+        "rc": 0,
+        "stdout": [
+            "bfs",
+            "-S",
+            "dfs",
+            "-regextype",
+            "findutils-default",
+            "-H",
+            ".",
+            "-name",
+            "x"
+        ]
+    },
+    {
+        "tool": "find-to-bfs",
+        "name": "find",
+        "argv": [
+            "-L",
+            ".",
+            "-type",
+            "l"
+        ],
+        "rc": 0,
+        "stdout": [
+            "bfs",
+            "-S",
+            "dfs",
+            "-regextype",
+            "findutils-default",
+            "-L",
+            ".",
+            "-type",
+            "l"
+        ]
+    },
+    {
+        "tool": "grep-to-ugrep",
+        "name": "grep",
+        "argv": [
+            "-w",
+            "TODO",
+            "src/a.py"
+        ],
+        "rc": 0,
+        "stdout": [
+            "ugrep",
+            "-G",
+            "-w",
+            "TODO",
+            "src/a.py"
+        ]
+    },
+    {
+        "tool": "grep-to-ugrep",
+        "name": "grep",
+        "argv": [
+            "-P",
+            "\\d+",
+            "src/a.py"
+        ],
+        "rc": 1,
+        "stdout": ""
+    },
+    {
+        "tool": "grep-to-ugrep",
+        "name": "grep",
+        "argv": [
+            "--help"
+        ],
+        "rc": 1,
+        "stdout": ""
+    },
+    {
+        "tool": "grep-to-ugrep",
+        "name": "grep",
+        "argv": [
+            "-V"
+        ],
+        "rc": 1,
+        "stdout": ""
+    },
+    {
+        "tool": "grep-to-ugrep",
+        "name": "grep",
+        "argv": [
+            "-rn",
+            "foo",
+            "/tmp/x"
+        ],
+        "rc": 0,
+        "stdout": [
+            "ugrep",
+            "-G",
+            "-rn",
+            "foo",
+            "/tmp/x"
+        ]
+    },
+    {
+        "tool": "grep-to-ugrep",
+        "name": "grep",
+        "argv": [
+            "--max-count",
+            "5",
+            "foo",
+            "f"
+        ],
+        "rc": 0,
+        "stdout": [
+            "ugrep",
+            "-G",
+            "--max-count",
+            "5",
+            "foo",
+            "f"
+        ]
+    },
+    {
+        "tool": "grep-to-ugrep",
+        "name": "grep",
+        "argv": [
+            "--max-count=5",
+            "foo",
+            "f"
+        ],
+        "rc": 0,
+        "stdout": [
+            "ugrep",
+            "-G",
+            "--max-count=5",
+            "foo",
+            "f"
+        ]
+    },
+    {
+        "tool": "grep-to-ugrep",
+        "name": "grep",
+        "argv": [
+            "--max-count"
+        ],
+        "rc": 1,
+        "stdout": ""
+    },
+    {
+        "tool": "grep-to-ugrep",
+        "name": "grep",
+        "argv": [
+            "-m"
+        ],
+        "rc": 1,
+        "stdout": ""
+    },
+    {
+        "tool": "grep-to-ugrep",
+        "name": "grep",
+        "argv": [
+            "-y",
+            "foo",
+            "f"
+        ],
+        "rc": 1,
+        "stdout": ""
+    },
+    {
+        "tool": "grep-to-ugrep",
+        "name": "grep",
+        "argv": [
+            "--",
+            "-foo",
+            "f"
+        ],
+        "rc": 0,
+        "stdout": [
+            "ugrep",
+            "-G",
+            "--",
+            "-foo",
+            "f"
+        ]
+    },
+    {
+        "tool": "grep-to-ugrep",
+        "name": "egrep",
+        "argv": [
+            "a|b",
+            "f"
+        ],
+        "rc": 0,
+        "stdout": [
+            "ugrep",
+            "-E",
+            "a|b",
+            "f"
+        ]
+    },
+    {
+        "tool": "grep-to-ugrep",
+        "name": "fgrep",
+        "argv": [
+            "a.b",
+            "f"
+        ],
+        "rc": 0,
+        "stdout": [
+            "ugrep",
+            "-F",
+            "a.b",
+            "f"
+        ]
+    }
 ]
+
+
+def norm_delete_run(text):
+    """`-delete` 的包装程序按部署环境解析（~/.local/bin/find-delete-run 可能不存在），
+    统一归一化为 <DELETE_RUN>，避免 golden 依赖本机部署状态。"""
+    text = re.sub(r"(?:[^\s\"'\[\],]*/)?find-delete-run", "<DELETE_RUN>", text)
+    return text
 
 
 def run(cmd):
     r = subprocess.run(cmd, capture_output=True, text=True)
-    return r.returncode, r.stdout, r.stderr
+    return [r.returncode, norm_delete_run(r.stdout)]
 
 
 def main():
     failed = 0
     total = 0
-    for c in COMMANDS:
-        for tool, py, rust_sub in (
-            ("find-to-bfs", PY_FIND, "find-to-bfs"),
-            ("grep-to-ugrep", PY_GREP, "grep-to-ugrep"),
-        ):
+    for row in EXPECTED_COMMANDS:
+        c = row["cmd"]
+        for tool, sub in (("find", "find-to-bfs"), ("grep", "grep-to-ugrep")):
             total += 1
-            p = run([py, "--command", c])
-            r = run([RUST, "shim", rust_sub, "--command", c])
-            if p[:2] != r[:2]:
+            got = run([RUST, "shim", sub, "--command", c])
+            want = row[tool]
+            if got != want:
                 failed += 1
-                print(f"DIFF --command [{tool}] {c!r}\n  py  ={p[:2]}\n  rust={r[:2]}")
-    for name, argv in ARGS_CASES:
-        for tool, py, rust_sub in (
-            ("find-to-bfs", PY_FIND, "find-to-bfs"),
-            ("grep-to-ugrep", PY_GREP, "grep-to-ugrep"),
-        ):
-            if (tool == "find-to-bfs") != (name == "find"):
+                print(f"FAIL --command [{sub}] {c!r}\n  got ={got}\n  want={want}")
+    for row in EXPECTED_ARGS:
+        total += 1
+        name, argv, tool = row["name"], row["argv"], row["tool"]
+        got_rc, got_out = run([RUST, "shim", tool, "--args", name, *argv])
+        want_rc, want_out = row["rc"], row["stdout"]
+        if got_rc != want_rc:
+            failed += 1
+            print(f"FAIL --args rc [{tool}] {name} {argv}\n  got ={got_rc}\n  want={want_rc}")
+            continue
+        if want_rc == 0:
+            try:
+                got_json = json.loads(got_out)
+            except ValueError as e:
+                failed += 1
+                print(f"FAIL --args json [{tool}] {name} {argv}: {e}")
                 continue
-            total += 1
-            p = run([py, "--args", name, *argv])
-            r = run([RUST, "shim", rust_sub, "--args", name, *argv])
-            if p[0] != r[0]:
+            if got_json != want_out:
                 failed += 1
-                print(f"DIFF --args rc [{tool}] {name} {argv}\n  py  ={p}\n  rust={r}")
-            elif p[0] == 0:
-                import json
-                try:
-                    pj, rj = json.loads(p[1]), json.loads(r[1])
-                except ValueError as e:
-                    failed += 1
-                    print(f"DIFF --args json [{tool}] {name} {argv}: {e}")
-                    continue
-                if pj != rj:
-                    failed += 1
-                    print(f"DIFF --args [{tool}] {name} {argv}\n  py  ={pj}\n  rust={rj}")
+                print(f"FAIL --args [{tool}] {name} {argv}\n  got ={got_json}\n  want={want_out}")
+        elif got_out != want_out:
+            failed += 1
+            print(f"FAIL --args stdout [{tool}] {name} {argv}\n  got ={got_out!r}\n  want={want_out!r}")
     print(f"checked={total} failed={failed}")
     return 1 if failed else 0
 

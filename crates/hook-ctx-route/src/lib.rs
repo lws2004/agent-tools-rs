@@ -1,6 +1,6 @@
 //! hook-ctx-route — Freehand pre_bash hook: 把可能造成上下文洪水的 Bash 命令路由到 context-mode。
 //!
-//! 与 ~/.freehand/context-mode/route.py 行为等价：
+//! 替代已退役的 context-mode/route.py（见 ADR 0008）：契约：
 //!   - pre_bash hook 从 stdin 读 JSON 事件；exit 0 放行，exit 2 拦截（stderr 为模型可见建议）
 //!   - --check COMMAND 直接判定一条命令（打印 ALLOW / BLOCK: ...，exit 0）
 //!   - 仅高置信只读、输出无界的命令才拦；写操作、精确搜索、管道/重定向、范围读取放行

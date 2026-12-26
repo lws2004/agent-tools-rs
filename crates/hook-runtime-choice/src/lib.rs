@@ -1,7 +1,7 @@
 //! pre_bash hook：顺手内联 Python 脚本默认改道 bun。
 //!
 //! 事件: stdin JSON {"command": "..."}。退出码 0 放行，2 拦截并在 stderr 给出改道方向。
-//! 等价基线 `tests/baseline/runtime-choice.py`；不再提供 `FH_ALLOW_PYTHON_INLINE=1` 逃逸开关
+//! 替代已退役的 runtime-choice.py（ADR 0007/0008）；不提供 `FH_ALLOW_PYTHON_INLINE=1` 逃逸开关
 //! （前缀与宿主 env 均不豁免），需要 Python 时走 `uv run python` 或改用 bun。
 
 use regex::Regex;

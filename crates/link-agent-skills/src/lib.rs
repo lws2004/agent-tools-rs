@@ -1,6 +1,6 @@
 //! link-agent-skills — 把 ~/.agents/skills 的技能同步为各 agent 用户级技能目录的相对软链。
 //!
-//! 与 ~/.agents/scripts/link-agent-skills.sh 行为等价（freehand client）：
+//! 替代已退役的 link-agent-skills.sh（ADR 0008），支持 freehand client：
 //!   - 目标已有同名实体目录 → 跳过，绝不覆盖
 //!   - 目标指向其它位置的软链 → 默认跳过，--force 才改
 //!   - 每个 client 有各自默认排除表（freehand: lark-*）

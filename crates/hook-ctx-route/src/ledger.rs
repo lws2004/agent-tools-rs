@@ -1,4 +1,4 @@
-//! 运行时台账 / 策略配置 / 会话状态 / 试探（等价 route.py 的台账与状态函数群）。
+//! 运行时台账 / 策略配置 / 会话状态 / 试探（原版 route.py 已退役，见 ADR 0008）。
 
 use at_core::re;
 use at_core::state::StateLock;
@@ -44,6 +44,12 @@ pub fn state_path() -> PathBuf {
 }
 
 pub fn cfg_path() -> PathBuf {
+    // 策略源已收归 context-mode/route.json（fhctx wrapper 与 fhctx 共享同一份）；
+    // 旧路径 ~/.freehand/hooks/ctx-route.json 作为兼容回退保留读取。
+    let primary = home().join(".freehand/context-mode/route.json");
+    if primary.exists() {
+        return primary;
+    }
     home().join(".freehand/hooks/ctx-route.json")
 }
 

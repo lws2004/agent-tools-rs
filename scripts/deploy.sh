@@ -34,4 +34,7 @@ done <<< "$subcmds"
 mv -f "$tmp" "$dst"
 trap - EXIT
 ln -f "$dst" "$HOME/.local/bin/fhctx"
-echo "deploy: ok ($dst, fhctx hardlink)"
+# find-to-bfs 把 -delete 改写为 find-delete-run：以 argv0 硬链提供稳定入口。
+mkdir -p "$HOME/.local/bin/shims"
+ln -f "$dst" "$HOME/.local/bin/shims/find-delete-run"
+echo "deploy: ok ($dst, fhctx + shims/find-delete-run hardlink)"

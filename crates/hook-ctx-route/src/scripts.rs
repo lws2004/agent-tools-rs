@@ -1,4 +1,4 @@
-//! 脚本/heredoc/curl/小文件判定（等价 route.py 的对应函数群）。
+//! 脚本/heredoc/curl/小文件判定（原版 route.py 对应函数群，已退役）。
 
 use crate::py_verdict::py_script_verdict;
 use crate::ts_guard;

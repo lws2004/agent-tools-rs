@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""差分测试：atools runtime-shim 与 tests/baseline/{bun-shim,native-shim}.sh 逐条对拍。
+"""行为回归：atools runtime-shim <bun|native> 的 add/remove/list/check 契约。
 
-覆盖 bun/native 的 add/remove/list/check、拒绝覆盖/删除、PATH 顺序与生成文件格式。
+原版 bun-shim.sh / native-shim.sh 已退役（tests/baseline 已删），本脚本用固定期望值
+（由退役前原版逐条对拍锁定的契约，占位符 <ENTRY>/<NATIVE>/<NONEXEC>/<HOME>/<TS>）
+直接断言 Rust 输出 rc/stdout/stderr 与生成的 shim 文件内容和权限位。
 用法: diff-runtime-shim.py [--rust-bin PATH]
-退出码: 0 全部一致 / 1 有差异
+退出码: 0 全部通过 / 1 有失败
 """
+import json
+import os
 import shutil
 import stat
 import subprocess
@@ -20,7 +24,321 @@ ROOT = Path(__file__).resolve().parent.parent
 RUST = str(ROOT / "target/debug/atools")
 if "--rust-bin" in sys.argv:
     RUST = sys.argv[sys.argv.index("--rust-bin") + 1]
-BASELINE = ROOT / "tests/baseline"
+
+EXPECTED = {
+    "bun": {
+        "add": {
+            "result": [
+                0,
+                "已建立 shim: <HOME>/shims/demo -> bun <ENTRY>\n",
+                ""
+            ],
+            "files": {
+                "demo": [
+                    "#!/bin/sh\n# bun-shim: demo — 强制用 bun 运行(零改源码);删除本文件即回滚到 node 运行时\n# 入口: <ENTRY>\n<TS>\nexec bun \"<ENTRY>\" \"$@\"",
+                    "0o755"
+                ]
+            }
+        },
+        "add overwrite own": {
+            "result": [
+                0,
+                "已建立 shim: <HOME>/shims/demo -> bun <ENTRY>\n",
+                ""
+            ],
+            "files": {
+                "demo": [
+                    "#!/bin/sh\n# bun-shim: demo — 强制用 bun 运行(零改源码);删除本文件即回滚到 node 运行时\n# 入口: <ENTRY>\n<TS>\nexec bun \"<ENTRY>\" \"$@\"",
+                    "0o755"
+                ]
+            }
+        },
+        "add missing entry": {
+            "result": [
+                1,
+                "",
+                "错误:入口文件不存在: /tmp/no-such-entry-xyz\n"
+            ],
+            "files": {}
+        },
+        "add foreign target": {
+            "result": [
+                1,
+                "",
+                "错误:<HOME>/shims/foreign 已存在且不是本工具生成的 shim,拒绝覆盖\n"
+            ],
+            "files": {
+                "foreign": [
+                    "#!/bin/sh\necho foreign",
+                    "0o644"
+                ]
+            }
+        },
+        "add cross-kind target": {
+            "result": [
+                1,
+                "",
+                "错误:<HOME>/shims/seeded 已存在且不是本工具生成的 shim,拒绝覆盖\n"
+            ],
+            "files": {
+                "seeded": [
+                    "#!/bin/sh\n# native-shim: seeded — seed\n# 入口: /tmp/seed.js\n<TS>\nexec \"/tmp/seed.js\" \"$@\"",
+                    "0o755"
+                ]
+            }
+        },
+        "list empty": {
+            "result": [
+                0,
+                "(无 shim 位于 <HOME>/shims)\n",
+                ""
+            ],
+            "files": {}
+        },
+        "list with noise": {
+            "result": [
+                0,
+                "seeded  ->  /tmp/seed.js\n",
+                ""
+            ],
+            "files": {
+                "other-file": [
+                    "data",
+                    "0o644"
+                ],
+                "seeded": [
+                    "#!/bin/sh\n# bun-shim: seeded — seed\n# 入口: /tmp/seed.js\n<TS>\nexec bun \"/tmp/seed.js\" \"$@\"",
+                    "0o755"
+                ],
+                "with space": [
+                    "#!/bin/sh\necho spaced",
+                    "0o644"
+                ]
+            }
+        },
+        "remove own": {
+            "result": [
+                0,
+                "已删除 shim(回滚完成): <HOME>/shims/seeded\n",
+                ""
+            ],
+            "files": {}
+        },
+        "remove missing": {
+            "result": [
+                0,
+                "未找到: <HOME>/shims/nope\n",
+                ""
+            ],
+            "files": {}
+        },
+        "remove foreign": {
+            "result": [
+                1,
+                "",
+                "拒绝删除:<HOME>/shims/foreign 不是本工具生成的 shim\n"
+            ],
+            "files": {
+                "foreign": [
+                    "#!/bin/sh\necho foreign",
+                    "0o644"
+                ]
+            }
+        },
+        "check before": {
+            "result": [
+                0,
+                "shim 目录 <HOME>/shims 位于 PATH 第 1 位\nbun  目录 <HOME>/.bun/bin 位于 PATH 第 2 位\n结论:顺序正确,shim 能遮蔽 ~/.bun/bin 的 symlink\n",
+                ""
+            ],
+            "files": {}
+        },
+        "check after": {
+            "result": [
+                1,
+                "shim 目录 <HOME>/shims 位于 PATH 第 2 位\nbun  目录 <HOME>/.bun/bin 位于 PATH 第 1 位\n",
+                "结论:顺序不满足遮蔽条件,shim 不会生效\n"
+            ],
+            "files": {}
+        },
+        "check no-bun": {
+            "result": [
+                1,
+                "shim 目录 <HOME>/shims 位于 PATH 第 1 位\nbun  目录 <HOME>/.bun/bin 位于 PATH 第 未找到 位\n",
+                "结论:顺序不满足遮蔽条件,shim 不会生效\n"
+            ],
+            "files": {}
+        },
+        "check no-path": {
+            "result": [
+                1,
+                "shim 目录 <HOME>/shims 位于 PATH 第 未找到 位\nbun  目录 <HOME>/.bun/bin 位于 PATH 第 未找到 位\n",
+                "结论:顺序不满足遮蔽条件,shim 不会生效\n"
+            ],
+            "files": {}
+        }
+    },
+    "native": {
+        "add": {
+            "result": [
+                0,
+                "已建立 native shim: <HOME>/shims/demo -> <NATIVE>\n",
+                ""
+            ],
+            "files": {
+                "demo": [
+                    "#!/bin/sh\n# native-shim: demo — 直调原生二进制,跳过 node/bun 包装器;删除本文件即回滚\n# 入口: <NATIVE>\n<TS>\nexec \"<NATIVE>\" \"$@\"",
+                    "0o755"
+                ]
+            }
+        },
+        "add overwrite own": {
+            "result": [
+                0,
+                "已建立 native shim: <HOME>/shims/demo -> <NATIVE>\n",
+                ""
+            ],
+            "files": {
+                "demo": [
+                    "#!/bin/sh\n# native-shim: demo — 直调原生二进制,跳过 node/bun 包装器;删除本文件即回滚\n# 入口: <NATIVE>\n<TS>\nexec \"<NATIVE>\" \"$@\"",
+                    "0o755"
+                ]
+            }
+        },
+        "add missing entry": {
+            "result": [
+                1,
+                "",
+                "错误:原生二进制不存在: /tmp/no-such-entry-xyz\n"
+            ],
+            "files": {}
+        },
+        "add foreign target": {
+            "result": [
+                1,
+                "",
+                "错误:<HOME>/shims/foreign 已存在且不是本工具生成的 shim,拒绝覆盖\n"
+            ],
+            "files": {
+                "foreign": [
+                    "#!/bin/sh\necho foreign",
+                    "0o644"
+                ]
+            }
+        },
+        "add cross-kind target": {
+            "result": [
+                1,
+                "",
+                "错误:<HOME>/shims/seeded 已存在且不是本工具生成的 shim,拒绝覆盖\n"
+            ],
+            "files": {
+                "seeded": [
+                    "#!/bin/sh\n# bun-shim: seeded — seed\n# 入口: /tmp/seed.js\n<TS>\nexec bun \"/tmp/seed.js\" \"$@\"",
+                    "0o755"
+                ]
+            }
+        },
+        "list empty": {
+            "result": [
+                0,
+                "(无 native shim 位于 <HOME>/shims)\n",
+                ""
+            ],
+            "files": {}
+        },
+        "list with noise": {
+            "result": [
+                0,
+                "seeded  ->  /tmp/seed.js\n",
+                ""
+            ],
+            "files": {
+                "other-file": [
+                    "data",
+                    "0o644"
+                ],
+                "seeded": [
+                    "#!/bin/sh\n# native-shim: seeded — seed\n# 入口: /tmp/seed.js\n<TS>\nexec \"/tmp/seed.js\" \"$@\"",
+                    "0o755"
+                ],
+                "with space": [
+                    "#!/bin/sh\necho spaced",
+                    "0o644"
+                ]
+            }
+        },
+        "remove own": {
+            "result": [
+                0,
+                "已删除 shim(回滚完成): <HOME>/shims/seeded\n",
+                ""
+            ],
+            "files": {}
+        },
+        "remove missing": {
+            "result": [
+                0,
+                "未找到: <HOME>/shims/nope\n",
+                ""
+            ],
+            "files": {}
+        },
+        "remove foreign": {
+            "result": [
+                1,
+                "",
+                "拒绝删除:<HOME>/shims/foreign 不是本工具生成的 shim\n"
+            ],
+            "files": {
+                "foreign": [
+                    "#!/bin/sh\necho foreign",
+                    "0o644"
+                ]
+            }
+        },
+        "check before": {
+            "result": [
+                0,
+                "shim 目录 <HOME>/shims 位于 PATH 第 1 位\nbun  目录 <HOME>/.bun/bin 位于 PATH 第 2 位\n结论:顺序正确,shim 能遮蔽 ~/.bun/bin 的 symlink\n",
+                ""
+            ],
+            "files": {}
+        },
+        "check after": {
+            "result": [
+                1,
+                "shim 目录 <HOME>/shims 位于 PATH 第 2 位\nbun  目录 <HOME>/.bun/bin 位于 PATH 第 1 位\n",
+                "结论:顺序不满足遮蔽条件,shim 不会生效\n"
+            ],
+            "files": {}
+        },
+        "check no-bun": {
+            "result": [
+                1,
+                "shim 目录 <HOME>/shims 位于 PATH 第 1 位\nbun  目录 <HOME>/.bun/bin 位于 PATH 第 未找到 位\n",
+                "结论:顺序不满足遮蔽条件,shim 不会生效\n"
+            ],
+            "files": {}
+        },
+        "check no-path": {
+            "result": [
+                1,
+                "shim 目录 <HOME>/shims 位于 PATH 第 未找到 位\nbun  目录 <HOME>/.bun/bin 位于 PATH 第 未找到 位\n",
+                "结论:顺序不满足遮蔽条件,shim 不会生效\n"
+            ],
+            "files": {}
+        },
+        "add non-exec": {
+            "result": [
+                1,
+                "",
+                "错误:目标不可执行: <NONEXEC>\n"
+            ],
+            "files": {}
+        }
+    }
+}
 
 
 def run(cmd, env):
@@ -30,7 +348,7 @@ def run(cmd, env):
 
 def norm(res, home):
     rc, out, err = res
-    return (rc, out.replace(str(home), "<HOME>"), err.replace(str(home), "<HOME>"))
+    return [rc, out.replace(str(home), "<HOME>"), err.replace(str(home), "<HOME>")]
 
 
 def read_shim(path):
@@ -38,79 +356,7 @@ def read_shim(path):
         return "MISSING"
     text = path.read_text()
     lines = [("<TS>" if l.startswith("# 生成: ") else l) for l in text.splitlines()]
-    return ("\n".join(lines), oct(stat.S_IMODE(path.stat().st_mode)))
-
-
-def make_env(home, kind, shim_dir, path_spec):
-    env = {
-        "HOME": str(home),
-        "PATH": path_spec,
-        "LC_ALL": "C",
-        ("BUN_SHIM_DIR" if kind == "bun" else "NATIVE_SHIM_DIR"): str(shim_dir),
-    }
-    return env
-
-
-def check_case(kind, label, args, *, prepare=None, path_mode="before", extra_files=None, rc_only=False):
-    """在同一临时根下分别跑原版与 Rust 版，逐项比较 rc/stdout/stderr 与文件状态。"""
-    tmp = Path(tempfile.mkdtemp(prefix=f"atools-runtime-shim-{kind}-"))
-    failed = 0
-    try:
-        entries = {}
-        results = {}
-        for side in ("py", "rs"):
-            home = tmp / side
-            shim_dir = home / "shims"
-            shim_dir.mkdir(parents=True)
-            entry = tmp / "entry.mjs"
-            if not entry.exists():
-                entry.write_text("// entry\n")
-            native_bin = tmp / "native-bin"
-            if not native_bin.exists():
-                native_bin.write_text("#!/bin/sh\nexit 0\n")
-                native_bin.chmod(0o755)
-            non_exec = tmp / "non-exec"
-            if not non_exec.exists():
-                non_exec.write_text("not executable\n")
-                non_exec.chmod(0o644)
-            if prepare:
-                prepare(shim_dir)
-            if extra_files:
-                extra_files(shim_dir)
-            bun_bin = home / ".bun/bin"
-            bun_bin.mkdir(parents=True)
-            if path_mode == "before":
-                path_spec = f"{shim_dir}:{bun_bin}:/usr/bin:/bin"
-            elif path_mode == "after":
-                path_spec = f"{bun_bin}:{shim_dir}:/usr/bin:/bin"
-            elif path_mode == "no-bun":
-                path_spec = f"{shim_dir}:/usr/bin:/bin"
-            else:
-                path_spec = f"/usr/bin:/bin"
-            env = make_env(home, kind, shim_dir, path_spec)
-            effective = [a.replace("<ENTRY>", str(entry)).replace("<NATIVE>", str(native_bin)).replace("<NONEXEC>", str(non_exec)) for a in args]
-            if side == "py":
-                cmd = ["bash", str(BASELINE / f"{kind}-shim.sh"), *effective]
-            else:
-                cmd = [RUST, "runtime-shim", kind, *effective]
-            res = norm(run(cmd, env), home)
-            results[side] = res
-            entries[side] = {
-                p.name: read_shim(p) for p in sorted(shim_dir.iterdir()) if p.is_file()
-            }
-        if results["py"] != results["rs"]:
-            # 原版 check 在 PATH 缺 ~/.bun/bin 时因 set -e 静默退出；Rust 版保留诊断输出，仅对齐退出码。
-            same = results["py"][0] == results["rs"][0] if rc_only else results["py"] == results["rs"]
-            if not same:
-                failed += 1
-                print(f"DIFF {kind} {label}:\n  py  ={results['py']}\n  rust={results['rs']}")
-        # 两侧文件集合归一化：只有本工具生成的 shim 内容需一致
-        if entries["py"] != entries["rs"]:
-            failed += 1
-            print(f"DIFF {kind} {label} files:\n  py  ={entries['py']}\n  rust={entries['rs']}")
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    return failed
+    return ["\n".join(lines), oct(stat.S_IMODE(path.stat().st_mode))]
 
 
 def seed_own(kind, name="seeded", entry="/tmp/seed.js"):
@@ -136,34 +382,116 @@ def seed_noise(shim_dir):
     (shim_dir / "with space").write_text("#!/bin/sh\necho spaced\n")
 
 
+def make_env(home, kind, shim_dir, path_spec):
+    return {
+        "HOME": str(home),
+        "PATH": path_spec,
+        "LC_ALL": "C",
+        ("BUN_SHIM_DIR" if kind == "bun" else "NATIVE_SHIM_DIR"): str(shim_dir),
+    }
+
+
+def check_case(kind, label, args, expected, *, prepare=None, path_mode="before", extra_files=None):
+    tmp = Path(tempfile.mkdtemp(prefix=f"atools-runtime-shim-{kind}-"))
+    failed = 0
+    try:
+        home = tmp / "home"
+        shim_dir = home / "shims"
+        shim_dir.mkdir(parents=True)
+        entry = tmp / "entry.mjs"
+        entry.write_text("// entry\n")
+        native_bin = tmp / "native-bin"
+        native_bin.write_text("#!/bin/sh\nexit 0\n")
+        native_bin.chmod(0o755)
+        non_exec = tmp / "non-exec"
+        non_exec.write_text("not executable\n")
+        non_exec.chmod(0o644)
+        if prepare:
+            prepare(shim_dir)
+        if extra_files:
+            extra_files(shim_dir)
+        bun_bin = home / ".bun/bin"
+        bun_bin.mkdir(parents=True)
+        if path_mode == "before":
+            path_spec = f"{shim_dir}:{bun_bin}:/usr/bin:/bin"
+        elif path_mode == "after":
+            path_spec = f"{bun_bin}:{shim_dir}:/usr/bin:/bin"
+        elif path_mode == "no-bun":
+            path_spec = f"{shim_dir}:/usr/bin:/bin"
+        else:
+            path_spec = f"/usr/bin:/bin"
+        env = make_env(home, kind, shim_dir, path_spec)
+        effective = [
+            a.replace("<ENTRY>", str(entry))
+            .replace("<NATIVE>", str(native_bin))
+            .replace("<NONEXEC>", str(non_exec))
+            for a in args
+        ]
+        res = norm(run([RUST, "runtime-shim", kind, *effective], env), home)
+        entries = {p.name: read_shim(p) for p in sorted(shim_dir.iterdir()) if p.is_file()}
+        # 参考期望里 <ENTRY>/<NATIVE>/<NONEXEC> 指真实临时文件路径，此处同样替换，
+        # 并像 norm() 一样把 <HOME> 归一化（期望值侧保持占位符，实际输出侧已替换为 <HOME>）。
+        def fill(s):
+            return (
+                s.replace("<ENTRY>", str(entry))
+                .replace("<NATIVE>", str(native_bin))
+                .replace("<NONEXEC>", str(non_exec))
+            )
+
+        want_res = [
+            expected["result"][0],
+            fill(expected["result"][1]),
+            fill(expected["result"][2]),
+        ]
+        if res != want_res:
+            failed += 1
+            print(f"FAIL {kind} {label}:\n  got ={res}\n  want={want_res}")
+        want_files = {
+            name: [
+                txt.replace("<ENTRY>", str(entry))
+                .replace("<NATIVE>", str(native_bin))
+                .replace("<NONEXEC>", str(non_exec)),
+                mode,
+            ]
+            for name, (txt, mode) in expected["files"].items()
+        }
+        if entries != want_files:
+            failed += 1
+            print(f"FAIL {kind} {label} files:\n  got ={entries}\n  want={want_files}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return failed
+
+
 def main():
     failed = 0
     total = 0
     for kind in ("bun", "native"):
+        expected_kind = EXPECTED[kind]
         good_entry = "<ENTRY>" if kind == "bun" else "<NATIVE>"
         cases = [
-            ("add", ["add", "demo", good_entry], None, "before", None, False),
-            ("add overwrite own", ["add", "demo", good_entry], seed_own(kind, "demo"), "before", None, False),
-            ("add missing entry", ["add", "demo", "/tmp/no-such-entry-xyz"], None, "before", None, False),
-            ("add foreign target", ["add", "foreign", good_entry], seed_foreign(), "before", None, False),
-            ("add cross-kind target", ["add", "seeded", good_entry], seed_own("native" if kind == "bun" else "bun", "seeded"), "before", None, False),
-            ("list empty", ["list"], None, "before", None, False),
-            ("list with noise", ["list"], seed_own(kind), "before", seed_noise, False),
-            ("remove own", ["remove", "seeded"], seed_own(kind), "before", None, False),
-            ("remove missing", ["remove", "nope"], None, "before", None, False),
-            ("remove foreign", ["remove", "foreign"], seed_foreign(), "before", None, False),
-            ("check before", ["check"], None, "before", None, False),
-            ("check after", ["check"], None, "after", None, False),
-            # 原版 check 在 PATH 缺 ~/.bun/bin 时因 set -e 静默退出，Rust 版保留诊断输出
-            ("check no-bun", ["check"], None, "no-bun", None, True),
-            ("check no-path", ["check"], None, "empty", None, True),
+            ("add", ["add", "demo", good_entry], None, "before", None),
+            ("add overwrite own", ["add", "demo", good_entry], seed_own(kind, "demo"), "before", None),
+            ("add missing entry", ["add", "demo", "/tmp/no-such-entry-xyz"], None, "before", None),
+            ("add foreign target", ["add", "foreign", good_entry], seed_foreign(), "before", None),
+            ("add cross-kind target", ["add", "seeded", good_entry], seed_own("native" if kind == "bun" else "bun", "seeded"), "before", None),
+            ("list empty", ["list"], None, "before", None),
+            ("list with noise", ["list"], seed_own(kind), "before", seed_noise),
+            ("remove own", ["remove", "seeded"], seed_own(kind), "before", None),
+            ("remove missing", ["remove", "nope"], None, "before", None),
+            ("remove foreign", ["remove", "foreign"], seed_foreign(), "before", None),
+            ("check before", ["check"], None, "before", None),
+            ("check after", ["check"], None, "after", None),
+            ("check no-bun", ["check"], None, "no-bun", None),
+            ("check no-path", ["check"], None, "empty", None),
         ]
         if kind == "native":
-            cases.append(("add non-exec", ["add", "demo", "<NONEXEC>"], None, "before", None, False))
-        for label, args, prepare, path_mode, extra, rc_only in cases:
+            cases.append(("add non-exec", ["add", "demo", "<NONEXEC>"], None, "before", None))
+        for label, args, prepare, path_mode, extra in cases:
             total += 1
             failed += check_case(
-                kind, label, args, prepare=prepare, path_mode=path_mode, extra_files=extra, rc_only=rc_only
+                kind, label, args, expected_kind[label],
+                prepare=prepare, path_mode=path_mode, extra_files=extra,
             )
     print(f"checked={total} failed={failed}")
     return 1 if failed else 0

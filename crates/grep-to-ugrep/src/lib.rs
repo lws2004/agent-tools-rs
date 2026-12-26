@@ -1,6 +1,6 @@
 //! grep-to-ugrep — 把 shell 命令里的 grep/egrep/fgrep 段等价改写为 ugrep（语法兼容层）。
 //!
-//! 与 ~/.agents/scripts/grep-to-ugrep 行为等价：
+//! 替代已退役的原版 grep-to-ugrep（Python 兼容层，见 ADR 0008）：契约：
 //!   --command '<shell 命令>'  输出改写后的命令；exit 0=改写, 1=透传
 //!   --args <grep 参数...>     输出 ugrep 参数(JSON 数组)；exit 0=改写, 1=透传
 //!   --exec <grep 参数...>     直接 exec ugrep（不可改写则 exec 原生）

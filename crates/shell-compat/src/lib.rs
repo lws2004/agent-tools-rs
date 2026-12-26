@@ -1,6 +1,6 @@
 //! shell_compat — grep-to-ugrep 与 find-to-bfs 共用的 shell 命令段解析工具。
 //!
-//! 与 ~/.agents/scripts/shell_compat.py 逐函数等价：引号感知元字符判定、段尾
+//! 原版 shell_compat.py 已退役（ADR 0008）；覆盖：引号感知元字符判定、段尾
 //! 重定向剥离、命令段切分。两处兼容层与 ctx-route hook 共用这一份实现。
 
 use at_core::re;

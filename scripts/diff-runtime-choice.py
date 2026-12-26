@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""差分测试：atools hook runtime-choice 与 tests/baseline/runtime-choice.py 对拍。
+"""行为回归：atools hook runtime-choice 的拦截契约。
 
-等价用例逐项比对 rc/stderr；新增行为（命令前缀豁免、修正失效提示语）单列验证。
+原版 Python 已退役，本脚本只断言 Rust 实现的行为（rc / stderr 文案），
+不再依赖任何原版脚本：换道判据保守（仅拦顺手内联 Python），
+确需 Python 走 uv run python，且不再有 FH_ALLOW_PYTHON_INLINE 逃逸开关。
 用法: diff-runtime-choice.py [--rust-bin PATH]
-退出码: 0 全部一致 / 1 有差异
+退出码: 0 全部通过 / 1 有失败
 """
 import json
 import os
@@ -15,54 +17,61 @@ ROOT = Path(__file__).resolve().parent.parent
 RUST = str(ROOT / "target/debug/atools")
 if "--rust-bin" in sys.argv:
     RUST = sys.argv[sys.argv.index("--rust-bin") + 1]
-BASELINE = ROOT / "tests/baseline/runtime-choice.py"
 
-EQUIV = [
-    ("plain -c", "python3 -c 'print(1+1)'"),
-    ("heredoc", "python3 - <<'PY'\nprint(1+1)\nPY"),
-    ("numpy", "python3 -c 'import numpy; print(numpy.__version__)'"),
-    ("subprocess", "python3 -c 'import subprocess; print(1)'"),
-    ("uv run", "uv run python -c 'print(1+1)'"),
-    ("uvx", "uvx ruff check ."),
-    ("jq", "jq -n '1+1'"),
-    ("mixed segments", "echo hi; python3 -c 'print(1+1)'"),
-    ("quoted separator", "python3 -c 'print(\"a;b\")'"),
-    ("binary mode", "python3 -c \"open('x','rb').read()\""),
-    ("empty", "   "),
+HINT = (
+    "顺手内联 Python 脚本默认走 bun 跑 .ts（bun -e '<代码>'），本条未命中数据处理/科学计算/"
+    "二进制解析或 uv 例外，按纪律改道；确需 Python 时用 uv run python。\n"
+)
+
+# (label, command, expected rc, expected stderr)
+CASES = [
+    ("plain -c", "python3 -c 'print(1+1)'", 2, HINT),
+    ("heredoc", "python3 - <<'PY'\nprint(1+1)\nPY", 2, HINT),
+    ("numpy", "python3 -c 'import numpy; print(numpy.__version__)'", 0, ""),
+    ("subprocess", "python3 -c 'import subprocess; print(1)'", 2, HINT),
+    ("uv run", "uv run python -c 'print(1+1)'", 0, ""),
+    ("uvx", "uvx ruff check .", 0, ""),
+    ("jq", "jq -n '1+1'", 0, ""),
+    ("mixed segments", "echo hi; python3 -c 'print(1+1)'", 2, HINT),
+    ("quoted separator", "python3 -c 'print(\"a;b\")'", 2, HINT),
+    ("binary mode", "python3 -c \"open('x','rb').read()\"", 0, ""),
+    ("empty", "   ", 0, ""),
+    # 逃逸开关已移除：命令前缀与宿主 env 都不再放行，提示语也不再提该变量。
+    ("env prefix no opt-out", "FH_ALLOW_PYTHON_INLINE=1 python3 -c 'print(1+1)'", 2, HINT),
 ]
 
-# 原版「env 前缀自助豁免」已按 0007 修订移除：新实现与原版一致都拦截；
-# 提示语也不再提 FH_ALLOW_PYTHON_INLINE。
-NEW_BEHAVIOR = [
-    ("env prefix no longer opt-out", "FH_ALLOW_PYTHON_INLINE=1 python3 -c 'print(1+1)'"),
-]
 
-def invoke(cmd, command):
+def invoke(command, env):
+    r = subprocess.run(
+        [RUST, "hook", "runtime-choice"],
+        input=json.dumps({"command": command}),
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    return r.returncode, r.stderr
+
+
+def main():
+    failures = 0
     env = dict(os.environ)
     env.pop("FH_ALLOW_PYTHON_INLINE", None)
-    return subprocess.run(cmd, input=json.dumps({"command": command}),
-                          capture_output=True, text=True, env=env)
-
-failures = 0
-for label, command in EQUIV:
-    py = invoke([sys.executable, str(BASELINE)], command)
-    rs = invoke([RUST, "hook", "runtime-choice"], command)
-    # 原版提示语尾句「…或由宿主进程设置 FH_ALLOW_PYTHON_INLINE=1。」已随逃逸开关移除。
-    norm = lambda t: t.replace("，或由宿主进程设置 FH_ALLOW_PYTHON_INLINE=1。", "。").replace(
-        "或设置 FH_ALLOW_PYTHON_INLINE=1。", "。"
-    )
-    if (py.returncode, norm(py.stderr.strip())) != (rs.returncode, norm(rs.stderr.strip())):
+    for label, command, want_rc, want_err in CASES:
+        rc, err = invoke(command, env)
+        if rc != want_rc or (want_rc == 2 and err != want_err) or (want_rc == 0 and err != ""):
+            failures += 1
+            print(f"FAIL {label}: rc={rc} want={want_rc} err={err!r}")
+    host_env = {**env, "FH_ALLOW_PYTHON_INLINE": "1"}
+    rc, err = invoke("python3 -c 'print(1+1)'", host_env)
+    if rc != 2 or "FH_ALLOW_PYTHON_INLINE" in err:
         failures += 1
-        print(f"FAIL {label}:\n  py=({py.returncode}, {py.stderr.strip()!r})\n  rs=({rs.returncode}, {rs.stderr.strip()!r})")
+        print(f"FAIL host env no opt-out: rc={rc} err={err!r}")
+    if failures:
+        print(f"diff-runtime-choice: {failures} case(s) failed")
+        return 1
+    print(f"diff-runtime-choice: {len(CASES) + 1} cases passed")
+    return 0
 
-for label, command in NEW_BEHAVIOR:
-    py = invoke([sys.executable, str(BASELINE)], command)
-    rs = invoke([RUST, "hook", "runtime-choice"], command)
-    if py.returncode != 2 or rs.returncode != 2 or "FH_ALLOW_PYTHON_INLINE" in rs.stderr:
-        failures += 1
-        print(f"FAIL {label}: py={py.returncode} rs={rs.returncode} err={rs.stderr.strip()!r}")
 
-if failures:
-    print(f"diff-runtime-choice: {failures} case(s) differ")
-    sys.exit(1)
-print(f"diff-runtime-choice: {len(EQUIV) + len(NEW_BEHAVIOR)} cases passed")
+if __name__ == "__main__":
+    sys.exit(main())

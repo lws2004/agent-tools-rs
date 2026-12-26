@@ -1,0 +1,699 @@
+{
+ "link": {
+  "--client freehand": {
+   "result": [
+    0,
+    "链接  a -> ../../.agents/skills/a\n链接  b -> ../../.agents/skills/b\n跳过  old (已有软链指向 /tmp/elsewhere)\n跳过  real (已有实体目录/文件, 保留 agent 自身技能)\n清理  gone\n清理  keep\n\nclient=freehand  源 <HOME>/.agents/skills -> 目标 <HOME>/.freehand/skills\n新增 2, 改写 0, 跳过 2, 清理 2\n待人工确认:\n  - old: 软链指向别处 /tmp/elsewhere\n",
+    ""
+   ],
+   "state": {
+    "a": "LINK:../../.agents/skills/a",
+    "b": "LINK:../../.agents/skills/b",
+    "old": "LINK:/tmp/elsewhere",
+    "real": "DIR"
+   }
+  },
+  "--client freehand --dry-run": {
+   "result": [
+    0,
+    "保持  a\n保持  b\n跳过  old (已有软链指向 /tmp/elsewhere)\n跳过  real (已有实体目录/文件, 保留 agent 自身技能)\n\nclient=freehand  源 <HOME>/.agents/skills -> 目标 <HOME>/.freehand/skills\n新增 0, 改写 0, 跳过 2, 清理 0 (dry-run, 未改动)\n待人工确认:\n  - old: 软链指向别处 /tmp/elsewhere\n",
+    ""
+   ],
+   "state": {
+    "a": "LINK:../../.agents/skills/a",
+    "b": "LINK:../../.agents/skills/b",
+    "old": "LINK:/tmp/elsewhere",
+    "real": "DIR"
+   }
+  },
+  "--client freehand --force": {
+   "result": [
+    0,
+    "改写  old -> ../../.agents/skills/old\n跳过  real (已有实体目录/文件, 保留 agent 自身技能)\n\nclient=freehand  源 <HOME>/.agents/skills -> 目标 <HOME>/.freehand/skills\n新增 0, 改写 1, 跳过 1, 清理 0\n",
+    ""
+   ],
+   "state": {
+    "a": "LINK:../../.agents/skills/a",
+    "b": "LINK:../../.agents/skills/b",
+    "old": "LINK:../../.agents/skills/old",
+    "real": "DIR"
+   }
+  },
+  "--client freehand --only a*": {
+   "result": [
+    0,
+    "清理  b (不在 --only 范围)\n清理  old (不在 --only 范围)\n\nclient=freehand  源 <HOME>/.agents/skills -> 目标 <HOME>/.freehand/skills\n新增 0, 改写 0, 跳过 0, 清理 2\n",
+    ""
+   ],
+   "state": {
+    "a": "LINK:../../.agents/skills/a",
+    "real": "DIR"
+   }
+  },
+  "--client freehand --exclude b*": {
+   "result": [
+    0,
+    "链接  old -> ../../.agents/skills/old\n跳过  real (已有实体目录/文件, 保留 agent 自身技能)\n\nclient=freehand  源 <HOME>/.agents/skills -> 目标 <HOME>/.freehand/skills\n新增 1, 改写 0, 跳过 1, 清理 0\n",
+    ""
+   ],
+   "state": {
+    "a": "LINK:../../.agents/skills/a",
+    "old": "LINK:../../.agents/skills/old",
+    "real": "DIR"
+   }
+  },
+  "--client freehand --no-prune": {
+   "result": [
+    0,
+    "链接  b -> ../../.agents/skills/b\n跳过  real (已有实体目录/文件, 保留 agent 自身技能)\n\nclient=freehand  源 <HOME>/.agents/skills -> 目标 <HOME>/.freehand/skills\n新增 1, 改写 0, 跳过 1, 清理 0\n",
+    ""
+   ],
+   "state": {
+    "a": "LINK:../../.agents/skills/a",
+    "b": "LINK:../../.agents/skills/b",
+    "old": "LINK:../../.agents/skills/old",
+    "real": "DIR"
+   }
+  },
+  "bad client": {
+   "result": [
+    2,
+    "",
+    "不支持的 client: foo (supported: freehand)\n"
+   ]
+  },
+  "no src": {
+   "result": [
+    1,
+    "",
+    "源目录不存在: <HOME>/.agents/skills\n"
+   ]
+  }
+ },
+ "autolink": {
+  "round1": {
+   "result": [
+    0,
+    "",
+    ""
+   ],
+   "state": {
+    "a": "LINK:../../.agents/skills/a",
+    "b": "LINK:../../.agents/skills/b"
+   },
+   "sig": "d7fff91554800cf8ae93b27b8da81e3807c0917dbcb5683f8d0d9ce4455265ed",
+   "log": "--- sync ---\n链接  a -> ../../.agents/skills/a\n链接  b -> ../../.agents/skills/b\n\nclient=freehand  源 <HOME>/.agents/skills -> 目标 <HOME>/.freehand/skills\n新增 2, 改写 0, 跳过 0, 清理 0\n\n"
+  },
+  "round2": {
+   "result": [
+    0,
+    "",
+    ""
+   ],
+   "state": {
+    "a": "LINK:../../.agents/skills/a",
+    "b": "LINK:../../.agents/skills/b"
+   },
+   "sig": "d7fff91554800cf8ae93b27b8da81e3807c0917dbcb5683f8d0d9ce4455265ed",
+   "log": "--- sync ---\n链接  a -> ../../.agents/skills/a\n链接  b -> ../../.agents/skills/b\n\nclient=freehand  源 <HOME>/.agents/skills -> 目标 <HOME>/.freehand/skills\n新增 2, 改写 0, 跳过 0, 清理 0\n\n"
+  }
+ },
+ "ledger": [
+  {
+   "event": {
+    "session": "s1",
+    "cwd": "/tmp",
+    "command": "git log",
+    "exit_code": 1
+   },
+   "result": [
+    0,
+    "",
+    ""
+   ],
+   "ledger": {
+    "exact:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    }
+   },
+   "state": {
+    "s1": {
+     "output_bytes": 38,
+     "commands": 1,
+     "ts": "<ts>"
+    }
+   },
+   "failures": []
+  },
+  {
+   "event": {
+    "session": "s1",
+    "cwd": "/tmp",
+    "command": "cat f",
+    "exit_code": 0
+   },
+   "result": [
+    0,
+    "",
+    ""
+   ],
+   "ledger": {
+    "exact:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "exact:2fe0f71205cc0ed53b2fb4000c005bbb5044e041": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:2fe0f71205cc0ed53b2fb4000c005bbb5044e041": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    }
+   },
+   "state": {
+    "s1": {
+     "output_bytes": 76,
+     "commands": 2,
+     "ts": "<ts>"
+    }
+   },
+   "failures": []
+  },
+  {
+   "event": {
+    "session": "s1",
+    "cwd": "/tmp",
+    "command": "cargo test",
+    "exit_code": 101
+   },
+   "result": [
+    0,
+    "",
+    ""
+   ],
+   "ledger": {
+    "exact:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "exact:2fe0f71205cc0ed53b2fb4000c005bbb5044e041": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:2fe0f71205cc0ed53b2fb4000c005bbb5044e041": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "exact:0212f52ae5157ccf960caef6900364203f4a2dea": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:0212f52ae5157ccf960caef6900364203f4a2dea": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    }
+   },
+   "state": {
+    "s1": {
+     "output_bytes": 114,
+     "commands": 3,
+     "ts": "<ts>"
+    }
+   },
+   "failures": [
+    {
+     "ts": "<ts>",
+     "session": "s1",
+     "cwd": "/tmp",
+     "exit_code": 101,
+     "command": "cargo test",
+     "reason": "FAILED test_x",
+     "ap_check_id": "",
+     "ap_sieve_id": "e3b0c44298"
+    }
+   ]
+  },
+  {
+   "event": {
+    "session": "s1",
+    "cwd": "/tmp",
+    "command": "cd /tmp && cat f && cargo test",
+    "exit_code": 1
+   },
+   "result": [
+    0,
+    "",
+    ""
+   ],
+   "ledger": {
+    "exact:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "exact:2fe0f71205cc0ed53b2fb4000c005bbb5044e041": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:2fe0f71205cc0ed53b2fb4000c005bbb5044e041": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "exact:0212f52ae5157ccf960caef6900364203f4a2dea": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:0212f52ae5157ccf960caef6900364203f4a2dea": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    }
+   },
+   "state": {
+    "s1": {
+     "output_bytes": 152,
+     "commands": 4,
+     "ts": "<ts>"
+    }
+   },
+   "failures": [
+    {
+     "ts": "<ts>",
+     "session": "s1",
+     "cwd": "/tmp",
+     "exit_code": 101,
+     "command": "cargo test",
+     "reason": "FAILED test_x",
+     "ap_check_id": "",
+     "ap_sieve_id": "e3b0c44298"
+    }
+   ]
+  },
+  {
+   "event": {
+    "session": "s1",
+    "cwd": "/tmp",
+    "command": "export X=1 && git log",
+    "exit_code": 0
+   },
+   "result": [
+    0,
+    "",
+    ""
+   ],
+   "ledger": {
+    "exact:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "exact:2fe0f71205cc0ed53b2fb4000c005bbb5044e041": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:2fe0f71205cc0ed53b2fb4000c005bbb5044e041": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "exact:0212f52ae5157ccf960caef6900364203f4a2dea": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:0212f52ae5157ccf960caef6900364203f4a2dea": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    }
+   },
+   "state": {
+    "s1": {
+     "output_bytes": 190,
+     "commands": 5,
+     "ts": "<ts>"
+    }
+   },
+   "failures": [
+    {
+     "ts": "<ts>",
+     "session": "s1",
+     "cwd": "/tmp",
+     "exit_code": 101,
+     "command": "cargo test",
+     "reason": "FAILED test_x",
+     "ap_check_id": "",
+     "ap_sieve_id": "e3b0c44298"
+    }
+   ]
+  },
+  {
+   "event": {
+    "session": "s1",
+    "cwd": "/tmp",
+    "command": "  ",
+    "exit_code": 0
+   },
+   "result": [
+    0,
+    "",
+    ""
+   ],
+   "ledger": {
+    "exact:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "exact:2fe0f71205cc0ed53b2fb4000c005bbb5044e041": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:2fe0f71205cc0ed53b2fb4000c005bbb5044e041": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "exact:0212f52ae5157ccf960caef6900364203f4a2dea": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:0212f52ae5157ccf960caef6900364203f4a2dea": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    }
+   },
+   "state": {
+    "s1": {
+     "output_bytes": 190,
+     "commands": 5,
+     "ts": "<ts>"
+    }
+   },
+   "failures": [
+    {
+     "ts": "<ts>",
+     "session": "s1",
+     "cwd": "/tmp",
+     "exit_code": 101,
+     "command": "cargo test",
+     "reason": "FAILED test_x",
+     "ap_check_id": "",
+     "ap_sieve_id": "e3b0c44298"
+    }
+   ]
+  },
+  {
+   "event": {
+    "session": "s1",
+    "cwd": "/tmp",
+    "command": "git log",
+    "exit_code": "0"
+   },
+   "result": [
+    0,
+    "",
+    ""
+   ],
+   "ledger": {
+    "exact:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 3,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 3,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "exact:2fe0f71205cc0ed53b2fb4000c005bbb5044e041": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:2fe0f71205cc0ed53b2fb4000c005bbb5044e041": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "exact:0212f52ae5157ccf960caef6900364203f4a2dea": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:0212f52ae5157ccf960caef6900364203f4a2dea": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    }
+   },
+   "state": {
+    "s1": {
+     "output_bytes": 228,
+     "commands": 6,
+     "ts": "<ts>"
+    }
+   },
+   "failures": [
+    {
+     "ts": "<ts>",
+     "session": "s1",
+     "cwd": "/tmp",
+     "exit_code": 101,
+     "command": "cargo test",
+     "reason": "FAILED test_x",
+     "ap_check_id": "",
+     "ap_sieve_id": "e3b0c44298"
+    }
+   ]
+  },
+  {
+   "event": {
+    "session": "s1",
+    "cwd": "/tmp",
+    "command": "make",
+    "exit_code": "1"
+   },
+   "result": [
+    0,
+    "",
+    ""
+   ],
+   "ledger": {
+    "exact:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 3,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:0e32f1d354b73f82cb8a863c579dffc49ee9356a": {
+     "max": 38,
+     "n": 3,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "exact:2fe0f71205cc0ed53b2fb4000c005bbb5044e041": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:2fe0f71205cc0ed53b2fb4000c005bbb5044e041": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "exact:0212f52ae5157ccf960caef6900364203f4a2dea": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:0212f52ae5157ccf960caef6900364203f4a2dea": {
+     "max": 38,
+     "n": 2,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "exact:5821eb27d7b71c9078000da31a5a654c97e401b9": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    },
+    "shape:5821eb27d7b71c9078000da31a5a654c97e401b9": {
+     "max": 38,
+     "n": 1,
+     "min": 38,
+     "bad": false,
+     "ts": "<ts>"
+    }
+   },
+   "state": {
+    "s1": {
+     "output_bytes": 266,
+     "commands": 7,
+     "ts": "<ts>"
+    }
+   },
+   "failures": [
+    {
+     "ts": "<ts>",
+     "session": "s1",
+     "cwd": "/tmp",
+     "exit_code": 101,
+     "command": "cargo test",
+     "reason": "FAILED test_x",
+     "ap_check_id": "",
+     "ap_sieve_id": "e3b0c44298"
+    },
+    {
+     "ts": "<ts>",
+     "session": "s1",
+     "cwd": "/tmp",
+     "exit_code": 1,
+     "command": "make",
+     "reason": "",
+     "ap_check_id": "",
+     "ap_sieve_id": "e3b0c44298"
+    }
+   ]
+  },
+  {
+   "event": "not-json",
+   "result": [
+    0,
+    "",
+    ""
+   ]
+  }
+ ]
+}

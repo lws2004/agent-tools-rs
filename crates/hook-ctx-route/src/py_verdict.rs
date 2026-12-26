@@ -1,4 +1,4 @@
-//! Python 内联/heredoc 脚本判定（等价 ~/.freehand/context-mode/route.py 的 _py_script_verdict）。
+//! Python 内联/heredoc 脚本判定（原版 route.py 的 _py_script_verdict，已退役）。
 //!
 //! 用 tree-sitter-python 遍历 AST：收集字符串常量赋值、open/Path 读取调用、读出变量，
 //! 检查 print/stdout 是否把读出变量无界打印、for/comprehension 是否迭代读出变量。

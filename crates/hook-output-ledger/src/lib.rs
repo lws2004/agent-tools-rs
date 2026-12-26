@@ -1,6 +1,6 @@
 //! hook-output-ledger — post_bash hook: 记录每条命令的实际输出字节数，供 pre_bash 对同类命令放宽判定。
 //!
-//! 与 ~/.freehand/hooks/output-ledger.py 行为等价：
+//! 替代已退役的 output-ledger.py（ADR 0008）：契约：
 //!   事件字段: session / cwd / command / exit_code / duration_s
 //!   输出文件: ~/.freehand/sessions/<session>/log/outputs/t<turn>_c<k>.txt(取最新一个)
 //!   只记录小输出样本(<= RECORD_MAX)，大输出不参与放宽。
