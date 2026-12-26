@@ -4,6 +4,7 @@
 //! 由外层分发处理。所有输出形态、退出码、重试判据与原脚本逐条对齐。
 
 pub mod fts;
+pub mod ovbin;
 pub mod recall;
 pub mod remember;
 pub mod replace;

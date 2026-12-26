@@ -82,7 +82,7 @@ pub struct OvResult {
 }
 
 fn run_ov(args: &[String]) -> OvResult {
-    match Command::new("ov").args(args).output() {
+    match Command::new(crate::ovbin::resolve()).args(args).output() {
         Ok(o) => OvResult {
             code: o.status.code().unwrap_or(1),
             stdout: String::from_utf8_lossy(&o.stdout).into_owned(),

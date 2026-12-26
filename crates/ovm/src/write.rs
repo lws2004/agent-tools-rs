@@ -187,7 +187,10 @@ pub fn run(args: &[String]) -> i32 {
                 return rc;
             }
             println!("[回读] {}", uri);
-            if let Ok(o) = Command::new("ov").args(["read", &uri]).output() {
+            if let Ok(o) = Command::new(crate::ovbin::resolve())
+                .args(["read", &uri])
+                .output()
+            {
                 let text = String::from_utf8_lossy(&o.stdout);
                 for line in text.lines().take(6) {
                     println!("{}", line);

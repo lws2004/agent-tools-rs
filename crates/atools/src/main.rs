@@ -12,6 +12,7 @@
 //! argv0 分发: 以 find/grep 命名调用时等价 `atools shim <同名>` 的 --exec 模式。
 
 use at_core::pathutil;
+use ovm::ovbin;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -55,11 +56,15 @@ fn dispatch_ovm(rest: &[String]) -> i32 {
             status.map(|s| s.code().unwrap_or(1)).unwrap_or(1)
         }
         "read" => {
-            let status = std::process::Command::new("ov").args(rest).status();
+            let status = std::process::Command::new(ovbin::resolve())
+                .args(rest)
+                .status();
             status.map(|s| s.code().unwrap_or(1)).unwrap_or(1)
         }
         "cli" | "ov" => {
-            let status = std::process::Command::new("ov").args(&rest[1..]).status();
+            let status = std::process::Command::new(ovbin::resolve())
+                .args(&rest[1..])
+                .status();
             status.map(|s| s.code().unwrap_or(1)).unwrap_or(1)
         }
         "search" | "ls" | "tree" | "rm" | "del" | "delete" | "mv" | "rename" | "cp" | "stat"
@@ -67,7 +72,9 @@ fn dispatch_ovm(rest: &[String]) -> i32 {
         | "mcps" | "attr" | "attrs" | "acl" | "get" | "abstract" | "overview" | "mkdir"
         | "set-tags" | "add-resource" | "add-skill" | "status" | "health" | "config"
         | "language" | "lang" | "tui" => {
-            let status = std::process::Command::new("ov").args(rest).status();
+            let status = std::process::Command::new(ovbin::resolve())
+                .args(rest)
+                .status();
             status.map(|s| s.code().unwrap_or(1)).unwrap_or(1)
         }
         _ => ovm::run(rest),

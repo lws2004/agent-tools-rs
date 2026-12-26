@@ -72,7 +72,10 @@ pub fn run(args: &[String]) -> i32 {
     }
 
     let t0 = Instant::now();
-    let out = match Command::new("ov").args(&ov_args).output() {
+    let out = match Command::new(crate::ovbin::resolve())
+        .args(&ov_args)
+        .output()
+    {
         Ok(o) => o,
         Err(e) => {
             eprintln!("[ov-recall] ov CLI 调用失败: {}", e);
