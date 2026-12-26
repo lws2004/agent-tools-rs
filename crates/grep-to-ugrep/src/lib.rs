@@ -1,4 +1,5 @@
-//! grep-to-ugrep — 把 shell 命令里的 grep/egrep/fgrep 段等价改写为 ugrep（语法兼容层）。
+//! grep-to-ugrep — 把 shell 命令里的 grep 段等价改写为 ugrep（语法兼容层）。
+//! egrep/fgrep 已不是 shim 入口，也不在改写范围（交回系统原生命令）。
 //!
 //! 替代已退役的原版 grep-to-ugrep（Python 兼容层，见 ADR 0008）：契约：
 //!   --command '<shell 命令>'  输出改写后的命令；exit 0=改写, 1=透传
@@ -15,12 +16,8 @@ use shell_compat::{
 };
 use std::sync::LazyLock;
 
-static GREP_HEAD: LazyLock<Regex> = LazyLock::new(|| {
-    re::compile(&format!(
-        r"^(\s*){}(?P<cmd>egrep|fgrep|grep)(?=\s|$)",
-        PREFIX
-    ))
-});
+static GREP_HEAD: LazyLock<Regex> =
+    LazyLock::new(|| re::compile(&format!(r"^(\s*){}(?P<cmd>grep)(?=\s|$)", PREFIX)));
 
 const SAFE_LONG_FLAGS: &[&str] = &[
     "--line-number",
@@ -68,11 +65,10 @@ const SAFE_LONG_FLAGS: &[&str] = &[
     "--binary",
 ];
 
-pub const HELP: &str =
-    "usage: atools shim grep|egrep|fgrep [-h] (--command CMD | --args ... | --exec ...)
+pub const HELP: &str = "usage: atools shim grep [-h] (--command CMD | --args ... | --exec ...)
 
-把 grep 段等价改写为 ugrep。
-无模式旗标时默认 --exec（等价 argv0 grep|egrep|fgrep）。
+把 grep 段等价改写为 ugrep（egrep/fgrep 不改写，透传系统原生命令）。
+无模式旗标时默认 --exec（等价 argv0 grep）。
 
 options:
   -h, --help            show this help message and exit
@@ -85,7 +81,7 @@ exit 0=发生改写, 1=透传, 2=参数错误
 
 /// tokens 已由 shlex 解析（引号信息丢失）。
 pub fn should_rewrite(tokens: &[String], from_args: bool, unquoted_meta: bool) -> bool {
-    if tokens.is_empty() || !matches!(tokens[0].as_str(), "grep" | "egrep" | "fgrep") {
+    if tokens.is_empty() || tokens[0] != "grep" {
         return false;
     }
     if !from_args && unquoted_meta {
@@ -142,21 +138,13 @@ pub fn should_rewrite(tokens: &[String], from_args: bool, unquoted_meta: bool) -
     true
 }
 
-fn mode_for(name: &str) -> &'static str {
-    match name {
-        "egrep" => "-E",
-        "fgrep" => "-F",
-        _ => "-G",
-    }
-}
-
 pub fn ugrep_args(tokens: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = vec!["ugrep".to_string(), mode_for(&tokens[0]).to_string()];
+    let mut out: Vec<String> = vec!["ugrep".to_string(), "-G".to_string()];
     out.extend(tokens[1..].iter().cloned());
     out
 }
 
-/// 替换命令段/管道段开头的 grep/egrep/fgrep（含简单命令前缀）；绝对路径透传。
+/// 替换命令段/管道段开头的 grep（含简单命令前缀）；绝对路径与 egrep/fgrep 透传。
 pub fn rewrite_command(command: &str) -> String {
     let mut out = String::new();
     let mut changed = false;
@@ -194,7 +182,7 @@ pub fn rewrite_command(command: &str) -> String {
         }
         let rest = &part[cmd_end..];
         out.push_str(&part[..cmd_start]);
-        out.push_str(&format!("ugrep {}{}", mode_for(&cmd_name), rest));
+        out.push_str(&format!("ugrep -G{}", rest));
         out.push_str(&sep);
         changed = true;
     }

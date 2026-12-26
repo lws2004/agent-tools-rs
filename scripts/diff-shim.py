@@ -778,8 +778,8 @@ EXPECTED_COMMANDS = [
             ""
         ],
         "grep": [
-            0,
-            "ugrep -E 'a|b' f\n"
+            1,
+            ""
         ]
     },
     {
@@ -789,8 +789,8 @@ EXPECTED_COMMANDS = [
             ""
         ],
         "grep": [
-            0,
-            "ugrep -F 'a.b' f\n"
+            1,
+            ""
         ]
     },
     {
@@ -1254,13 +1254,8 @@ EXPECTED_ARGS = [
             "a|b",
             "f"
         ],
-        "rc": 0,
-        "stdout": [
-            "ugrep",
-            "-E",
-            "a|b",
-            "f"
-        ]
+        "rc": 1,
+        "stdout": ""
     },
     {
         "tool": "grep",
@@ -1269,13 +1264,8 @@ EXPECTED_ARGS = [
             "a.b",
             "f"
         ],
-        "rc": 0,
-        "stdout": [
-            "ugrep",
-            "-F",
-            "a.b",
-            "f"
-        ]
+        "rc": 1,
+        "stdout": ""
     }
 ]
 

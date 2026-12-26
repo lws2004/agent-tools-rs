@@ -14,7 +14,7 @@ atools fhctx <命令> [args...]
 atools -h | --version
 ```
 
-`atools shim <name>` 无模式旗标时默认 `--exec`（等价 argv0 `find` / `grep` 分发；`egrep`/`fgrep` 不再是 shim 入口，交回系统原生命令）；`--command` / `--args` 供 dsh 委托层改写整条命令。`-delete` 由 `atools shim find --exec` 进程内归一化退出码，无独立包装程序。
+`atools shim <name>` 无模式旗标时默认 `--exec`（等价 argv0 `find` / `grep` 分发；`egrep`/`fgrep` 不再是 shim 入口，也不在改写范围，交回系统原生命令）；`--command` / `--args` 供 dsh 委托层改写整条命令。`-delete` 由 `atools shim find --exec` 进程内归一化退出码，无独立包装程序。
 
 ## 能力等价与性能
 

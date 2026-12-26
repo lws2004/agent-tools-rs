@@ -12,7 +12,9 @@
 ## 决策
 
 - 删除 argv0 `egrep` / `fgrep` 分发、`atools shim egrep|fgrep` 子命令与 PATH 软链。
-- 保留 `grep-to-ugrep` 内部对 `egrep`/`fgrep` 的识别：`--command` 改写整条命令时仍把
-  `egrep`/`fgrep` 段转为 `ugrep -E/-F`（dsh 委托层命令串）；`hook ctx-route` 仍把
-  `egrep`/`fgrep` 视为 grep 家族做路由与护栏判定。
-- 版本升至 0.12.0；同步 `scripts/diff-shim.py`、`verify-grep-ugrep` 与技能引用。
+- `grep-to-ugrep` 同步去掉 `egrep`/`fgrep` 识别：`--command`/`--args` 遇 `egrep`/`fgrep`
+  一律透传（exit 1），与直接执行系统原生命令一致，消除「经 dsh 委托层走 ugrep、直接敲走
+  BSD grep」的双路径差异；dsh 委托层预筛也只匹配 `grep`。
+- `hook ctx-route` 仍把 `egrep`/`fgrep` 视为 grep 家族；因它们不再能被兼容层改写，安全段也
+  会拦截并给出准确提示（改用 `grep -E/-F` 或 `ugrep -E/-F` 并收窄输出）。
+- 版本升至 0.13.0；同步 `scripts/diff-shim.py`、`verify-grep-ugrep`、dsh-rtk-proxy 测试与技能引用。

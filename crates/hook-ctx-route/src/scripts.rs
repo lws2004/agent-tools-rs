@@ -739,8 +739,14 @@ pub fn safe_find_segment(segment: &str) -> bool {
     rewritten != segment && !rewritten.trim().is_empty()
 }
 
+static LEGACY_EGREP: LazyLock<Regex> =
+    LazyLock::new(|| re::compile(r"^\s*(?:/[^\s|;&]*/)?(egrep|fgrep)\b"));
+
 /// grep 段未能被兼容层改写时，按真实原因给出可操作提示。
 pub fn grep_block_reason(segment: &str) -> String {
+    if re::is_match(&LEGACY_EGREP, segment) {
+        return "egrep/fgrep 已废弃且不在兼容层改写范围；改用 grep -E/-F（走 ugrep 改写）或 ugrep -E/-F 并收窄输出；不可用再用 ⟦CTX⟧ exec".to_string();
+    }
     if meta_outside_quotes(segment) {
         return "grep 段含重定向/命令替换/子 shell，兼容层不自动改写；把输出交给 head 或去掉重定向后再试，或直接用 ugrep 并收窄输出；不可用再用 ⟦CTX⟧ exec".to_string();
     }
