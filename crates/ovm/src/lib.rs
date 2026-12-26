@@ -59,6 +59,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fts_escape_regex_and_token_extraction() {
+        assert_eq!(fts::escape_regex("a.b-c/d"), r"a\.b-c/d");
+        assert_eq!(fts::escape_regex("x+y(z)"), r"x\+y\(z\)");
+        let (toks, mode) = fts::extract_tokens("OpenViking 记忆栈 检索");
+        assert_eq!(toks, vec!["OpenViking", "记忆", "忆栈", "检索"]);
+        assert_eq!(mode, "mixed");
+        let (toks, mode) = fts::extract_tokens("freehand-acp");
+        assert_eq!(toks, vec!["freehand-acp"]);
+        assert_eq!(mode, "ascii");
+    }
+
+    #[test]
     fn replace_retryable_and_ok_detection() {
         let ok = replace::OvResult {
             code: 0,

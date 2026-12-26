@@ -98,7 +98,7 @@ pub fn extract_tokens(q: &str) -> (Vec<String>, String) {
     (toks, mode.to_string())
 }
 
-fn escape_regex(s: &str) -> String {
+pub fn escape_regex(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         if r"\^$.|?*+()[]{}".contains(c) {
