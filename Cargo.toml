@@ -14,17 +14,19 @@ members = [
     "crates/hook-ctx-govern",
     "crates/fhctx",
     "crates/atools",
+    "crates/ovm",
 ]
 resolver = "2"
 
 [workspace.package]
-version = "0.13.1"
+version = "0.14.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/lws2004/agent-tools-rs"
 
 [workspace.dependencies]
 at-core = { path = "crates/at-core" }
+ovm = { path = "crates/ovm" }
 shell-compat = { path = "crates/shell-compat" }
 find-to-bfs = { path = "crates/find-to-bfs" }
 grep-to-ugrep = { path = "crates/grep-to-ugrep" }
