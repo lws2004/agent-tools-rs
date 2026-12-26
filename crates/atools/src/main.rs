@@ -40,6 +40,33 @@ fn shim_dispatch(name: &str, rest: &[String], from_argv0: bool) -> Option<i32> {
     }
 }
 
+fn dispatch_ovm(rest: &[String]) -> i32 {
+    let cmd = rest.first().map(|s| s.as_str()).unwrap_or("help");
+    match cmd {
+        "check" => {
+            let dir = format!(
+                "{}/.agents/scripts/openviking-memory/ov-check.sh",
+                std::env::var("HOME").unwrap_or_default()
+            );
+            let status = std::process::Command::new("bash")
+                .arg(dir)
+                .args(rest)
+                .status();
+            status.map(|s| s.code().unwrap_or(1)).unwrap_or(1)
+        }
+        "read" | "cli" | "ov" => {
+            let mut args: Vec<String> = Vec::new();
+            if cmd == "read" {
+                args.push("read".to_string());
+            }
+            args.extend(rest.iter().cloned());
+            let status = std::process::Command::new("ov").args(&args).status();
+            status.map(|s| s.code().unwrap_or(1)).unwrap_or(1)
+        }
+        _ => ovm::run(rest),
+    }
+}
+
 fn hook_dispatch(name: &str, rest: &[String]) -> Option<i32> {
     match name {
         "lang" => Some(hook_lang::run(rest)),
@@ -221,6 +248,7 @@ fn main() {
         Some("runtime") => runtime_shim::run(&rest[1..]),
         Some("govern") => hook_ctx_govern::run_govern(&rest[1..]),
         Some("fhctx") => fhctx::run(&rest[1..]),
+        Some("ovm") => dispatch_ovm(&rest[1..]),
         Some("hook") => match rest.get(1).map(|s| s.as_str()) {
             None | Some("-h") | Some("--help") | Some("help") => {
                 print_help();

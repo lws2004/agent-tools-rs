@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# ovm —— OpenViking 记忆操作统一入口(薄分发壳)。
+#
+# 用法:
+#   ovm check                          # 记忆服务健康检查
+#   ovm recall "<query>" -n 8 -a       # 检索(默认紧凑清单)
+#   ovm write --file <正文.md> --title "<标题>" --kind <kind>   # 新建: 落点判定→写入→回读
+#   ovm replace <uri> --from-file <正文.md> [--mode replace|append|create] [--wait]  # 精确改写既有 URI
+#   ovm read <uri> [--offset N] [--limit N]  # 精确读取(写入后回读确认)
+#   ovm fts "<query>" [-n 5] [--json] [--events]  # 字面/标识符查询的全文兜底(服务端原生 grep, 默认含 events; --no-events 排除)
+#   ovm remember "<text>" | --file <f>  # 提交消息给后台抽取(等价 openviking__remember, 走 REST sessions/messages/commit)
+#   ovm cli <ov 子命令> [args]          # 万能透传: 覆盖 MCP 其它能力(ls/tree/rm/mv/search/grep/glob/session/task/stat/…)
+#   ovm {search|ls|tree|rm|mv|session|task|...}  # 高频别名 = ov 同名子命令
+#   ovm help
+# 说明: 子命令参数原样转发到底层脚本(ov-check.sh / ov-recall.mjs / ov-write.mjs / ov-write-retry.mjs)或原生 CLI(ov read)。
+#       write 新建 / replace 改写 / read 读取; 写入不用裸 ov write。默认入口; MCP openviking 备选已退役(2026-12-18, magpie library mcp off)。
+set -uo pipefail
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do DIR0="$(cd -P "$(dirname "$SOURCE")" && pwd)"; SOURCE="$(readlink "$SOURCE")"; [ "${SOURCE#/}" = "$SOURCE" ] && SOURCE="$DIR0/$SOURCE"; done
+DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+cmd="${1:-help}"; [ $# -gt 0 ] && shift
+case "$cmd" in
+  check)  exec bash "$DIR/ov-check.sh" "$@" ;;
+  recall) exec "$HOME/.bun/bin/bun" "$DIR/ov-recall.mjs" "$@" ;;
+  fts)    exec python3 "$DIR/ov-fts-search.py" "$@" ;;
+  remember) exec python3 "$DIR/ov-remember.py" "$@" ;;
+  read)   exec ov read "$@" ;;
+  write)  exec "$HOME/.bun/bin/bun" "$DIR/ov-write.mjs" "$@" ;;
+  replace) exec "$HOME/.bun/bin/bun" "$DIR/ov-write-retry.mjs" "$@" ;;
+  cli|ov) exec ov "$@" ;;
+  search|ls|tree|rm|del|delete|mv|rename|cp|stat|glob|grep|session|sessions|task|observer|wait|skills|mcps|attr|attrs|acl|get|abstract|overview|mkdir|set-tags|add-resource|add-skill|status|health|config|language|lang|tui) exec ov "$cmd" "$@" ;;
+  help|-h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+  *) echo "未知子命令: $cmd (可用: check|recall|fts|read|write|replace|help)" >&2; exit 2 ;;
+esac
