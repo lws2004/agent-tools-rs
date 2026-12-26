@@ -40,6 +40,8 @@ const NEAR_HINT_FALLBACK: &str = "<reasoning-language>\n全程用简体中文思
 // ---- 漂移判定(与 pi-language-zh / dsh-language-zh 同阈值) ----
 const DRIFT_MIN_LETTERS: usize = 60;
 const DRIFT_MAX_CJK_RATIO: f64 = 0.10;
+/// 提醒后仍连续漂移时，每 N 轮升级重发一次更强提醒（避免一次提醒被长上下文稀释后永久静默）。
+const DRIFT_ESCALATE_EVERY: i64 = 2;
 const JOURNAL_TAIL_BYTES: u64 = 1024 * 1024;
 const STATE_NAME: &str = "lang_drift.json";
 
@@ -173,13 +175,23 @@ fn state_path(session_dir: &Path) -> PathBuf {
     session_dir.join(".state").join(STATE_NAME)
 }
 
-fn load_state(session_dir: &Path) -> Option<i64> {
-    let raw = std::fs::read_to_string(state_path(session_dir)).ok()?;
-    let v: Value = serde_json::from_str(&raw).ok()?;
-    v.get("reminded_turn").and_then(|t| t.as_i64())
+fn load_state(session_dir: &Path) -> Map<String, Value> {
+    let Ok(raw) = std::fs::read_to_string(state_path(session_dir)) else {
+        return Map::new();
+    };
+    match serde_json::from_str::<Value>(&raw) {
+        Ok(Value::Object(m)) => m,
+        _ => Map::new(),
+    }
 }
 
-fn save_state(session_dir: &Path, reminded_turn: Option<i64>) {
+fn save_state(
+    session_dir: &Path,
+    reminded_turn: Option<i64>,
+    consecutive_drift: i64,
+    last_seen_turn: Option<i64>,
+    reminders: i64,
+) {
     let dir = session_dir.join(".state");
     if std::fs::create_dir_all(&dir).is_err() {
         return;
@@ -187,13 +199,31 @@ fn save_state(session_dir: &Path, reminded_turn: Option<i64>) {
     let mut m = Map::new();
     m.insert(
         "reminded_turn".to_string(),
-        match reminded_turn {
-            Some(t) => Value::from(t),
-            None => Value::Null,
-        },
+        reminded_turn.map_or(Value::Null, Value::from),
     );
+    m.insert(
+        "consecutive_drift".to_string(),
+        Value::from(consecutive_drift),
+    );
+    m.insert(
+        "last_seen_turn".to_string(),
+        last_seen_turn.map_or(Value::Null, Value::from),
+    );
+    m.insert("reminders".to_string(), Value::from(reminders));
     let text = format!("{}\n", Value::Object(m));
     let _ = std::fs::write(state_path(session_dir), text);
+}
+
+fn should_inject(reminded_before: bool, consecutive_drift: i64) -> bool {
+    !reminded_before
+        || (consecutive_drift >= DRIFT_ESCALATE_EVERY
+            && consecutive_drift % DRIFT_ESCALATE_EVERY == 0)
+}
+
+fn escalation_hint(turns: i64, base: &str) -> String {
+    format!(
+        "【连续 {turns} 轮检测到英文思考漂移】请立即停止英文内部推理，全程用简体中文思考并回复；这是自动提醒，无需人工打断。\n{base}"
+    )
 }
 
 /// 按 transcript 里已有 user 消息的块形状构造提醒 item(兼容各 provider 格式)。
@@ -291,18 +321,47 @@ fn handle_post_turn(sid: &str) {
     let Some((turn, text)) = last_turn_reasoning(&session_dir) else {
         return;
     };
+    let st = load_state(&session_dir);
+    let last_seen = st.get("last_seen_turn").and_then(|t| t.as_i64());
+    if last_seen == Some(turn) {
+        return; // 同一 turn 幂等
+    }
     if !is_drifted(&text) {
-        if load_state(&session_dir).is_some() {
-            save_state(&session_dir, None);
+        if st.contains_key("reminded_turn")
+            || st
+                .get("consecutive_drift")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                > 0
+        {
+            save_state(&session_dir, None, 0, Some(turn), 0);
         }
         return;
     }
-    if load_state(&session_dir).is_some() {
-        return;
+    let prev_consec = st
+        .get("consecutive_drift")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    let consec = if last_seen.is_some_and(|l| turn == l + 1) {
+        prev_consec + 1
+    } else {
+        1
+    };
+    let reminded_turn = st.get("reminded_turn").and_then(|t| t.as_i64());
+    let reminders = st.get("reminders").and_then(|v| v.as_i64()).unwrap_or(0);
+    if should_inject(reminded_turn.is_none(), consec) {
+        let base = read_near_hint();
+        let hint = if reminded_turn.is_none() {
+            base
+        } else {
+            escalation_hint(consec, &base)
+        };
+        if inject_reminder(&session_dir, &hint) {
+            save_state(&session_dir, Some(turn), consec, Some(turn), reminders + 1);
+            return;
+        }
     }
-    if inject_reminder(&session_dir, &read_near_hint()) {
-        save_state(&session_dir, Some(turn));
-    }
+    save_state(&session_dir, reminded_turn, consec, Some(turn), reminders);
 }
 
 /// 删掉所有 start...end 块与孤立标记行, 返回去尾空行的文本。
@@ -471,4 +530,40 @@ pub fn handle_event(ev: &Value) {
         return;
     }
     handle_post_turn(sid);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_inject_escalates_only_on_schedule() {
+        // 首次漂移必提醒；提醒后连续漂移每 DRIFT_ESCALATE_EVERY 轮升级一次。
+        assert!(should_inject(false, 1));
+        assert!(!should_inject(true, 1));
+        assert!(!should_inject(true, DRIFT_ESCALATE_EVERY - 1));
+        assert!(should_inject(true, DRIFT_ESCALATE_EVERY));
+        assert!(!should_inject(true, DRIFT_ESCALATE_EVERY + 1));
+        assert!(should_inject(true, DRIFT_ESCALATE_EVERY * 2));
+    }
+
+    #[test]
+    fn escalation_hint_is_zh_and_includes_base() {
+        let base = "<reasoning-language>\n全程用简体中文思考\n</reasoning-language>";
+        let hint = escalation_hint(2, base);
+        assert!(hint.contains("连续 2 轮"));
+        assert!(hint.contains("简体中文"));
+        assert!(hint.contains(base));
+    }
+
+    #[test]
+    fn drift_detection_ignores_code_and_counts_han() {
+        assert!(is_drifted(
+            "Oops, ed replaced 213,217 and ate the first NEW_BEHAVIOR line; let me restore the file right now."
+        ));
+        assert!(!is_drifted("我先核对一下状态，再继续修复这个文件的告警。"));
+        assert!(!is_drifted(
+            "```python\nprint('hello world')\n``` 中文思考照常继续。"
+        ));
+    }
 }
