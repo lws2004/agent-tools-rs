@@ -173,7 +173,12 @@ def test_lang():
         if len(read_transcript(s7)) != 2:
             failed += 1
             print("FAIL lang dedupe: repeated injection")
-        # 恢复(中文) -> state 复位; 模拟 freehand 追加新消息
+        # 恢复(中文) -> 连续 2 步才算复位; 模拟 freehand 追加新消息
+        write_journal(s7, [(2, OK_TEXT)])
+        run([RUST, "hook", "lang"], env, stdin=ev)
+        if '"reminded_turn":null' in state.read_text().replace(" ", ""):
+            failed += 1
+            print(f"FAIL lang state early reset: {state.read_text()}")
         write_journal(s7, [(2, OK_TEXT)])
         run([RUST, "hook", "lang"], env, stdin=ev)
         if '"reminded_turn":null' not in state.read_text().replace(" ", ""):

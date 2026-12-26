@@ -318,6 +318,10 @@ fn handle_post_turn(sid: &str) {
         .unwrap_or(0);
     let mut reminded_turn = st.get("reminded_turn").and_then(|v| v.as_i64());
     let mut reminders = st.get("reminders").and_then(|v| v.as_i64()).unwrap_or(0);
+    let mut recover_streak = st
+        .get("recover_streak")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
     let mut base: Option<String> = None;
     for (seq, _turn, text) in rows {
         if seq <= last_seq {
@@ -329,6 +333,7 @@ fn handle_post_turn(sid: &str) {
             "consecutive_drift": consecutive,
             "last_seen_turn": last_seq,
             "reminders": reminders,
+            "recover_streak": recover_streak,
         });
         let res = lang_eval::evaluate(&serde_json::json!({
             "turn": seq,
@@ -339,6 +344,7 @@ fn handle_post_turn(sid: &str) {
         last_seq = seq;
         consecutive = res["state"]["consecutive_drift"].as_i64().unwrap_or(0);
         reminders = res["state"]["reminders"].as_i64().unwrap_or(0);
+        recover_streak = res["state"]["recover_streak"].as_i64().unwrap_or(0);
         if res["inject"].as_bool() == Some(true) {
             let hint = res["text"].as_str().unwrap_or(&base);
             let injected = if note_bridge_installed() {
@@ -355,6 +361,7 @@ fn handle_post_turn(sid: &str) {
             reminded_turn = None;
             consecutive = 0;
             reminders = 0;
+            recover_streak = 0;
         }
     }
     let mut m = st.clone();
@@ -369,6 +376,10 @@ fn handle_post_turn(sid: &str) {
         serde_json::Value::from(consecutive),
     );
     m.insert("reminders".to_string(), serde_json::Value::from(reminders));
+    m.insert(
+        "recover_streak".to_string(),
+        serde_json::Value::from(recover_streak),
+    );
     save_state_map(&session_dir, &m);
 }
 
