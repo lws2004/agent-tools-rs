@@ -726,11 +726,36 @@ pub fn heredoc_body(command: &str) -> Option<String> {
     }
 }
 
-/// grep 段是否可由兼容层安全改写为 ugrep；否则按遗留工具拦截。
+/// 段首 egrep/fgrep（含命令前缀）→ 组 2 为命令名，用于按 grep 同族判定安全性。
+static EGREP_HEAD: LazyLock<Regex> = LazyLock::new(|| {
+    re::compile(&format!(
+        r"^(\s*{})(?:/[^\s|;&]*/)?(egrep|fgrep)(?=\s|$)",
+        shell_compat::PREFIX
+    ))
+});
+
+/// egrep/fgrep 已不在改写范围（交回系统原生命令）：按把首词换成 grep 后的同族安全性判定，
+/// 使安全段与 grep 一样放行、不安全段（如 -P）仍拦截，避免同语义命令区别对待。
+fn egrep_as_grep(segment: &str) -> Option<String> {
+    let caps = re::captures(&EGREP_HEAD, segment)?;
+    let cmd = caps.get(2)?;
+    let mut out = String::with_capacity(segment.len());
+    out.push_str(&segment[..cmd.start()]);
+    out.push_str("grep");
+    out.push_str(&segment[cmd.end()..]);
+    Some(out)
+}
+
+/// grep 段是否安全（可由兼容层改写为 ugrep，或 egrep/fgrep 等价于安全 grep）；否则按遗留工具拦截。
 pub fn safe_grep_segment(segment: &str) -> bool {
     let candidate = shell_compat::strip_stderr_redirects(segment);
-    let rewritten = grep_to_ugrep::rewrite_command(&candidate);
-    rewritten != candidate && !rewritten.trim().is_empty()
+    if grep_to_ugrep::rewrite_command(&candidate) != candidate && !candidate.trim().is_empty() {
+        return true;
+    }
+    match egrep_as_grep(&candidate) {
+        Some(norm) => grep_to_ugrep::rewrite_command(&norm) != norm && !norm.trim().is_empty(),
+        None => false,
+    }
 }
 
 /// find 段是否可由兼容层安全改写为 bfs；否则按遗留工具拦截。

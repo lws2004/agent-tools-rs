@@ -15,6 +15,7 @@
 - `grep-to-ugrep` 同步去掉 `egrep`/`fgrep` 识别：`--command`/`--args` 遇 `egrep`/`fgrep`
   一律透传（exit 1），与直接执行系统原生命令一致，消除「经 dsh 委托层走 ugrep、直接敲走
   BSD grep」的双路径差异；dsh 委托层预筛也只匹配 `grep`。
-- `hook ctx-route` 仍把 `egrep`/`fgrep` 视为 grep 家族；因它们不再能被兼容层改写，安全段也
-  会拦截并给出准确提示（改用 `grep -E/-F` 或 `ugrep -E/-F` 并收窄输出）。
-- 版本升至 0.13.0；同步 `scripts/diff-shim.py`、`verify-grep-ugrep`、dsh-rtk-proxy 测试与技能引用。
+- `hook ctx-route` 仍把 `egrep`/`fgrep` 视为 grep 家族，按「首词换成 grep 后的同族安全性」
+  判定：安全段放行（与 grep 一致，零额外摩擦，交回系统原生命令执行），不安全段（如 `-P`）
+  拦截并提示改用 `grep -E/-F` 或 `ugrep -E/-F`。
+- 版本升至 0.13.1；同步 `scripts/diff-shim.py`、`verify-grep-ugrep`、dsh-rtk-proxy 测试与技能引用。
