@@ -271,11 +271,11 @@ fn main() {
         },
         Some("runtime") => runtime_shim::run(&rest[1..]),
         Some("lang") => match rest.get(1).map(|x| x.as_str()) {
-            Some("evaluate") => {
+            Some(sub @ ("evaluate" | "step")) => {
                 use std::io::Read;
                 let mut raw = String::new();
                 if std::io::stdin().read_to_string(&mut raw).is_err() {
-                    eprintln!("atools lang evaluate: 读取 stdin 失败");
+                    eprintln!("atools lang {sub}: 读取 stdin 失败");
                     2
                 } else {
                     match serde_json::from_str::<serde_json::Value>(&raw) {

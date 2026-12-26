@@ -121,6 +121,35 @@ pub fn evaluate(input: &Value) -> Value {
     }
 }
 
+/// 共享增量状态机：输入一条新模型输出与上次状态，返回是否提醒与新状态。
+/// state: {"turn": int, "reminded_turn": int|null, "consecutive_drift": int,
+///         "last_seen_turn": int|null, "reminders": int, "last_text": str}
+/// input: {"reasoning": str, "base_hint": str, "state": state}
+/// 输出: {"inject": bool, "drifted": bool, "text": str, "state": new_state, "reset": bool}
+pub fn step(input: &Value) -> Value {
+    let st = input.get("state").cloned().unwrap_or_else(|| json!({}));
+    let reasoning = input
+        .get("reasoning")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let base = input
+        .get("base_hint")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let turn = st.get("turn").and_then(|v| v.as_i64()).unwrap_or(0) + 1;
+    let ev =
+        evaluate(&json!({"turn": turn, "reasoning": reasoning, "base_hint": base, "state": st}));
+    let mut out = ev;
+    out["state"] = json!({
+        "turn": turn,
+        "reminded_turn": out["state"].get("reminded_turn").cloned().unwrap_or(Value::Null),
+        "consecutive_drift": out["state"].get("consecutive_drift").cloned().unwrap_or(json!(0)),
+        "last_seen_turn": turn,
+        "reminders": out["state"].get("reminders").cloned().unwrap_or(json!(0)),
+    });
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,6 +178,23 @@ mod tests {
         let r = evaluate(&json!({"turn": 6, "reasoning": DRIFT, "base_hint": "中文", "state": st}));
         assert_eq!(r["inject"], true);
         assert_eq!(r["state"]["reminders"], 1);
+    }
+
+    #[test]
+    fn step_is_incremental_and_idempotent() {
+        let mut st = json!({});
+        let mut injected = vec![];
+        for i in 1..=4 {
+            let r = step(&json!({"reasoning": DRIFT, "base_hint": "中文", "state": st}));
+            assert_eq!(r["state"]["turn"], i);
+            if r["inject"] == true {
+                injected.push(i);
+            }
+            st = r["state"].clone();
+        }
+        assert_eq!(injected, vec![1, 3]);
+        let r = step(&json!({"reasoning": OK, "base_hint": "中文", "state": st}));
+        assert_eq!(r["reset"], true);
     }
 
     #[test]
