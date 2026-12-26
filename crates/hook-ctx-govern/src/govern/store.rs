@@ -6,6 +6,7 @@ use crate::excerpt::*;
 use at_core::pathutil;
 use at_core::pyjson;
 use serde_json::{Map, Value};
+use sha2::Digest;
 use std::fs;
 use std::io::{Read, Write};
 use std::os::unix::fs::MetadataExt;
@@ -167,7 +168,38 @@ pub fn write_data(path: &Path, data: &Value) -> Result<PathBuf, ExitErr> {
         .map_err(|e| ExitErr::new(4, &format!("写入失败: {e}")))?;
     tmp.persist(path)
         .map_err(|e| ExitErr::new(4, &format!("写入失败: {}", e.error)))?;
+    sync_freehand_meta_sha(path, text.as_bytes());
     Ok(backup)
+}
+
+/// 同步 Freehand 的 meta.json.transcript_sha 为治理后 transcript 的 sha256。
+/// Freehand 通过「磁盘 sha != 内存 sha」判定外部编辑；post_turn hook 是自有进程，
+/// 写回后不更新 meta 会被误报成「You edited the context」并置 edited_pending。
+pub fn sync_freehand_meta_sha(transcript_path: &Path, written: &[u8]) {
+    let Some(session_dir) = transcript_path.parent() else {
+        return;
+    };
+    let meta_path = session_dir.join(".state").join("meta.json");
+    let Ok(text) = fs::read_to_string(&meta_path) else {
+        return;
+    };
+    let Ok(mut meta) = serde_json::from_str::<Value>(&text) else {
+        return;
+    };
+    let Some(obj) = meta.as_object_mut() else {
+        return;
+    };
+    let digest = sha2::Sha256::digest(written)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let _ = obj.insert("transcript_sha".to_string(), Value::from(digest));
+    let tmp = meta_path.with_extension("json.govern-tmp");
+    if fs::write(&tmp, pyjson::dumps(&meta)).is_ok() {
+        let _ = fs::rename(&tmp, &meta_path);
+    } else {
+        let _ = fs::remove_file(&tmp);
+    }
 }
 
 pub fn read_body(args: &GovArgs) -> Result<String, ExitErr> {

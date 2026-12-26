@@ -413,3 +413,34 @@ fn threshold_edge_cases_match_python() {
     assert!(is_developer_progress(&prog));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn write_data_syncs_freehand_meta_sha() {
+    let dir = unique_dir("meta-sha");
+    let transcript = dir.join("transcript.json");
+    let state_dir = dir.join(".state");
+    fs::create_dir_all(&state_dir).unwrap();
+    let meta_path = state_dir.join("meta.json");
+    let old_data = json!({"items": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "old"}]}]});
+    let old_text = at_core::pyjson::dumps(&old_data);
+    fs::write(&transcript, &old_text).unwrap();
+    fs::write(
+        &meta_path,
+        at_core::pyjson::dumps(&json!({"transcript_sha": "stale", "turn": 3})),
+    )
+    .unwrap();
+    let new_data = json!({"items": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "new"}]}]});
+    let _backup = crate::govern::store::write_data(&transcript, &new_data)
+        .ok()
+        .expect("write_data failed");
+    let written = fs::read(&transcript).unwrap();
+    let digest = <sha2::Sha256 as sha2::Digest>::digest(&written)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let meta: Value = serde_json::from_str(&fs::read_to_string(&meta_path).unwrap()).unwrap();
+    assert_eq!(meta["transcript_sha"], digest);
+    assert_eq!(meta["turn"], 3);
+    assert_eq!(meta["transcript_edit_pending"], Value::Null);
+    let _ = fs::remove_dir_all(&dir);
+}
