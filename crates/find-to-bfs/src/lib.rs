@@ -41,20 +41,35 @@ options:
 exit 0=发生改写, 1=透传, 2=参数错误
 ";
 
-/// `-delete` 要走的包装程序名：优先 `~/.local/bin/find-delete-run`（部署入口），
-/// 其次 `~/.local/bin/shims/find-delete-run`（argv0 硬链），再退回 PATH 同名程序。
-/// 原 `~/.agents/scripts/find-delete-run` 已随迁移退役，不再解析该路径。
-fn delete_run_program() -> String {
+/// `atools` 入口路径：优先 `~/.local/bin/atools`（部署入口），否则当前可执行文件。
+/// `-delete` 的退出码归一化在 `--exec` 进程内完成，不再有独立的 find-delete-run 入口。
+fn atools_program() -> String {
     let home = pathutil::home();
-    for cand in [
-        format!("{}/.local/bin/find-delete-run", home),
-        format!("{}/.local/bin/shims/find-delete-run", home),
-    ] {
-        if std::path::Path::new(&cand).exists() {
-            return cand;
-        }
+    let cand = format!("{}/.local/bin/atools", home);
+    if std::path::Path::new(&cand).exists() {
+        return cand;
     }
-    "find-delete-run".to_string()
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.to_str().map(|s| s.to_string()))
+        .unwrap_or_else(|| "atools".to_string())
+}
+
+fn has_delete(tokens: &[String]) -> bool {
+    tokens.iter().any(|t| t == "-delete")
+}
+
+/// `-delete` 的改写目标：`<atools> shim find-to-bfs --exec <find 参数...>`。
+/// 直接打 bfs 会丢 macOS find 的退出码语义，`--exec` 会跑归一化后再返回。
+fn delete_exec_argv(raw: &[String]) -> Vec<String> {
+    let mut v = vec![
+        atools_program(),
+        "shim".to_string(),
+        "find-to-bfs".to_string(),
+        "--exec".to_string(),
+    ];
+    v.extend(raw.iter().cloned());
+    v
 }
 
 /// -ok/-okdir 的 + 批量形式 bfs 不支持；返回 True 时应透传。
@@ -120,12 +135,9 @@ pub fn should_rewrite(tokens: &[String], from_args: bool, unquoted_meta: bool) -
     true
 }
 
-pub fn bfs_program(tokens: &[String]) -> String {
-    if tokens.iter().any(|t| t == "-delete") {
-        delete_run_program()
-    } else {
-        "bfs".to_string()
-    }
+/// bfs 程序名（`-delete` 的归一化由 `--exec` 路径在进程内完成）。
+pub fn bfs_program(_tokens: &[String]) -> String {
+    "bfs".to_string()
 }
 
 /// 把 find 参数转换为 bfs 参数（保留 find 的路径/表达式部分原样）。
@@ -197,12 +209,21 @@ pub fn rewrite_command(command: &str) -> String {
             continue;
         }
         let rest = &part[cmd_end..];
-        let program = shlex::quote(&bfs_program(&tokens));
         out.push_str(&part[..cmd_start]);
-        out.push_str(&format!(
-            "{} -S dfs -regextype findutils-default{}",
-            program, rest
-        ));
+        if has_delete(&tokens) {
+            // -delete 走 atools --exec（进程内归一化退出码），不用独立包装程序名。
+            out.push_str(&format!(
+                "{} shim find-to-bfs --exec{}",
+                shlex::quote(&atools_program()),
+                rest
+            ));
+        } else {
+            let program = shlex::quote(&bfs_program(&tokens));
+            out.push_str(&format!(
+                "{} -S dfs -regextype findutils-default{}",
+                program, rest
+            ));
+        }
         out.push_str(&sep);
         changed = true;
     }
@@ -301,6 +322,9 @@ pub fn run_cli(args: &[String]) -> i32 {
             }
             gnu_hint(&toks);
             let argv = bfs_args(&toks);
+            if has_delete(&toks) {
+                return delete_run::run_normalized(&argv[1..]);
+            }
             exec::execvp(&argv[0], &argv);
         }
         Mode::Args(mut raw) => {
@@ -308,12 +332,17 @@ pub fn run_cli(args: &[String]) -> i32 {
                 raw.remove(0);
             }
             let mut toks: Vec<String> = vec!["find".to_string()];
-            toks.extend(raw);
+            toks.extend(raw.iter().cloned());
             if !should_rewrite(&toks, true, false) {
                 return 1;
             }
             gnu_hint(&toks);
-            if let Ok(json) = serde_json::to_string(&bfs_args(&toks)) {
+            let out = if has_delete(&toks) {
+                delete_exec_argv(&raw)
+            } else {
+                bfs_args(&toks)
+            };
+            if let Ok(json) = serde_json::to_string(&out) {
                 println!("{}", json);
             }
             0

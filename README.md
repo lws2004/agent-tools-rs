@@ -5,7 +5,7 @@
 ## 用法
 
 ```
-atools shim find-to-bfs|grep-to-ugrep|find-delete-run|find|grep|egrep|fgrep [args...]
+atools shim find-to-bfs|grep-to-ugrep|find|grep|egrep|fgrep [args...]
 atools link-agent-skills [args...]
 atools hook lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell|runtime-choice|pre-bash|post-turn [args...]
 atools ctx-govern summary|compact|cycle|digest|verify [args...]
@@ -13,7 +13,7 @@ atools runtime-shim <bun|native> add|remove|list|check [args...]
 atools -h | --version
 ```
 
-以 `find` / `grep` / `egrep` / `fgrep` / `find-delete-run` 命名调用（argv0）等价于对应 shim 子命令。
+以 `find` / `grep` / `egrep` / `fgrep` 命名调用（argv0）等价于对应 shim 子命令。`-delete` 由 `find-to-bfs --exec` 进程内归一化退出码，无独立包装程序。
 
 ## 能力等价与性能
 
@@ -46,7 +46,7 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、
 - `~/.freehand/config.json` 的 `pre_bash` hook：`atools hook pre-bash`（合并 ctx-route + runtime-choice，一次进程；两个单入口仍保留可用）
 
 - `~/.freehand/config.json` 的 on_session_start / pre_bash / post_bash / post_turn 全部 hook
-- PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep` / `egrep` / `fgrep` / `find-delete-run`
+- PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep` / `egrep` / `fgrep`
 - `~/.local/bin/atools` 与 `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools link-agent-skills`）
 - `~/.agents/skills/bun-shim/scripts/{bun-shim,native-shim}.sh`（薄包装转发到 `atools runtime-shim bun|native`）
 - `~/.bash_profile` 的 `rtk-shim` 加载点（`FREEHAND_SESSION` 下 `eval "$(atools hook rtk-shell)"`）

@@ -12,3 +12,4 @@
 - [0008: 迁移收尾——删除原版实现，对拍转为行为回归](0008-migration-closeout.md)
 - [0009: 活跃链收缩——合并 hook 进程与去除薄包装](0009-active-chain-slimming.md)
 - [0010: find-delete-run 并入 find-to-bfs](0010-merge-find-delete-run.md)
+- [0011: 去掉 find-delete-run 独立入口，-delete 归一化并入 find-to-bfs --exec](0011-remove-find-delete-run-entry.md)

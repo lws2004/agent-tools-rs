@@ -1,14 +1,14 @@
 //! atools — 跨 agent 共享 shim 与 hook 的统一入口（单一二进制，argv0/子命令分发）。
 //!
 //! 用法:
-//!   atools shim find-to-bfs|grep-to-ugrep|find-delete-run|find|grep|egrep|fgrep [args...]
+//!   atools shim find-to-bfs|grep-to-ugrep|find|grep|egrep|fgrep [args...]
 //!   atools hook lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell|runtime-choice [args...]
 //!   atools fhctx <命令> [args...]
 //!   atools ctx-govern <summary|compact|cycle|digest|verify> [args...]
 //!   atools runtime-shim <bun|native> add|remove|list|check [args...]
 //!   atools -h | --help | --version
 //!
-//! argv0 分发: 以 find/grep/egrep/fgrep/find-delete-run 命名调用时等价对应 shim 子命令。
+//! argv0 分发: 以 find/grep/egrep/fgrep 命名调用时等价对应 shim 子命令。
 
 use at_core::pathutil;
 
@@ -18,7 +18,6 @@ fn shim_dispatch(name: &str, rest: &[String]) -> Option<i32> {
     match name {
         "find-to-bfs" => Some(find_to_bfs::run_cli(rest)),
         "grep-to-ugrep" => Some(grep_to_ugrep::run_cli(rest)),
-        "find-delete-run" => Some(find_to_bfs::delete_run::run(rest)),
         "find" | "grep" | "egrep" | "fgrep" => {
             let mut args: Vec<String> = vec!["--exec".to_string(), name.to_string()];
             args.extend(rest.iter().cloned());
@@ -133,7 +132,6 @@ usage: atools <group> <command> [args...]
 shim 命令（跨 agent 共享的 PATH 兼容层）:
   find-to-bfs      把 shell 命令里的 find 段等价改写为 bfs
   grep-to-ugrep    把 grep/egrep/fgrep 段等价改写为 ugrep
-  find-delete-run  执行 bfs 的 -delete 并对齐 macOS find 退出码
   find|grep|egrep|fgrep  argv0 兼容入口（等价 --exec 模式）
 
 共享工具:

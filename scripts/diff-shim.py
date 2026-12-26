@@ -59,7 +59,7 @@ EXPECTED_COMMANDS = [
         "cmd": "find . -type f -delete",
         "find": [
             0,
-            "<DELETE_RUN> -S dfs -regextype findutils-default . -type f -delete\n"
+            "<ATOOLS> shim find-to-bfs --exec . -type f -delete\n"
         ],
         "grep": [
             1,
@@ -964,11 +964,10 @@ EXPECTED_ARGS = [
         ],
         "rc": 0,
         "stdout": [
-            "<DELETE_RUN>",
-            "-S",
-            "dfs",
-            "-regextype",
-            "findutils-default",
+            "<ATOOLS>",
+            "shim",
+            "find-to-bfs",
+            "--exec",
             ".",
             "-type",
             "f",
@@ -1281,10 +1280,17 @@ EXPECTED_ARGS = [
 
 
 def norm_delete_run(text):
-    """`-delete` 的包装程序按部署环境解析（~/.local/bin/find-delete-run 可能不存在），
-    统一归一化为 <DELETE_RUN>，避免 golden 依赖本机部署状态。"""
-    text = re.sub(r"(?:[^\s\"'\[\],]*/)?find-delete-run", "<DELETE_RUN>", text)
+    """`-delete` 改写走 atools `--exec`：把 atools 路径归一化为 <ATOOLS>，
+    避免 golden 依赖本机部署状态。"""
+    text = re.sub(r"(?:[^\s\"'\[\],]*/)?atools(?=\s+shim\s+find-to-bfs)", "<ATOOLS>", text)
     return text
+
+
+def norm_argv(argv):
+    """--args 输出是 argv 数组：首元素为 atools 路径时归一化为 <ATOOLS>。"""
+    if argv and re.fullmatch(r"[^\s]*/atools", argv[0]):
+        return ["<ATOOLS>"] + argv[1:]
+    return argv
 
 
 def run(cmd):
@@ -1320,6 +1326,7 @@ def main():
                 failed += 1
                 print(f"FAIL --args json [{tool}] {name} {argv}: {e}")
                 continue
+            got_json = norm_argv(got_json)
             if got_json != want_out:
                 failed += 1
                 print(f"FAIL --args [{tool}] {name} {argv}\n  got ={got_json}\n  want={want_out}")
