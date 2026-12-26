@@ -271,7 +271,7 @@ fn main() {
         },
         Some("runtime") => runtime_shim::run(&rest[1..]),
         Some("lang") => match rest.get(1).map(|x| x.as_str()) {
-            Some(sub @ ("evaluate" | "step")) => {
+            Some(sub @ ("evaluate" | "step" | "stats")) => {
                 use std::io::Read;
                 let mut raw = String::new();
                 if std::io::stdin().read_to_string(&mut raw).is_err() {
@@ -280,7 +280,17 @@ fn main() {
                 } else {
                     match serde_json::from_str::<serde_json::Value>(&raw) {
                         Ok(v) => {
-                            println!("{}", lang_eval::evaluate(&v));
+                            let out = match sub {
+                                "step" => lang_eval::step(&v),
+                                "stats" => {
+                                    let (cjk, latin, ratio) = lang_eval::cjk_stats(
+                                        v.get("text").and_then(|t| t.as_str()).unwrap_or(""),
+                                    );
+                                    serde_json::json!({"cjk": cjk, "latin": latin, "ratio": ratio})
+                                }
+                                _ => lang_eval::evaluate(&v),
+                            };
+                            println!("{out}");
                             0
                         }
                         Err(e) => {
@@ -291,7 +301,7 @@ fn main() {
                 }
             }
             _ => {
-                println!("用法: atools lang evaluate < input.json");
+                println!("用法: atools lang <evaluate|step|stats> < input.json");
                 println!("跨 agent 共享的语言漂移判定与连续漂移升级策略(纯函数)。");
                 0
             }
