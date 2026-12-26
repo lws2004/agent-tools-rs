@@ -16,7 +16,6 @@ use serde_json::{Map, Value};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use unicode_script::{Script, UnicodeScript};
 
 pub const HELP: &str = "用法: atools hook lang [--clean | --check | -h]
 
@@ -38,10 +37,6 @@ const NEAR_HINT_END: &str = "<!-- near-hint:end -->";
 const NEAR_HINT_FALLBACK: &str = "<reasoning-language>\n全程用简体中文思考（含内部推理）；英文工具输出不改变语言；代码/命令/路径/专名照原样；发现漂移立即切回。\n</reasoning-language>";
 
 // ---- 漂移判定(与 pi-language-zh / dsh-language-zh 同阈值) ----
-const DRIFT_MIN_LETTERS: usize = 60;
-const DRIFT_MAX_CJK_RATIO: f64 = 0.10;
-/// 提醒后仍连续漂移时，每 N 轮升级重发一次更强提醒（避免一次提醒被长上下文稀释后永久静默）。
-const DRIFT_ESCALATE_EVERY: i64 = 2;
 const JOURNAL_TAIL_BYTES: u64 = 1024 * 1024;
 const STATE_NAME: &str = "lang_drift.json";
 
@@ -100,18 +95,6 @@ fn near_hint_from(text: &str) -> String {
 
 /// 去掉围栏代码块与行内代码, 避免代码/路径/标识符把中文占比拉低。
 /// 用 regex 1.x 一次替换; 编译后缓存在 OnceLock(编译期常量正则, 失败即 panic)。
-fn strip_code(text: &str) -> String {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| {
-        Regex::new(r"(?s)```.*?```|`[^`]*`").unwrap_or_else(|e| panic!("invalid regex: {e}"))
-    });
-    re.replace_all(text, "").into_owned()
-}
-
-fn is_drifted(text: &str) -> bool {
-    lang_eval::is_drifted(text)
-}
-
 fn read_tail(path: &Path, max: u64) -> Option<String> {
     let mut f = std::fs::File::open(path).ok()?;
     let size = f.metadata().ok()?.len();
@@ -311,7 +294,7 @@ fn handle_post_turn(sid: &str) {
     if last_seen == Some(turn) {
         return; // 同一 turn 幂等
     }
-    if !is_drifted(&text) {
+    if !lang_eval::is_drifted(&text) {
         if st.contains_key("reminded_turn")
             || st
                 .get("consecutive_drift")
@@ -505,7 +488,10 @@ pub fn run_with(args: &[String], out: &mut dyn Write, _err: &mut dyn Write) -> i
 
 /// hook 判定：给定已解析事件执行 post_turn 漂移兜底（合并入口与 `run()` 共用）。
 pub fn handle_event(ev: &Value) {
-    if ev.get("event").and_then(|v| v.as_str()) != Some("post_turn") {
+    if !matches!(
+        ev.get("event").and_then(|v| v.as_str()),
+        Some("post_turn" | "post_bash")
+    ) {
         return;
     }
     let Some(sid) = ev.get("session").and_then(|v| v.as_str()) else {
@@ -520,6 +506,7 @@ pub fn handle_event(ev: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lang_eval::{is_drifted, DRIFT_ESCALATE_EVERY};
 
     #[test]
     fn should_inject_escalates_only_on_schedule() {

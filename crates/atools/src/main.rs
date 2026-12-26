@@ -169,6 +169,17 @@ fn hook_post_turn(rest: &[String]) -> i32 {
     0
 }
 
+/// `atools hook post-bash`：合并入口（lang 漂移提前提醒 + output-ledger）。观察式，始终 exit 0。
+fn hook_post_bash(rest: &[String]) -> i32 {
+    let mut raw = String::new();
+    if std::io::Read::read_to_string(&mut std::io::stdin(), &mut raw).is_ok() {
+        if let Ok(ev) = serde_json::from_str::<serde_json::Value>(&raw) {
+            hook_lang::handle_event(&ev);
+        }
+    }
+    hook_output_ledger::run(rest)
+}
+
 fn print_help() {
     println!(
         "atools {VERSION} — 跨 agent 共享 shim 与 hook 的统一入口
@@ -293,6 +304,7 @@ fn main() {
                 print_help();
                 0
             }
+            Some("post-bash") => hook_post_bash(&rest[2..]),
             Some(name) => match hook_dispatch(name, &rest[2..]) {
                 Some(code) => code,
                 None => {
