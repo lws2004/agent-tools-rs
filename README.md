@@ -11,6 +11,7 @@ atools govern <summary|compact|cycle|digest|verify> [args...]
 atools runtime <bun|native> add|remove|list|check [args...]
 atools skills link [args...]
 atools fhctx <命令> [args...]
+atools ovm <recall|fts|remember|write|replace|check|read|cli> [args...]
 atools -h | --version
 ```
 
@@ -49,6 +50,7 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、
 - `~/.freehand/config.json` 的 on_session_start / pre_bash / post_bash / post_turn 全部 hook
 - PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep`
 - `~/.local/bin/atools` 与 `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools skills link`）
+- `~/.local/bin/ovm`（与 `atools` 硬链，argv0 `ovm` 分发；见 ADR 0014）
 - `~/.agents/skills/bun-shim/scripts/{bun-shim,native-shim}.sh`（薄包装转发到 `atools runtime bun|native`）
 - `~/.bash_profile` 的 `rtk-shim` 加载点（`FREEHAND_SESSION` 下 `eval "$(atools hook rtk-shell)"`）
 - `~/.freehand/config.json` 的 `post_turn` hook：`atools hook post-turn --apply`（合并 lang + ctx-govern，一次进程）
