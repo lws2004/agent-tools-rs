@@ -50,17 +50,16 @@ fn dispatch_ovm(rest: &[String]) -> i32 {
             );
             let status = std::process::Command::new("bash")
                 .arg(dir)
-                .args(rest)
+                .args(&rest[1..])
                 .status();
             status.map(|s| s.code().unwrap_or(1)).unwrap_or(1)
         }
-        "read" | "cli" | "ov" => {
-            let mut args: Vec<String> = Vec::new();
-            if cmd == "read" {
-                args.push("read".to_string());
-            }
-            args.extend(rest.iter().cloned());
-            let status = std::process::Command::new("ov").args(&args).status();
+        "read" => {
+            let status = std::process::Command::new("ov").args(rest).status();
+            status.map(|s| s.code().unwrap_or(1)).unwrap_or(1)
+        }
+        "cli" | "ov" => {
+            let status = std::process::Command::new("ov").args(&rest[1..]).status();
             status.map(|s| s.code().unwrap_or(1)).unwrap_or(1)
         }
         "search" | "ls" | "tree" | "rm" | "del" | "delete" | "mv" | "rename" | "cp" | "stat"
@@ -68,9 +67,7 @@ fn dispatch_ovm(rest: &[String]) -> i32 {
         | "mcps" | "attr" | "attrs" | "acl" | "get" | "abstract" | "overview" | "mkdir"
         | "set-tags" | "add-resource" | "add-skill" | "status" | "health" | "config"
         | "language" | "lang" | "tui" => {
-            let mut args = vec![cmd.to_string()];
-            args.extend(rest.iter().cloned());
-            let status = std::process::Command::new("ov").args(&args).status();
+            let status = std::process::Command::new("ov").args(rest).status();
             status.map(|s| s.code().unwrap_or(1)).unwrap_or(1)
         }
         _ => ovm::run(rest),

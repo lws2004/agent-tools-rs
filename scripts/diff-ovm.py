@@ -56,6 +56,13 @@ def main():
         if r.returncode != 2:
             print("FAIL unknown-cmd rc", file=sys.stderr)
             ok = False
+        # argv0 硬链入口的透传不得重复拼子命令名
+        for sub, target in (("read", "viking://user/default/memories/bench_qwen4_scratch/OVZQTEST.md"),
+                            ("ls", "viking://user/default/memories/bench_qwen4_scratch")):
+            r = run([BIN, "ovm", sub, target])
+            if "read read" in r.stdout or "ls ls" in r.stdout or r.returncode != 0:
+                print(f"FAIL argv0 passthrough {sub}", file=sys.stderr)
+                ok = False
     print("ovm diff: ok" if ok else "ovm diff: FAILED")
     return 0 if ok else 1
 
