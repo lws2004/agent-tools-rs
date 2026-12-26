@@ -206,8 +206,10 @@ CASES = [
     ("python3 - <<'PY'\np = " + repr(SMALL_FILE) + "\ns = open(p).read()\nfor line in s.splitlines():\n    print(line)\nPY", 'BLOCK'),
     ("python3 - <<'PY'\nfrom pathlib import Path\ns = Path(" + repr(SMALL_FILE) + ").read_text()\nprint(s[:10])\nPY", 'ALLOW'),
     ("python3 - <<'PY'\nimport json,sys\nprint(json.dumps({'a': 'x' * 100000}))\nPY", 'ALLOW'),
+    ("curl -s --max-time 2 https://example.com/health | head -c 300", 'ALLOW'),
+    ("nl -ba README.md | sed -n '44,65p' | head -30", 'ALLOW'),
+    ("git diff README.md | head -80", 'ALLOW'),
 ]
-
 
 # Rust 版新增护栏：内联 JS 与 Python 同口径判定（原版 Python 基线仍放行）。
 NEW_BEHAVIOR = [

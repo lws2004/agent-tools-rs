@@ -212,17 +212,17 @@ def test_lang():
 
 
 def test_combined_entries():
-    """合并入口：pre-bash = ctx-route→runtime-choice，post-turn = lang→ctx-govern（一次进程）。"""
+    """合并入口：pre-bash = ctx-route，post-turn = lang→ctx-govern（一次进程）。"""
     failed = 0
     home = Path(tempfile.mkdtemp(prefix="fh-combined-"))
     try:
         # 1) pre-bash：与单入口同样的事件序列逐一对比
         for label, ev, want_rc in (
             ("plain allow", {"session": "c1", "cwd": "/tmp", "command": "ls -la"}, 0),
-            ("python inline", {"session": "c1", "cwd": "/tmp", "command": "python3 -c 'print(1+1)'"}, 2),
+            ("python inline", {"session": "c1", "cwd": "/tmp", "command": "python3 -c 'print(1+1)'"}, 0),
             ("git log", {"session": "c1", "cwd": "/tmp", "command": "git log"}, 2),
             ("empty command", {"session": "c1", "cwd": "/tmp", "command": ""}, 0),
-            ("invalid session", {"session": "../x", "cwd": "/tmp", "command": "python3 -c 'print(1)'"}, 2),
+            ("invalid session", {"session": "../x", "cwd": "/tmp", "command": "git log"}, 2),
         ):
             env = base_env(home)
             payload = json.dumps(ev)

@@ -98,6 +98,7 @@ static BOUNDED_COMMANDS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
 static NARROWING: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     vec![
         re::compile(r"\|\s*(head|tail|less|more)\b"),
+        re::compile(r"\|\s*sed\s+-n\s+[0-9]+(?:,[0-9]+)?p\b"),
         re::compile(r"\|\s*wc\b[^|]*$"),
         re::compile(r"(--jq|--query|\|\s*jq)\b(?!.*?(?:content|body|base64|tostring|@json))"),
         re::compile(r"(^|\s|&&|;)\s*wc\s+-[lwc]"),
@@ -588,7 +589,8 @@ pub fn reason_for(command: &str, depth: usize, session: Option<&str>) -> Option<
                 return Some(nested);
             }
         }
-        if curl_wget_match(&segment) && !is_safe_curl_wget(&segment) {
+        let bounded_pipe = NARROWING.iter().any(|p| re::is_match(p, &segment));
+        if curl_wget_match(&segment) && !bounded_pipe && !is_safe_curl_wget(&segment) {
             return Some(format!("网络响应体无界。{}", suggestion_for(&segment)));
         }
         if is_flooding(&segment, cwd_opt.as_deref(), session) {

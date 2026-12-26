@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""行为回归：atools hook runtime-choice 的拦截契约。
+"""行为回归：atools hook runtime-choice 单入口契约（活跃 pre-bash 已移除该拦截）。
 
-原版 Python 已退役，本脚本只断言 Rust 实现的行为（rc / stderr 文案），
-不再依赖任何原版脚本：换道判据保守（仅拦顺手内联 Python），
-确需 Python 走 uv run python，且不再有 FH_ALLOW_PYTHON_INLINE 逃逸开关。
+原版 Python 已退役，本脚本只断言 Rust 单入口的行为（rc / stderr 文案）。
 用法: diff-runtime-choice.py [--rust-bin PATH]
 退出码: 0 全部通过 / 1 有失败
 """

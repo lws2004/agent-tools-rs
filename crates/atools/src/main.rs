@@ -96,14 +96,12 @@ fn hook_dispatch(name: &str, rest: &[String]) -> Option<i32> {
     }
 }
 
-/// `atools hook pre-bash`：一次进程完成原 ctx-route + runtime-choice 两段 pre_bash 判定。
-///
-/// 语义对齐 freehand 的顺序执行：ctx-route 先判，命中即拦（并保留其台账/试探副作用）；
-/// 未命中再判 runtime-choice。两端各自的 `--check` / `--help` 参数不接受，误传即报错。
+/// `atools hook pre-bash`：一次进程完成 ctx-route 判定（已移除顺手内联 Python 改道）。
+/// `--check` / `--help` 参数不接受，误传即报错。
 fn hook_pre_bash(rest: &[String]) -> i32 {
     if matches!(rest.first().map(|s| s.as_str()), Some("-h" | "--help")) {
         println!("用法: atools hook pre-bash");
-        println!("Freehand pre_bash 合并入口：等价 ctx-route + runtime-choice（先 ctx-route 后 runtime-choice）。");
+        println!("Freehand pre_bash 合并入口：等价 ctx-route。");
         println!("从 stdin 读 JSON 事件；exit 0 放行，exit 2 拦截（stderr 为模型可见理由）。");
         return 0;
     }
@@ -131,10 +129,6 @@ fn hook_pre_bash(rest: &[String]) -> i32 {
         .and_then(|v| v.as_str())
         .filter(|s| at_core::pathutil::valid_session_id(s));
     if let Some(reason) = hook_ctx_route::verdict(command, session) {
-        eprintln!("{reason}");
-        return 2;
-    }
-    if let Some(reason) = hook_runtime_choice::verdict(command) {
         eprintln!("{reason}");
         return 2;
     }
@@ -185,7 +179,7 @@ shim  PATH 兼容层（find/grep 家族等价改写为 bfs/ugrep）:
   无模式旗标默认 --exec（等价 argv0 find/grep；egrep/fgrep 交回系统原生命令）
 
 hook  freehand 会话 hook（配置入口在前，单段为底层/诊断）:
-  hook pre-bash             pre_bash 合并入口（ctx-route + runtime-choice，一次进程）
+  hook pre-bash             pre_bash 入口（ctx-route，一次进程）
   hook post-turn [--apply]  post_turn 合并入口（lang + ctx-govern，一次进程）
   hook lang|skill-autolink|output-ledger|ctx-route|runtime-choice|rtk-shell|ctx-govern
                             单段底层入口（诊断与回归用）

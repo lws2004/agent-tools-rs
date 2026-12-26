@@ -19,7 +19,7 @@ atools -h | --version
 
 ## 能力等价与性能
 
-原版 Python/shell 实现已随迁移退役；`scripts/diff-*.py` 已转为不依赖原版的行为回归（185 条 shim、154 条 ctx-route、29 条 ctx-govern、29 条 runtime-shim、18 条 rtk-shell、37 条 fhctx、13 条 runtime-choice、全部 hook 场景），断言锁定契约与新增护栏（如 `--check` 只读、二进制文件直读拦截、JS 内联脚本无界输出拦截）；
+原版 Python/shell 实现已随迁移退役；`scripts/diff-*.py` 已转为不依赖原版的行为回归（185 条 shim、157 条 ctx-route、29 条 ctx-govern、29 条 runtime-shim、18 条 rtk-shell、37 条 fhctx、13 条 runtime-choice、全部 hook 场景），断言锁定契约与新增护栏（如 `--check` 只读、二进制文件直读拦截、JS 内联脚本无界输出拦截）；
 release 版中位耗时（macOS arm64，本机实测）：
 
 | 命令 | 迁移前（原版，历史记录） | Rust | 加速 |
@@ -45,7 +45,7 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、
 已由本工作区承接并生效的入口：
 
 - `~/.local/bin/fhctx`（与 `atools` 硬链、argv0 直分发，替代原 404 行 bash 脚本；见 ADR 0006）
-- `~/.freehand/config.json` 的 hook：`pre-bash`（ctx-route + runtime-choice）与 `post-turn --apply`（lang + ctx-govern），均一次进程完成
+- `~/.freehand/config.json` 的 hook：`pre-bash`（ctx-route）与 `post-turn --apply`（lang + ctx-govern），均一次进程完成
 - PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep`
 - `~/.local/bin/atools` 与 `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools skills link`）
 - `~/.local/bin/ovm`（与 `atools` 硬链，argv0 `ovm` 分发；见 ADR 0014；`check` 仍委托 `ov-check.sh`）
