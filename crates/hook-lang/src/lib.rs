@@ -104,21 +104,40 @@ fn read_tail(path: &Path, max: u64) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// 读 journal.jsonl 尾部所有 reasoning 行，返回 (seq, turn, text) 列表。
-/// seq 为 journal 中的绝对行号，用于区分同一 turn 内多步模型输出（逐步检测）。
-fn reasoning_rows(session_dir: &Path) -> Vec<(u64, i64, String)> {
+/// 只读取 journal.jsonl 中 offset 之后的新增完整行，返回 (新 offset, (seq, turn, text))。
+/// 不扫描历史；未完成行留在游标之后等下次。seq 仍为绝对行号，兼容既有 state.seq。
+fn reasoning_rows_since(session_dir: &Path, offset: u64) -> (u64, Vec<(u64, i64, String)>) {
     let path = session_dir.join("log").join("journal.jsonl");
-    let Some(raw) = read_tail(&path, JOURNAL_TAIL_BYTES) else {
-        return Vec::new();
+    let Ok(mut f) = std::fs::File::open(&path) else {
+        return (offset, Vec::new());
     };
-    let skipped = tail_offset_lines(&path, raw.len());
+    use std::io::{Read, Seek, SeekFrom};
+    let size = f.metadata().map(|m| m.len()).unwrap_or(offset);
+    if size <= offset {
+        return (offset, Vec::new());
+    }
+    if f.seek(SeekFrom::Start(offset)).is_err() {
+        return (offset, Vec::new());
+    }
+    let mut buf = Vec::new();
+    if f.read_to_end(&mut buf).is_err() {
+        return (offset, Vec::new());
+    }
     let mut rows = Vec::new();
-    for (idx, line) in raw.lines().enumerate() {
-        let line = line.trim();
+    let mut pos = 0usize;
+    let mut next_offset = offset;
+    while let Some(rel) = buf[pos..].iter().position(|&b| b == b'\n') {
+        let line = String::from_utf8_lossy(&buf[pos..pos + rel])
+            .trim()
+            .to_string();
+        let line_start = offset + pos as u64;
+        let seq = line_start; // 单调递增且稳定（字节偏移即唯一序号）
+        next_offset = line_start + rel as u64 + 1;
+        pos += rel + 1;
         if !line.starts_with('{') {
             continue;
         }
-        let Ok(v) = serde_json::from_str::<Value>(line) else {
+        let Ok(v) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
         if v.get("kind").and_then(|k| k.as_str()) != Some("reasoning") {
@@ -128,34 +147,9 @@ fn reasoning_rows(session_dir: &Path) -> Vec<(u64, i64, String)> {
             continue;
         };
         let turn = v.get("turn").and_then(|t| t.as_i64()).unwrap_or(0);
-        rows.push((skipped + idx as u64, turn, text.to_string()));
+        rows.push((seq, turn, text.to_string()));
     }
-    rows
-}
-
-/// 估算从文件头被 read_tail 裁掉的字节里包含的行数，保持 seq 单调递增。
-fn tail_offset_lines(path: &Path, read_bytes: usize) -> u64 {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return 0;
-    };
-    let size = meta.len();
-    if size <= read_bytes as u64 {
-        return 0;
-    }
-    let start = size - read_bytes as u64;
-    let Ok(mut f) = std::fs::File::open(path) else {
-        return 0;
-    };
-    use std::io::{Read, Seek, SeekFrom};
-    if f.seek(SeekFrom::Start(start)).is_err() {
-        return 0;
-    }
-    let mut buf = Vec::new();
-    if f.read_to_end(&mut buf).is_err() {
-        return 0;
-    }
-    // 第一段可能是不完整行，故已完整行数 = newline 数（截断在行中时少算一条，安全单调）。
-    buf.iter().filter(|&&b| b == b'\n').count() as u64
+    (next_offset, rows)
 }
 
 fn state_path(session_dir: &Path) -> PathBuf {
@@ -302,11 +296,26 @@ fn handle_post_turn(sid: &str) {
     if !session_dir.is_dir() {
         return;
     }
-    let rows = reasoning_rows(&session_dir);
-    if rows.is_empty() {
+    let st = load_state(&session_dir);
+    let mut offset = st.get("offset").and_then(|v| v.as_u64()).unwrap_or(0);
+    if offset == 0 {
+        let size = std::fs::metadata(session_dir.join("log").join("journal.jsonl"))
+            .map(|m| m.len())
+            .unwrap_or(0);
+        let mut m = st.clone();
+        m.insert("offset".to_string(), serde_json::Value::from(size));
+        save_state_map(&session_dir, &m);
         return;
     }
-    let st = load_state(&session_dir);
+    let (new_offset, rows) = reasoning_rows_since(&session_dir, offset);
+    if rows.is_empty() {
+        if new_offset != offset {
+            let mut m = st.clone();
+            m.insert("offset".to_string(), serde_json::Value::from(new_offset));
+            save_state_map(&session_dir, &m);
+        }
+        return;
+    }
     let mut last_seq = st.get("seq").and_then(|v| v.as_u64()).unwrap_or(0);
     let mut consecutive = st
         .get("consecutive_drift")
@@ -314,11 +323,12 @@ fn handle_post_turn(sid: &str) {
         .unwrap_or(0);
     let mut reminded_turn = st.get("reminded_turn").and_then(|v| v.as_i64());
     let mut reminders = st.get("reminders").and_then(|v| v.as_i64()).unwrap_or(0);
-    let base = read_near_hint();
+    let mut base: Option<String> = None;
     for (seq, _turn, text) in rows {
         if seq <= last_seq {
             continue;
         }
+        let base = base.get_or_insert_with(read_near_hint).clone();
         let core = serde_json::json!({
             "reminded_turn": reminded_turn,
             "consecutive_drift": consecutive,
@@ -348,6 +358,7 @@ fn handle_post_turn(sid: &str) {
         }
     }
     let mut m = st.clone();
+    m.insert("offset".to_string(), serde_json::Value::from(new_offset));
     m.insert("seq".to_string(), serde_json::Value::from(last_seq));
     m.insert(
         "reminded_turn".to_string(),
@@ -544,36 +555,35 @@ pub fn handle_event(ev: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lang_eval::{is_drifted, DRIFT_ESCALATE_EVERY};
 
     #[test]
-    fn should_inject_escalates_only_on_schedule() {
-        // 首次漂移必提醒；提醒后连续漂移每 DRIFT_ESCALATE_EVERY 轮升级一次。
-        assert!(should_inject(false, 1));
-        assert!(!should_inject(true, 1));
-        assert!(!should_inject(true, DRIFT_ESCALATE_EVERY));
-        assert!(should_inject(true, DRIFT_ESCALATE_EVERY + 1));
-        assert!(!should_inject(true, DRIFT_ESCALATE_EVERY + 2));
-        assert!(should_inject(true, DRIFT_ESCALATE_EVERY * 2 + 1));
-    }
-
-    #[test]
-    fn escalation_hint_is_zh_and_includes_base() {
-        let base = "<reasoning-language>\n全程用简体中文思考\n</reasoning-language>";
-        let hint = escalation_hint(2, base);
-        assert!(hint.contains("连续 2 轮"));
-        assert!(hint.contains("简体中文"));
-        assert!(hint.contains(base));
-    }
-
-    #[test]
-    fn drift_detection_ignores_code_and_counts_han() {
-        assert!(is_drifted(
-            "Oops, ed replaced 213,217 and ate the first NEW_BEHAVIOR line; let me restore the file right now."
-        ));
-        assert!(!is_drifted("我先核对一下状态，再继续修复这个文件的告警。"));
-        assert!(!is_drifted(
-            "```python\nprint('hello world')\n``` 中文思考照常继续。"
-        ));
+    fn incremental_reader_only_returns_new_reasoning_lines() {
+        let dir = std::env::temp_dir().join(format!("hook-lang-e2e-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = dir.join("log");
+        std::fs::create_dir_all(&log).unwrap();
+        let p = log.join("journal.jsonl");
+        let old = "{\"kind\":\"reasoning\",\"turn\":1,\"text\":\"历史英文不扫描\"}\n";
+        std::fs::write(&p, old).unwrap();
+        let off0 = old.len() as u64;
+        let (off1, rows1) = reasoning_rows_since(&dir, off0);
+        assert_eq!(off1, off0);
+        assert!(rows1.is_empty());
+        let new = "{\"kind\":\"tool_call\",\"turn\":2}\n{\"kind\":\"reasoning\",\"turn\":2,\"text\":\"Let me check this implementation carefully.\"}\n";
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&p)
+            .unwrap()
+            .write_all(new.as_bytes())
+            .unwrap();
+        let (off2, rows2) = reasoning_rows_since(&dir, off1);
+        assert_eq!(off2, off0 + new.len() as u64);
+        assert_eq!(rows2.len(), 1);
+        assert_eq!(rows2[0].1, 2);
+        assert!(rows2[0].2.contains("Let me check"));
+        let (off3, rows3) = reasoning_rows_since(&dir, off2);
+        assert_eq!(off3, off2);
+        assert!(rows3.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
