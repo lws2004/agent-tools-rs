@@ -36,6 +36,7 @@ const NEAR_HINT_FALLBACK: &str = "<reasoning-language>\n全程用简体中文思
 
 // ---- 漂移判定(与 pi-language-zh / dsh-language-zh 同阈值) ----
 const STATE_NAME: &str = "lang_drift.json";
+const PENDING_NAME: &str = "lang_reminder.pending";
 
 fn home() -> String {
     pathutil::home()
@@ -197,6 +198,41 @@ fn reminder_item(items: &[Value], text: &str) -> Value {
 }
 
 /// 往 transcript.json 末尾追加中文提醒(末尾已是同文提醒时不重复)。返回是否注入。
+
+/// Freehand 是否装了本地 `append_note` 桥补丁：有桥则写待注入文件，由 Freehand
+/// 在下一次请求前以内部 developer note 注入；无桥退回 transcript 编辑注入。
+fn note_bridge_installed() -> bool {
+    const MARKER: &str = "[local-lang-append-note-v1]";
+    let home = PathBuf::from(home());
+    let mut candidates = vec![
+        home.join(".local/share/uv/tools/freehand-ai/lib/python3.15/site-packages/freehand/runtime/agent.py"),
+        PathBuf::from(
+            "/Applications/Freehand.app/Contents/Resources/freehand/_internal/freehand/runtime/agent.py",
+        ),
+    ];
+    let lib = home.join(".local/share/uv/tools/freehand-ai/lib");
+    if let Ok(rd) = std::fs::read_dir(&lib) {
+        for ent in rd.flatten() {
+            candidates.push(ent.path().join("site-packages/freehand/runtime/agent.py"));
+        }
+    }
+    candidates.iter().any(|p| {
+        std::fs::read_to_string(p)
+            .map(|t| t.contains(MARKER))
+            .unwrap_or(false)
+    })
+}
+
+/// 写待注入提醒（append_note 桥消费后删除）。
+fn queue_reminder(session_dir: &Path, hint: &str) -> bool {
+    let dir = session_dir.join(".state");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return false;
+    }
+    let body = format!("<system-reminder>\n{}\n</system-reminder>\n", hint);
+    std::fs::write(dir.join(PENDING_NAME), body).is_ok()
+}
+
 fn inject_reminder(session_dir: &Path, hint: &str) -> bool {
     let p = session_dir.join("transcript.json");
     let Ok(raw) = std::fs::read_to_string(&p) else {
@@ -303,7 +339,12 @@ fn handle_post_turn(sid: &str) {
         reminders = res["state"]["reminders"].as_i64().unwrap_or(0);
         if res["inject"].as_bool() == Some(true) {
             let hint = res["text"].as_str().unwrap_or(&base);
-            if inject_reminder(&session_dir, hint) {
+            let injected = if note_bridge_installed() {
+                queue_reminder(&session_dir, hint)
+            } else {
+                inject_reminder(&session_dir, hint)
+            };
+            if injected {
                 reminded_turn = Some(seq as i64);
                 consecutive = res["state"]["consecutive_drift"].as_i64().unwrap_or(0);
                 reminders = res["state"]["reminders"].as_i64().unwrap_or(0);
