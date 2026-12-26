@@ -12,7 +12,7 @@ use unicode_script::{Script, UnicodeScript};
 
 pub const DRIFT_MIN_LETTERS: usize = 60;
 pub const DRIFT_MAX_CJK_RATIO: f64 = 0.10;
-pub const DRIFT_ESCALATE_EVERY: i64 = 2;
+pub const DRIFT_ESCALATE_EVERY: i64 = 6;
 
 pub fn strip_code(text: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -48,9 +48,7 @@ pub fn reminder_text(turns: i64, base: &str) -> String {
     if turns <= 1 {
         base.to_string()
     } else {
-        format!(
-            "【连续 {turns} 轮检测到英文思考漂移】请立即停止英文内部推理，全程用简体中文思考并回复；这是自动提醒，无需人工打断。\n{base}"
-        )
+        format!("【连续 {turns} 步英文思考漂移】请立即用简体中文继续推理。\n{base}")
     }
 }
 
@@ -160,7 +158,7 @@ mod tests {
     fn escalation_and_reset() {
         let mut st = json!({});
         let mut injected = vec![];
-        for turn in 1..=4 {
+        for turn in 1..=7 {
             let r = evaluate(
                 &json!({"turn": turn, "reasoning": DRIFT, "base_hint": "中文", "state": st}),
             );
@@ -170,12 +168,12 @@ mod tests {
             }
             st = r["state"].clone();
         }
-        assert_eq!(injected, vec![1, 3]);
-        let r = evaluate(&json!({"turn": 5, "reasoning": OK, "base_hint": "中文", "state": st}));
+        assert_eq!(injected, vec![1, 7]);
+        let r = evaluate(&json!({"turn": 8, "reasoning": OK, "base_hint": "中文", "state": st}));
         assert_eq!(r["reset"], true);
         assert_eq!(r["state"]["reminded_turn"], Value::Null);
         st = r["state"].clone();
-        let r = evaluate(&json!({"turn": 6, "reasoning": DRIFT, "base_hint": "中文", "state": st}));
+        let r = evaluate(&json!({"turn": 9, "reasoning": DRIFT, "base_hint": "中文", "state": st}));
         assert_eq!(r["inject"], true);
         assert_eq!(r["state"]["reminders"], 1);
     }
@@ -184,7 +182,7 @@ mod tests {
     fn step_is_incremental_and_idempotent() {
         let mut st = json!({});
         let mut injected = vec![];
-        for i in 1..=4 {
+        for i in 1..=7 {
             let r = step(&json!({"reasoning": DRIFT, "base_hint": "中文", "state": st}));
             assert_eq!(r["state"]["turn"], i);
             if r["inject"] == true {
@@ -192,7 +190,7 @@ mod tests {
             }
             st = r["state"].clone();
         }
-        assert_eq!(injected, vec![1, 3]);
+        assert_eq!(injected, vec![1, 7]);
         let r = step(&json!({"reasoning": OK, "base_hint": "中文", "state": st}));
         assert_eq!(r["reset"], true);
     }
