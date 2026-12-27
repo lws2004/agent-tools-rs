@@ -25,6 +25,12 @@ pub struct Rewrite {
 }
 
 #[allow(unused_variables)]
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(
+    clippy::cognitive_complexity,
+    clippy::excessive_nesting,
+    clippy::too_many_lines
+)]
 pub fn rewrite(
     original_items: Vec<Value>,
     args: &GovArgs,

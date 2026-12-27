@@ -62,6 +62,8 @@ macro_rules! log_debug {
     }};
 }
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::excessive_nesting)]
 pub(super) fn maybe_digest(
     args: &PostTurnArgs,
     dbg: &Option<String>,

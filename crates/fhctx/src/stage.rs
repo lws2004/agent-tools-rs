@@ -47,6 +47,8 @@ pub(super) fn metadata_mtime(p: &Path) -> u64 {
         .unwrap_or(0)
 }
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::excessive_nesting)]
 pub(super) fn stage_external_file(path: &str) -> String {
     if !path.starts_with('/') || path.starts_with("/Users/lanws/") {
         return path.to_string();

@@ -230,6 +230,8 @@ ovm OpenViking 记忆统一入口:
     );
 }
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::too_many_lines)]
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
     let prog = argv

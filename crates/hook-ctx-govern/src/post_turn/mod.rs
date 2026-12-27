@@ -26,6 +26,8 @@ macro_rules! log_debug {
 use std::fs;
 use std::path::Path;
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::too_many_lines)]
 fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
     let dbg = args.debug_log.clone();
     let status = event.get("status").and_then(Value::as_str).unwrap_or("");

@@ -103,6 +103,8 @@ pub struct CompactResult {
     pub obs_shape_counts: Vec<(String, i64)>,
     pub obs_action_counts: Vec<(String, i64)>,
 }
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::too_many_lines)]
 pub fn compact_data(
     data: &mut Value,
     args: &GovArgs,

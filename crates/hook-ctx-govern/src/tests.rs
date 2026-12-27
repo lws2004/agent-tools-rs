@@ -241,6 +241,8 @@ fn outputs_items(n: usize, text: &str) -> Vec<Value> {
 }
 
 #[test]
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::too_many_lines)]
 fn threshold_edge_cases_match_python() {
     let dir = unique_dir("edges");
     let state = dir.join("state.json");

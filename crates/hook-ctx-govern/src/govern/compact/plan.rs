@@ -27,6 +27,8 @@ pub struct Plan {
     pub obs_total_tokens: i64,
 }
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::excessive_nesting, clippy::too_many_lines)]
 pub fn scan(
     items: &[Value],
     args: &GovArgs,

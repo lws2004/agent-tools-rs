@@ -40,124 +40,181 @@ fn is_ws(ch: char) -> bool {
 /// 等价于 `shlex.split(s, posix=True, comments=False)`。
 pub fn split(s: &str) -> Result<Vec<String>, ShlexError> {
     let chars: Vec<char> = s.chars().collect();
-    let n = chars.len();
+    let mut lx = Lexer {
+        chars: &chars,
+        i: 0,
+        token: String::new(),
+        quoted: false,
+    };
     let mut out: Vec<String> = Vec::new();
-    let mut i = 0usize;
-    while i < n {
-        while i < n && is_ws(chars[i]) {
-            i += 1;
-        }
-        if i >= n {
+    while lx.i < lx.chars.len() {
+        lx.skip_ws();
+        if lx.i >= lx.chars.len() {
             break;
         }
-        let mut token = String::new();
-        let mut quoted = false;
+        lx.token.clear();
+        lx.quoted = false;
         let mut mode = Mode::Ws;
-        loop {
-            let ch = if i < n { Some(chars[i]) } else { None };
-            match mode {
-                Mode::Ws => match ch {
-                    None => break,
-                    Some(c) if is_ws(c) => {
-                        i += 1;
-                    }
-                    Some('\\') => {
-                        mode = Mode::Esc(Escaped::Word);
-                        i += 1;
-                    }
-                    Some('\'') => {
-                        mode = Mode::Single;
-                        i += 1;
-                    }
-                    Some('"') => {
-                        mode = Mode::Double;
-                        i += 1;
-                    }
-                    Some(c) => {
-                        token.push(c);
-                        mode = Mode::Word;
-                        i += 1;
-                    }
-                },
-                Mode::Single => {
-                    quoted = true;
-                    match ch {
-                        None => return Err(ShlexError::NoClosingQuotation),
-                        Some('\'') => {
-                            mode = Mode::Word;
-                            i += 1;
-                        }
-                        Some(c) => {
-                            token.push(c);
-                            i += 1;
-                        }
-                    }
-                }
-                Mode::Double => {
-                    quoted = true;
-                    match ch {
-                        None => return Err(ShlexError::NoClosingQuotation),
-                        Some('"') => {
-                            mode = Mode::Word;
-                            i += 1;
-                        }
-                        Some('\\') => {
-                            mode = Mode::Esc(Escaped::Double);
-                            i += 1;
-                        }
-                        Some(c) => {
-                            token.push(c);
-                            i += 1;
-                        }
-                    }
-                }
-                Mode::Esc(esc) => match ch {
-                    None => return Err(ShlexError::NoEscapedCharacter),
-                    Some(c) => {
-                        let in_quotes = matches!(esc, Escaped::Double);
-                        let quote_char = match esc {
-                            Escaped::Double => '"',
-                            Escaped::Word => '\0',
-                        };
-                        // CPython: 引号内只有引号本身与转义符可被转义，其余保留反斜杠。
-                        if in_quotes && c != '\\' && c != quote_char {
-                            token.push('\\');
-                        }
-                        token.push(c);
-                        mode = match esc {
-                            Escaped::Word => Mode::Word,
-                            Escaped::Double => Mode::Double,
-                        };
-                        i += 1;
-                    }
-                },
-                Mode::Word => match ch {
-                    None => break,
-                    Some(c) if is_ws(c) => break,
-                    Some('\'') => {
-                        mode = Mode::Single;
-                        i += 1;
-                    }
-                    Some('"') => {
-                        mode = Mode::Double;
-                        i += 1;
-                    }
-                    Some('\\') => {
-                        mode = Mode::Esc(Escaped::Word);
-                        i += 1;
-                    }
-                    Some(c) => {
-                        token.push(c);
-                        i += 1;
-                    }
-                },
-            }
-        }
-        if !token.is_empty() || quoted {
-            out.push(token);
+        while lx.step(&mut mode)? {}
+        if !lx.token.is_empty() || lx.quoted {
+            out.push(std::mem::take(&mut lx.token));
         }
     }
     Ok(out)
+}
+
+/// CPython `shlex.read_token` 状态机的游标与当前 token 缓冲。
+struct Lexer<'a> {
+    chars: &'a [char],
+    i: usize,
+    token: String,
+    quoted: bool,
+}
+
+impl Lexer<'_> {
+    fn peek(&self) -> Option<char> {
+        self.chars.get(self.i).copied()
+    }
+
+    fn advance(&mut self) {
+        self.i += 1;
+    }
+
+    fn skip_ws(&mut self) {
+        while matches!(self.peek(), Some(c) if is_ws(c)) {
+            self.advance();
+        }
+    }
+
+    /// 按当前 mode 消费一个字符；返回 false 表示当前 token 结束。
+    fn step(&mut self, mode: &mut Mode) -> Result<bool, ShlexError> {
+        match *mode {
+            Mode::Ws => Ok(self.step_ws(mode)),
+            Mode::Single => self.step_single(mode),
+            Mode::Double => self.step_double(mode),
+            Mode::Esc(esc) => self.step_esc(esc, mode),
+            Mode::Word => Ok(self.step_word(mode)),
+        }
+    }
+
+    fn step_ws(&mut self, mode: &mut Mode) -> bool {
+        match self.peek() {
+            None => false,
+            Some(c) if is_ws(c) => {
+                self.advance();
+                true
+            }
+            Some('\\') => {
+                *mode = Mode::Esc(Escaped::Word);
+                self.advance();
+                true
+            }
+            Some('\'') => {
+                *mode = Mode::Single;
+                self.advance();
+                true
+            }
+            Some('"') => {
+                *mode = Mode::Double;
+                self.advance();
+                true
+            }
+            Some(c) => {
+                self.token.push(c);
+                *mode = Mode::Word;
+                self.advance();
+                true
+            }
+        }
+    }
+
+    fn step_single(&mut self, mode: &mut Mode) -> Result<bool, ShlexError> {
+        self.quoted = true;
+        match self.peek() {
+            None => Err(ShlexError::NoClosingQuotation),
+            Some('\'') => {
+                *mode = Mode::Word;
+                self.advance();
+                Ok(true)
+            }
+            Some(c) => {
+                self.token.push(c);
+                self.advance();
+                Ok(true)
+            }
+        }
+    }
+
+    fn step_double(&mut self, mode: &mut Mode) -> Result<bool, ShlexError> {
+        self.quoted = true;
+        match self.peek() {
+            None => Err(ShlexError::NoClosingQuotation),
+            Some('"') => {
+                *mode = Mode::Word;
+                self.advance();
+                Ok(true)
+            }
+            Some('\\') => {
+                *mode = Mode::Esc(Escaped::Double);
+                self.advance();
+                Ok(true)
+            }
+            Some(c) => {
+                self.token.push(c);
+                self.advance();
+                Ok(true)
+            }
+        }
+    }
+
+    fn step_esc(&mut self, esc: Escaped, mode: &mut Mode) -> Result<bool, ShlexError> {
+        let Some(c) = self.peek() else {
+            return Err(ShlexError::NoEscapedCharacter);
+        };
+        let in_quotes = matches!(esc, Escaped::Double);
+        let quote_char = match esc {
+            Escaped::Double => '"',
+            Escaped::Word => '\0',
+        };
+        // CPython: 引号内只有引号本身与转义符可被转义，其余保留反斜杠。
+        if in_quotes && c != '\\' && c != quote_char {
+            self.token.push('\\');
+        }
+        self.token.push(c);
+        *mode = match esc {
+            Escaped::Word => Mode::Word,
+            Escaped::Double => Mode::Double,
+        };
+        self.advance();
+        Ok(true)
+    }
+
+    fn step_word(&mut self, mode: &mut Mode) -> bool {
+        match self.peek() {
+            None => false,
+            Some(c) if is_ws(c) => false,
+            Some('\'') => {
+                *mode = Mode::Single;
+                self.advance();
+                true
+            }
+            Some('"') => {
+                *mode = Mode::Double;
+                self.advance();
+                true
+            }
+            Some('\\') => {
+                *mode = Mode::Esc(Escaped::Word);
+                self.advance();
+                true
+            }
+            Some(c) => {
+                self.token.push(c);
+                self.advance();
+                true
+            }
+        }
+    }
 }
 
 /// 等价于 `shlex.quote`：安全字符原样返回，否则单引号包裹并转义单引号。

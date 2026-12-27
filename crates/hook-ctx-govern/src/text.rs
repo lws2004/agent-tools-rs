@@ -178,6 +178,8 @@ pub fn strip_context_block(text: &str) -> (String, bool) {
     (replacement.trim().to_string(), true)
 }
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::excessive_nesting)]
 pub fn trim_user_context(item: &mut Value) -> bool {
     let mut changed = false;
     let text_types = ["text", "input_text", "output_text"];

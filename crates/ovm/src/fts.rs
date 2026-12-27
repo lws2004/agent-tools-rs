@@ -349,6 +349,8 @@ pub fn parallel_map<T: Send + 'static, R: Send + 'static>(
     pairs.into_iter().map(|(_, r)| r).collect()
 }
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::too_many_lines)]
 pub fn run(args: &[String]) -> i32 {
     let (q, n, as_json, include_events) = parse_args(args);
     if q.is_empty() {

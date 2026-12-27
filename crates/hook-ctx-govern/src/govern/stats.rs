@@ -9,6 +9,8 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::excessive_nesting)]
 pub fn has_trigger_marker(items: &[Value]) -> bool {
     for item in items {
         if item.get("type").and_then(Value::as_str) != Some("message") {
@@ -275,6 +277,8 @@ pub fn should_compact(
 
 /// 与 should_compact 同逻辑，接收调用方预算好的体量统计，避免重复序列化 transcript 条目。
 #[allow(clippy::too_many_arguments)]
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::cognitive_complexity, clippy::too_many_lines)]
 pub fn should_compact_with(
     items: &[Value],
     args: &GovArgs,

@@ -490,6 +490,8 @@ fn binary_dump_reason(command: &str, cwd: &str) -> Option<String> {
     None
 }
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::too_many_lines)]
 pub fn reason_for(command: &str, depth: usize, session: Option<&str>) -> Option<String> {
     if depth > 4 {
         return None;

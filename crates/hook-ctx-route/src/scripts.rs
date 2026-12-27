@@ -243,6 +243,8 @@ fn set_output(target: &str, file_output: &mut bool, to_stdout: &mut bool) {
 }
 
 /// 按 argv 语义解析 curl/wget 旗标：返回 (quiet, verbose, file_output, to_stdout)。
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::excessive_nesting)]
 fn curl_wget_flags(tokens: &[String], start: usize, is_curl: bool) -> (bool, bool, bool, bool) {
     let mut quiet = false;
     let mut verbose = false;
@@ -392,6 +394,8 @@ fn is_digits(s: &str) -> bool {
 }
 
 /// 只读文件且输出被切片/限长(<=BOUND_MAX)时, 输出有界。
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::excessive_nesting)]
 fn is_bounded_read(body: &str) -> bool {
     if re::is_match(&TRAVERSAL_OR_EXEC, body) {
         return false;

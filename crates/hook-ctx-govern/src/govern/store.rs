@@ -31,6 +31,8 @@ pub fn sessions_dir() -> PathBuf {
     pathutil::home_dir().join(".freehand/sessions")
 }
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::excessive_nesting)]
 pub fn default_transcript() -> PathBuf {
     let dir = sessions_dir();
     let mut best: Option<(i64, i64, PathBuf)> = None;

@@ -199,6 +199,8 @@ pub fn prune_old_checkpoints(data: &mut Value, title: &str, max_sections: Option
     removed
 }
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::excessive_nesting)]
 pub fn set_item_text(item: &mut Value, text: &str) {
     let Some(obj) = item.as_object_mut() else {
         return;

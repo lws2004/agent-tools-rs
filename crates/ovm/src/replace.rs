@@ -154,6 +154,8 @@ fn read_version(uri: &str) -> Option<String> {
     }
 }
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::too_many_lines)]
 pub fn run(args: &[String]) -> i32 {
     let opt = match parse_args(args) {
         Some(v) => v,

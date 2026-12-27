@@ -6,6 +6,8 @@ use std::time::Instant;
 
 const USAGE: &str = "用法: ovm recall \"<query>\" [-n 8] [-u viking://…] [-L 0,1,2] [--min-score 0.35] [-a] [--json]";
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::too_many_lines)]
 pub fn run(args: &[String]) -> i32 {
     let mut n = "8".to_string();
     let mut uri = String::new();

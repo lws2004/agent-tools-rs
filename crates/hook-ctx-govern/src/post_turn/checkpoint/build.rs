@@ -6,6 +6,8 @@ use super::semantic::*;
 use crate::excerpt::*;
 use crate::http;
 use serde_json::{json, Map};
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::too_many_lines)]
 pub fn summarize_checkpoint(
     anchor: &Anchor,
     model: &str,

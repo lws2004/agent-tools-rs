@@ -12,6 +12,8 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::too_many_lines)]
 pub fn do_digest(path: &Path, args: &GovArgs, io: &mut Io) -> i32 {
     let signature = transcript_signature(path);
     let mut data = match load_transcript(path) {

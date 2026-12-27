@@ -303,6 +303,8 @@ fn py_danger(dotted_name: &str) -> bool {
     .any(|p| dotted_name.starts_with(p))
 }
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::excessive_nesting)]
 pub fn py_script_verdict(body: &str, _cwd: Option<&str>) -> (bool, Option<String>) {
     if has_module_indent(body) {
         return (false, None);

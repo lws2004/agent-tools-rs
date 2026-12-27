@@ -441,6 +441,8 @@ pub fn excerpt_with_pointer_kind(
 
 const IMAGE_PART_TYPES: [&str; 4] = ["input_image", "image", "image_url", "output_image"];
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::excessive_nesting)]
 pub fn item_context_chars(item: &Value) -> i64 {
     let Some(obj) = item.as_object() else {
         return 0;

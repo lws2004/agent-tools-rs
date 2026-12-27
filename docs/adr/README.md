@@ -20,3 +20,4 @@
 - [0016: 移除顺手内联 Python 改道与 ctx-route 有界管道误伤](0016-drop-runtime-choice.md)
 - [0017: lang-eval 不引入通用语言识别库](0017-lang-eval-no-generic-lang-detect.md)
 - [0018: 工程基线与依赖治理门禁](0018-engineering-baseline.md)
+- [0019: 代码规模与复杂度门禁](0019-code-size-debt.md)

@@ -231,6 +231,8 @@ fn ap_check_id(cwd: &str) -> String {
     }
 }
 
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::excessive_nesting)]
 fn ap_sieve_id(cwd: &str) -> String {
     if cwd.is_empty() {
         return String::new();

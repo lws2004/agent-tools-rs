@@ -260,6 +260,8 @@ fn parse_num_f64(v: &str, flag: &str) -> Result<f64, String> {
 }
 
 /// 解析 govern 子命令参数；返回 (args, 是否请求帮助) 或 usage 错误文本。
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::too_many_lines)]
 pub fn parse_gov(argv: &[String]) -> Result<(GovArgs, bool), String> {
     if argv.is_empty() {
         return Err("the following arguments are required: command".to_string());
@@ -476,6 +478,8 @@ impl Default for PostTurnArgs {
 }
 
 /// 解析 post_turn 参数；Ok((args, help)) 或 Err(错误文本)。
+// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
+#[allow(clippy::too_many_lines)]
 pub fn parse_post_turn(argv: &[String]) -> Result<(PostTurnArgs, bool), String> {
     let mut args = PostTurnArgs::default();
     let mut i = 0usize;
