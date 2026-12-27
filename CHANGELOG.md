@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 变更
+- **shim**：恢复 `egrep`/`fgrep` 入口与改写（`egrep`→`ugrep -E`、`fgrep`→`ugrep -F`），`hook ctx-route` 删除 egrep 同族特例与专用提示，ADR 0020（Supersedes 0013）
+
 ### 修复
 - **rtk-shell**：零参数命令不再经 `printf '%q '` 拼出空串参数（无参 `ls` 报 `ls: : No such file or directory`）；无参 `ls` 仍等价改写为 `rtk ls`，无参 `rg` 交由 `rtk rewrite` 判定回落原生
 
