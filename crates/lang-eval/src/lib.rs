@@ -56,7 +56,7 @@ pub fn reminder_text(turns: i64, _base: &str, kind: &str) -> String {
     let tail = if kind == "output" {
         "回复正文用了英文，请立即改用简体中文回复。"
     } else {
-        "内部推理用了英文，请立即改用简体中文思考。"
+        "思考过程必须中文。"
     };
     if turns <= 1 {
         format!("【{what}】{tail}")
@@ -205,10 +205,8 @@ mod tests {
             st = r["state"].clone();
         }
         assert_eq!(injected, vec![1, 2, 3, 4]);
-        assert!(texts[0].starts_with("【思考漂移】内部推理用了英文，请立即改用简体中文思考。"));
-        assert!(
-            texts[1].starts_with("【连续 2 步思考漂移】内部推理用了英文，请立即改用简体中文思考。")
-        );
+        assert!(texts[0].starts_with("【思考漂移】思考过程必须中文。"));
+        assert!(texts[1].starts_with("【连续 2 步思考漂移】思考过程必须中文。"));
         let r = evaluate(&json!({"turn": 5, "reasoning": OK, "base_hint": "中文", "state": st}));
         assert_eq!(r["reset"], false, "一次非漂移不算恢复");
         assert_eq!(r["state"]["reminded_turn"], 4);
