@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.29.2] - 2026-12-28
+
+### 重构
+- **clippy**：清完其余 26 个超线函数与深嵌套（hook-ctx-govern / ovm / hook-ctx-route / hook-output-ledger / atools / fhctx），全部按语义拆分为子函数或状态结构体；`#[allow]` 存量豁免清零，ADR 0019 同步
+
 ## [0.29.1] - 2026-12-28
 
 ### 重构
