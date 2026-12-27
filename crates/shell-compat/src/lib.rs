@@ -151,7 +151,7 @@ pub fn short_flag_state(token: &str, short_with_arg: &str, unsafe_short: &str) -
     ShortFlagState::Ok
 }
 
-/// tokens[0] == 'find'；是否给了 path 参数（BSD find 语法要求）。
+/// `tokens[0]` == 'find'；是否给了 path 参数（BSD find 语法要求）。
 pub fn find_has_path(tokens: &[String]) -> bool {
     let mut i = 1usize;
     while i < tokens.len() {

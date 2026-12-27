@@ -39,7 +39,7 @@ release 版中位耗时（macOS arm64，本机实测）：
 （上表「迁移前」列是迁移当时原版的实测值，仅作历史记录；原版代码已删除。`runtime list` 原版对 `~/.local/bin` 内每个文件起多次 grep 子进程；Rust 版单次目录遍历 + 只读文件头 3 行，无子进程。）
 
 实际 hook 入口（stdin 模式）耗时约 3.8ms，接近进程启动下限；除 bfs/ugrep/ap 等成熟外部工具外无子进程调用。
-release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、零 libc 直接依赖、生产代码零 `unwrap()`。
+release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 `unsafe`（`forbid`）、零 libc 直接依赖、生产代码零 `unwrap()` / `expect()`。
 
 ## 覆盖范围与已知边界
 
@@ -64,9 +64,11 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 unsafe、
 ## 开发
 
 ```
-./scripts/check.sh        # fmt / clippy / test / release build / 行为回归
+./scripts/check.sh        # 版本 / 文档 / fmt / clippy / test / doc / build / release / cargo-deny / 行为回归
 python3 scripts/diff-*.py # 不依赖原版的行为回归（可由 --rust-bin 指定二进制）
 ```
+
+工具链固定在 `rust-toolchain.toml`（MSRV 见 `Cargo.toml` 的 `rust-version`），依赖审计配置见 `deny.toml`（需 `cargo-deny`）。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，变更记录见 [CHANGELOG.md](CHANGELOG.md)，安全披露见 [SECURITY.md](SECURITY.md)。
 
 ## 架构决策
 

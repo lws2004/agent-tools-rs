@@ -93,7 +93,7 @@ fn ok_batch_plus(tokens: &[String]) -> bool {
     false
 }
 
-/// tokens[0] == 'find'；返回是否可安全改写为 bfs。
+/// `tokens[0]` == 'find'；返回是否可安全改写为 bfs。
 pub fn should_rewrite(tokens: &[String], from_args: bool, unquoted_meta: bool) -> bool {
     if tokens.is_empty() || tokens[0] != "find" {
         return false;

@@ -4,8 +4,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
 
 [dependencies]
 regex = "1"
 serde_json.workspace = true
 unicode-script = "0.5"
+
+[lints]
+workspace = true

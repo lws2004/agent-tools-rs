@@ -2,7 +2,7 @@
 //!
 //! 替代已退役的 output-ledger.py（ADR 0008）：契约：
 //!   事件字段: session / cwd / command / exit_code / duration_s
-//!   输出文件: ~/.freehand/sessions/<session>/log/outputs/t<turn>_c<k>.txt(取最新一个)
+//!   输出文件: `~/.freehand/sessions/<session>/log/outputs/t<turn>_c<k>.txt`（取最新一个）
 //!   只记录小输出样本(<= RECORD_MAX)，大输出不参与放宽。
 //!   失败命令旁路台账: 只收录测试/构建族且 exit!=0 的命令。
 

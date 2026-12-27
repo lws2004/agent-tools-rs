@@ -1,0 +1,203 @@
+# Changelog
+
+所有显著变更记录在此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
+
+## [Unreleased]
+
+## [0.28.2] - 2026-12-28
+### 修复
+- **deploy**：补齐 ovm 硬链，避免部署后 ovm 停留旧版本
+- **help**：补齐帮助契约退出码并消除生产 unwrap
+
+### 文档
+- **adr**：记录 lang-eval 不引入通用语言检测库的评估
+- **agents**：建立项目 AGENTS.md 与文档门禁
+- **agents**：移除未门禁化的每段一行规则
+
+## [0.28.1] - 2026-12-27
+### 重构
+- **lang**：移除已废弃的 base_hint 协议与 near-hint 旧兜底文案
+
+## [0.28.0] - 2026-12-27
+### 新增
+- **lang**：强化抑制：强文案 + developer 角色 + 连续漂移敏感阈值
+
+## [0.27.0] - 2026-12-27
+### 新增
+- **lang**：剔除技术标识符与中文句占比判定，桥失效回退 transcript
+
+## [0.26.0] - 2026-12-27
+### 新增
+- **lang**：思考漂移提醒文案改为「思考过程必须中文」
+
+## [0.25.0] - 2026-12-26
+### 新增
+- **lang**：漂移阈值 30%、两步才恢复、每步重提醒并精简文案
+
+## [0.24.0] - 2026-12-26
+### 新增
+- **lang**：抽出跨 agent 共享语言漂移判定核心
+- **hook**：post_bash 合并入口提前触发语言漂移提醒
+- **lang**：共享增量状态机 lang step
+- **lang**：暴露共享 lang stats 子命令
+- **hook**：标记语言漂移提醒为静默渲染
+- **hook**：语言漂移提醒改走 Freehand append_note 桥（无桥回退 transcript）
+- **lang**：漂移提醒首次即最强文案，并区分思考漂移与结果输出漂移
+
+### 修复
+- **hook**：治理写回后同步 Freehand transcript_sha
+- **hook**：连续语言漂移升级提醒而非只提醒一次
+- **hook**：校准连续漂移升级节奏为首次后隔两轮
+- **hook**：按每条 reasoning 逐步检测语言漂移
+
+### 性能
+- **hook**：仅读取新增 journal 字节，不扫描历史
+- **lang**：降低连续漂移提醒频率与文案噪音
+
+### 杂项
+- **hook**：清理 hook-lang 增量读取后的无用代码
+
+## [0.23.0] - 2026-12-26
+### 新增
+- **hook**：移除内联 Python 改道并放行有界 curl/sed 管道
+
+### 文档
+- 同步覆盖范围与 typed-decide 不迁移边界
+
+## [0.22.0] - 2026-12-26
+### 重构
+- 拆分过大单文件为职责子模块
+
+### 文档
+- **adr**：记录 ovm 性能收敛
+
+## [0.21.0] - 2026-12-26
+### 测试
+- **ovm**：补 fts 正则与 token 提取单测
+
+## [0.20.0] - 2026-12-26
+### 性能
+- **ovm**：直连原生 ov 二进制并合并 fts grep
+
+### 文档
+- **adr**：记录 ovm 热脚本收敛进 atools
+
+## [0.19.0] - 2026-12-26
+### 修复
+- **atools**：修正 ovm argv0 透传重复子命令并补回归
+
+## [0.18.0] - 2026-12-26
+### 修复
+- **atools**：修正 ovm read 透传并补齐 ov 别名
+
+## [0.17.0] - 2026-12-26
+### 修复
+- **ovm**：write 内部直接调用 replace::run
+
+## [0.16.0] - 2026-12-26
+### 修复
+- **atools**：argv0 为 ovm 时分发到 ovm 入口
+
+## [0.15.0] - 2026-12-26
+### 新增
+- **ovm**：将 ovm 热脚本收敛进 atools Rust 实现
+
+## [0.14.0] - 2026-12-26
+
+## [升版本至] - 2026-12-26
+### 修复
+- **hook-ctx-route**：egrep/fgrep 安全段放行，按 grep 同族安全性判定
+
+## [升版本至] - 2026-12-26
+### 重构
+- **grep**：egrep/fgrep 移出改写范围，hook 拦截并引导 grep -E/-F
+
+## [升版本至] - 2026-12-26
+### 重构
+- **cli**：去掉 egrep/fgrep 入口，交回系统原生命令
+
+## [升版本至] - 2026-12-26
+### 重构
+- **cli**：规整 atools 入口为顶层分组，合并重复子命令名
+
+### 杂项
+- **deploy**：移除 find-delete-run 硬链创建（入口已删）
+
+## [升版本至] - 2026-12-26
+### 重构
+- **find-to-bfs**：去掉 find-delete-run 独立入口，-delete 归一化并入 --exec
+
+## [升版本至] - 2026-12-26
+### 重构
+- **find-to-bfs**：find-delete-run 并入 find-to-bfs
+
+## [升版本至] - 2026-12-26
+### 性能
+- **hooks**：活跃链收缩——合并 pre_bash / post_turn 入口
+
+## [升版本至] - 2026-12-26
+
+## [升版本至] - 2026-12-26
+### 重构
+- 迁移收尾——删除原版实现，对拍转为行为回归
+
+## [升版本至] - 2026-12-26
+
+## [升版本至] - 2026-12-26
+### 修复
+- **hooks**：JS 内联脚本补无界输出判定，runtime-choice 移除 env 豁免开关
+
+## [升版本至] - 2026-12-25
+### 文档
+- **contributing**：明确 semver 升版检查与部署核对流程
+
+### 杂项
+- **gate**：接入自动 semver 版本门禁到检查与部署流程
+
+## [按] - 2026-12-25
+### 新增
+- 统一 Rust 工作区承载跨 agent shim 与 hook
+- 承接 runtime-shim 与 rtk-shell 入口并修复契约/门禁问题
+- **ctx-govern**：post_turn 上下文治理纯 Rust 化并切换活跃入口
+- **hook-lang**：Rust 版思考漂移兜底 hook 接管 freehand post_turn
+- **fhctx**：迁移 fhctx 前端至 Rust 并接入 atools 单一入口
+- **hook-runtime-choice**：迁移 runtime-choice hook 至 Rust 并修复自助豁免
+
+### 修复
+- 功能健壮性审计与工程缺口清理
+- **at-core**：execv 透传 argv 时跳过 argv[0]
+- 消除对拍判据秒边界竞态并让门禁失败输出原因
+- **diff**：收窄 route.py 动态加载的类型并消除常量重定义
+- **ctx-route**：拦截二进制文件无界直读并同步活跃入口
+- **atools**：补齐分组帮助与门禁/部署预检的新版契约
+
+### 性能
+- 采用成熟 Rust crate 并优化 hook 热路径
+- 消除 unsafe/libc、收紧 release 配置并优化 hook 读盘
+- 复核优化 runtime-shim 与 atools 入口并加固输入校验
+- **ctx-govern**：复用成熟库并消除重复扫描，hook 28.6ms→13.5ms
+- **ctx-govern**：热路径 13.5ms→11.8ms（doc 判定缓存、增量体量、预筛）
+- **fhctx**：直连常驻桥 Unix socket 并以 argv0 硬链消除包装层
+- **hook-runtime-choice**：放行显式解释器路径并纳入门禁
+
+### 重构
+- **parallel-patch**：收敛为薄委托并移除重复 Rust 锚点
+- 移除一次性补丁的委托 crate 并直连原维护脚本
+
+### 文档
+- 明确已替换入口与未纳入边界
+- 沉淀剩余入口迁移的收益与风险决策
+- 沉淀入口迁移与性能判据到贡献约定
+- **contributing**：调研要求覆盖重写/优化并允许薄封装免记录
+
+### 杂项
+- 忽略 IDE 本地状态目录
+- 工作区版本升至 0.2.1
+- 工作区版本升至 0.2.2
+- **hook-lang**：near-hint 兜底文案与 SSOT 精简版同步
+- **deploy**：原子部署并预检全部活跃 hook 子命令
+- **check**：将部署脚本语法检查纳入门禁
+
+### 其他
+- perf+fix: 收敛策略读取、加固并发与契约、清理死代码
+- perf+fix(at-core,ctx-govern): 统一高速 Python JSON 序列化、并发安全原子写与门禁并行化

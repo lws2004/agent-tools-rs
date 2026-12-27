@@ -17,20 +17,21 @@ fn py_only_re() -> Regex {
     Regex::new(
         r##"(?i)\b(?:numpy|pandas|scipy|torch|sklearn|matplotlib|PIL|cv2|struct|zlib|gzip|sqlite3|pickle|marshal|hashlib|cryptography|sympy|pydantic|httpx|requests|asyncio|unittest|pytest|doctest|venv|site|sysconfig|importlib|ctypes)\b|['"]rb['"]|['"]wb['"]|\bbytes\b|\bmemoryview\b|\barray\.array\b"##,
     )
-    .expect("valid regex")
+    .unwrap_or_else(|e| panic!("invalid regex: {e}"))
 }
 
 fn py_prefix_re() -> Regex {
     Regex::new(r"^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:[^\s=]*/)?python3?(?:\.\d+)?\s+")
-        .expect("valid regex")
+        .unwrap_or_else(|e| panic!("invalid regex: {e}"))
 }
 
 fn heredoc_re() -> Regex {
-    Regex::new(r#"<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?"#).expect("valid regex")
+    Regex::new(r#"<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?"#)
+        .unwrap_or_else(|e| panic!("invalid regex: {e}"))
 }
 
 fn uv_re() -> Regex {
-    Regex::new(r"\buv\s+(?:run|python)\b|\buvx\b").expect("valid regex")
+    Regex::new(r"\buv\s+(?:run|python)\b|\buvx\b").unwrap_or_else(|e| panic!("invalid regex: {e}"))
 }
 
 /// 按 shell 管道/分号切段，忽略引号内的分隔符（等价 Python segments）。

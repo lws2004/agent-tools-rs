@@ -1,20 +1,40 @@
 # 贡献约定
 
-提交前运行 `./scripts/check.sh`，须全绿（fmt / clippy -D warnings / test / debug+release build / 差分对拍）。
+分层契约与重构边界见 [docs/adr](docs/adr/README.md)；agent 每会话规则见 [AGENTS.md](AGENTS.md)；变更记录见 [CHANGELOG.md](CHANGELOG.md)；安全披露见 [SECURITY.md](SECURITY.md)。
 
-新增或修改 shim / hook 时，在 `scripts/diff-*.py` 补行为回归用例（原版已退役，不再依赖 Python/shell 原版基线；golden 快照存 `tests/golden/`），关键契约保持一致。
-分层契约与重构边界见 [docs/adr](docs/adr/README.md)，agent 工作约定见 [AGENTS.md](AGENTS.md)。
+## 门禁
 
-## 入口迁移与性能判据
+提交前运行 `./scripts/check.sh`，须全绿：版本门禁 / 文档检查 / `cargo fmt --all -- --check` / `cargo clippy --locked --workspace --all-targets -- -D warnings` / `cargo test --locked --workspace` / `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked` / debug+release build / `cargo deny check` / `scripts/diff-*.py` 行为回归。
+
+- 工具链由 `rust-toolchain.toml` 固定（rustup 自动安装）；MSRV 为 `Cargo.toml` 的 `rust-version`，CI 独立 job 验证。
+- 依赖审计需要 `cargo-deny`（`brew install cargo-deny` 或 `cargo install cargo-deny --locked`），配置见 `deny.toml`。
+- 测试或检查失败不得跳过、删断言或降级绕过；配置或输入错误尽早显式报错，不静默跳过；只报告实际执行过的检查。
+- CI（`.github/workflows/ci.yml`）在 macOS 上调用同一 `scripts/check.sh`；项目只适配本机 macOS，其它平台暂不适配。
+
+## 提交与版本
+
+- 提交用 conventional commits（`feat|fix|refactor|perf|docs|chore(scope): …`）；版本提交单独为 `chore(release): X.Y.Z`，不与功能/修复混提。
+- 按 semver 管理工作区统一版本：纯修复升 patch、行为/能力变更升 minor、破坏性变更升 major；每次提交或部署前先对照最近变更确认是否需要升版本。
+- `scripts/check-version.sh` 为自动 semver 门禁（已接入 `check.sh` 与 `deploy.sh`）：自最近一次 `chore(release)` 提交以来 `crates/` 有代码/新增 crate 变更时，工作区版本必须已单独升级，且 `Cargo.toml` 与 `Cargo.lock` 一致；否则直接拒绝检查或部署。
+- 活跃入口更新后执行 `scripts/deploy.sh`（会原子替换 `~/.local/bin/atools`、硬链 `fhctx` / `ovm` 并预检全部活跃 hook 子命令），再核对 `atools --version` 与已部署二进制哈希。
+- 每个版本在 [CHANGELOG.md](CHANGELOG.md) 的 `Unreleased` 下按类型记录显著变更。
+
+## 契约与回归
 
 - 单一入口 `atools`：活跃入口改为薄包装转发；原版实现已删除（见 ADR 0008），Rust 是唯一实体，后续优化都在新版进行。
-- 行为回归覆盖 rc / stdout / stderr / 生成物与权限位；原版契约缺陷（如退出码被吞、缺少防递归守卫）已在新实现修正并单列用例。
+- 子命令提供 `-h/--help`（含用法、参数、退出码）并返回 0；新增能力挂既有分组。
+- 新增或修改 shim / hook 时，在 `scripts/diff-*.py` 补行为回归用例（rc / stdout / stderr / 生成物与权限位），golden 快照存 `tests/golden/`；原版已退役，行为以新实现为准，修正的原版缺陷单列用例。
 - 短命进程热路径优先低开销：单次目录遍历、只读必要文件头、单次 PATH 解析，避免按条目起子进程或重复读盘。
-- 新增、重写或优化实现、引入或替换依赖前，先联网调研 crates.io / 官方文档，优先复用成熟库（HTTP、JSON/转义、正则/多模式匹配、临时文件、时间格式、shell 转义、路径处理等）；确需自研或替换依赖时在 ADR/决策文档记明调研结论（候选、版本、维护状态、取舍）与实测依据（如 `ureq` / `serde_json` / `aho-corasick` / `regex` / `tempfile` / `chrono` / `shlex` / `at-core`）；复用既有依赖的薄封装与一次性验证脚本可不出调研记录。
-- 命令行子命令提供 `-h/--help`（含用法、参数、退出码）并返回 0。
+- 生产代码零 `unsafe`（workspace lints `unsafe_code = "forbid"`）、零 `libc` 直接依赖、零 `unwrap()` / `expect()`（`clippy.toml` 对测试放行）；仅 bfs / ugrep / ap 等成熟外部工具不可替代时才 `exec`，自研逻辑纯 Rust。
 
-## 版本与部署
+## 依赖与决策
 
-- 按 semver 管理版本（工作区统一版本）：纯修复升 patch、行为/能力变更升 minor、破坏性变更升 major；版本更新单独提交，不与功能/修复混提。每次提交或部署前先对照最近变更确认是否需要升版本。
-- 活跃入口更新后执行 `scripts/deploy.sh`（会原子替换 `~/.local/bin/atools`、硬链 `fhctx` 并预检全部活跃 hook 子命令），再核对 `atools --version` 与已部署二进制哈希。
-- `scripts/check-version.sh` 为自动 semver 门禁（已接入 `check.sh` 与 `deploy.sh`）：自最近一次 `chore(release)` 提交以来 `crates/` 有代码/新增 crate 变更时，工作区版本必须已单独升级，且 `Cargo.toml` 与 `Cargo.lock` 一致；否则直接拒绝检查或部署。
+- 架构 / 行为 / 依赖决策写 `docs/adr/NNNN-*.md` 并更新 `docs/adr/README.md`；已接受 ADR 不原地改结论，新增篇标 `Supersedes`。
+- 新增、重写或优化实现、引入或替换依赖前，先联网调研 crates.io / 官方文档，优先复用成熟库与工作区既有依赖（`at-core`）；确需自研或替换依赖时在 ADR 记明调研结论（候选、版本、维护状态、取舍）与实测依据；复用既有依赖的薄封装与一次性验证脚本可不出调研记录。
+- 依赖许可、通配符与安全告警由 `deny.toml` 与 `cargo deny check` 治理。
+
+## 文档与发布
+
+- 文档描述当前契约（行为、失败、时机、归属），不写实现过程、测试走查或状态标注；历史留在 git、CHANGELOG 与 ADR。
+- `scripts/check-docs.py`（已入 `check.sh`）校验受管 Markdown 的链接、尾换行与 AGENTS.md 行数预算。
+- PR 自检项见 `.github/pull_request_template.md`。

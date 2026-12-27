@@ -5,13 +5,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = ("AGENTS.md", "CONTRIBUTING.md", "README.md")
+DOCS = ("AGENTS.md", "CONTRIBUTING.md", "README.md", "CHANGELOG.md", "SECURITY.md")
 ADR_DIR = "docs/adr"
 AGENTS_MAX_LINES = 60
 
 USAGE = """用法: scripts/check-docs.py [-h]
 
-文档门禁：检查 AGENTS.md / CONTRIBUTING.md / README.md / docs/adr/*.md：
+文档门禁：检查 AGENTS.md / CONTRIBUTING.md / README.md / CHANGELOG.md / SECURITY.md / docs/adr/*.md：
   - 文件以恰好一个换行结尾
   - 相对 Markdown 链接目标存在（忽略外链、锚点与围栏代码）
   - AGENTS.md 不超过 60 行（常驻规则预算，细则链接到所属文档）

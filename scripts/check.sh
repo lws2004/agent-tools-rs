@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 本地与 CI 同口径门禁：fmt / clippy / test / release build
+# 本地与 CI 同口径门禁：版本 / 文档 / fmt / clippy / test / doc / build / release build / 依赖审计 / 行为回归
 set -euo pipefail
 cd "$(dirname "$0")/.."
 USAGE='用法: scripts/check.sh
 
-本地与 CI 同口径门禁：版本 / 文档 / fmt / clippy / test / build / release build / 行为回归。
+本地与 CI 同口径门禁：版本 / 文档 / fmt / clippy / test / doc / build / release build / cargo-deny / 行为回归。
 
 参数:
   -h, --help  显示本用法并退出 0
@@ -28,14 +28,20 @@ bash -n scripts/check-version.sh
 ./scripts/check-version.sh
 python3 scripts/check-docs.py
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --locked --workspace --all-targets -- -D warnings
 if [ -x "$HOME/.agents/scripts/ap-run-check" ]; then
-  "$HOME/.agents/scripts/ap-run-check" cargo test --workspace
+  "$HOME/.agents/scripts/ap-run-check" cargo test --locked --workspace
 else
-  cargo test --workspace
+  cargo test --locked --workspace
 fi
-cargo build
-cargo build --release
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+cargo build --locked
+cargo build --locked --release
+if ! command -v cargo-deny >/dev/null 2>&1; then
+  echo 'check: 缺少 cargo-deny（安装: brew install cargo-deny 或 cargo install cargo-deny --locked）' >&2
+  exit 1
+fi
+cargo deny check
 # 各差分脚本使用独立临时 HOME/PATH，并行执行缩短门禁耗时。
 log_dir="$(mktemp -d "${TMPDIR:-/tmp}/atools-diff.XXXXXX")"
 trap 'rm -rf "$log_dir"' EXIT

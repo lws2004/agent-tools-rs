@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
 
 [[bin]]
 name = "atools"
@@ -26,3 +28,6 @@ hook-ctx-govern.workspace = true
 hook-runtime-choice.workspace = true
 fhctx.workspace = true
 ovm.workspace = true
+
+[lints]
+workspace = true
