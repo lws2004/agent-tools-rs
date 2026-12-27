@@ -2,6 +2,27 @@
 # 本地与 CI 同口径门禁：fmt / clippy / test / release build
 set -euo pipefail
 cd "$(dirname "$0")/.."
+USAGE='用法: scripts/check.sh
+
+本地与 CI 同口径门禁：版本 / 文档 / fmt / clippy / test / build / release build / 行为回归。
+
+参数:
+  -h, --help  显示本用法并退出 0
+
+退出码:
+  0  全部门禁通过
+  1  任一检查或行为回归失败
+  2  参数错误'
+case "${1:-}" in
+  -h|--help)
+    printf '%s\n' "$USAGE"
+    exit 0
+    ;;
+esac
+if [ "$#" -gt 0 ]; then
+  printf '%s\n' "$USAGE" >&2
+  exit 2
+fi
 bash -n scripts/deploy.sh
 bash -n scripts/check-version.sh
 ./scripts/check-version.sh

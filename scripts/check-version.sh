@@ -2,6 +2,27 @@
 # semver 门禁：自最近一次版本提交以来 crates/ 有变更时，工作区版本必须已升级且与 Cargo.lock 一致。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+USAGE='用法: scripts/check-version.sh
+
+semver 门禁：自最近一次 chore(release) 提交以来 crates/ 有变更时，工作区版本必须已升级，且 Cargo.toml 与 Cargo.lock 一致。
+
+参数:
+  -h, --help  显示本用法并退出 0
+
+退出码:
+  0  版本一致且满足门禁（或无需升版）
+  1  版本未升、锁文件不一致或无法读取版本
+  2  参数错误'
+case "${1:-}" in
+  -h|--help)
+    printf '%s\n' "$USAGE"
+    exit 0
+    ;;
+esac
+if [ "$#" -gt 0 ]; then
+  printf '%s\n' "$USAGE" >&2
+  exit 2
+fi
 
 workspace_version() {
   awk '

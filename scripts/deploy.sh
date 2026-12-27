@@ -1,13 +1,29 @@
 #!/usr/bin/env bash
 # 原子部署 atools 与硬链入口 fhctx；切换 hook 前先验证目标二进制包含全部活跃 hook 子命令。
-# 用法: scripts/deploy.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-./scripts/check-version.sh
+USAGE='用法: scripts/deploy.sh
+
+原子部署 atools 到 ~/.local/bin 并硬链 fhctx / ovm；切换前预检 ~/.freehand/config.json 中全部活跃 hook 子命令。
+
+参数:
+  -h, --help  显示本用法并退出 0
+
+退出码:
+  0  部署成功
+  1  版本门禁、构建或活跃子命令预检失败
+  2  参数错误'
+case "${1:-}" in
+  -h|--help)
+    printf '%s\n' "$USAGE"
+    exit 0
+    ;;
+esac
 if [ "$#" -gt 0 ]; then
-  printf "用法: scripts/deploy.sh\n" >&2
+  printf '%s\n' "$USAGE" >&2
   exit 2
 fi
+./scripts/check-version.sh
 cargo build --release
 src="target/release/atools"
 dst="$HOME/.local/bin/atools"

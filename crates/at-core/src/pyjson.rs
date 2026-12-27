@@ -54,7 +54,11 @@ impl Write for CharCounter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let mut i = 0;
         while i + 8 <= buf.len() {
-            let w = u64::from_ne_bytes(buf[i..i + 8].try_into().unwrap());
+            let chunk: [u8; 8] = match buf[i..i + 8].try_into() {
+                Ok(v) => v,
+                Err(_) => break,
+            };
+            let w = u64::from_ne_bytes(chunk);
             let cont = w & 0x8080_8080_8080_8080 & !(w << 1);
             self.chars += 8 - cont.count_ones() as i64;
             i += 8;

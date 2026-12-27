@@ -3,12 +3,13 @@
 //! 用法:
 //!   atools shim <find|grep> [--command CMD | --args ... | --exec ...] [args...]
 //!   atools hook pre-bash|post-turn|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell|runtime-choice [args...]
+//!   atools hook post-bash [args...]
 //!   atools govern <summary|compact|cycle|digest|verify> [args...]
 //!   atools runtime <bun|native> add|remove|list|check [args...]
-//!   atools lang evaluate     # 共享语言漂移判定(读 stdin JSON, 输出 JSON)
+//!   atools lang <evaluate|step|stats>   # 共享语言漂移判定(读 stdin JSON, 输出 JSON)
 //!   atools skills link [args...]
-//!   atools lang evaluate   # 共享语言漂移判定(读 stdin JSON, 输出 JSON)
 //!   atools fhctx <命令> [args...]
+//!   atools ovm <recall|fts|remember|write|replace|check|read|cli> [args...]
 //!   atools -h | --help | --version
 //!
 //! argv0 分发: 以 find/grep 命名调用时等价 `atools shim <同名>` 的 --exec 模式。
@@ -194,6 +195,7 @@ shim  PATH 兼容层（find/grep 家族等价改写为 bfs/ugrep）:
 hook  freehand 会话 hook（配置入口在前，单段为底层/诊断）:
   hook pre-bash             pre_bash 入口（ctx-route，一次进程）
   hook post-turn [--apply]  post_turn 合并入口（lang + ctx-govern，一次进程）
+  hook post-bash            post_bash 合并入口（lang + output-ledger，一次进程）
   hook lang|skill-autolink|output-ledger|ctx-route|runtime-choice|rtk-shell|ctx-govern
                             单段底层入口（诊断与回归用）
 
@@ -203,15 +205,27 @@ govern 上下文治理（手动）:
 runtime 运行时 shim 管理:
   runtime <bun|native> add|remove|list|check [args...]
 
+lang 共享语言漂移判定（读 stdin JSON）:
+  lang <evaluate|step|stats>  < input.json
+
 skills 技能软链投影:
   skills link [args...]     把 ~/.agents/skills 同步为各 agent 技能目录软链
 
 fhctx 上下文取数前端:
   fhctx <命令> [args...]    经 context-mode 桥取数（与 atools 硬链、argv0 直分发）
 
+ovm OpenViking 记忆统一入口:
+  ovm <recall|fts|remember|write|replace|check|read|cli> [args...]
+                            （与 atools 硬链、argv0 直分发）
+
 选项:
   -h, --help       显示本帮助
-  --version        显示版本
+  -V, --version    显示版本
+
+退出码:
+  0  成功或显示帮助
+  1  运行失败（子命令自身错误）
+  2  参数错误或未知子命令
 "
     );
 }
@@ -260,8 +274,7 @@ fn main() {
         Some("skills") => match rest.get(1).map(|s| s.as_str()) {
             Some("link") => link_agent_skills::run(&rest[2..]),
             None | Some("-h") | Some("--help") | Some("help") => {
-                println!("用法: atools skills link [args...]");
-                println!("把 ~/.agents/skills 的技能同步为各 agent 用户级技能目录软链。");
+                print!("{}", link_agent_skills::USAGE);
                 0
             }
             Some(other) => {
@@ -303,6 +316,11 @@ fn main() {
             _ => {
                 println!("用法: atools lang <evaluate|step|stats> < input.json");
                 println!("跨 agent 共享的语言漂移判定与连续漂移升级策略(纯函数)。");
+                println!("从 stdin 读 JSON，向 stdout 输出 JSON。");
+                println!();
+                println!("退出码:");
+                println!("  0  成功");
+                println!("  2  stdin 读取失败或 JSON 解析失败");
                 0
             }
         },

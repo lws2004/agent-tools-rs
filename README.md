@@ -6,13 +6,14 @@
 
 ```
 atools shim <find|grep> [--command CMD | --args ... | --exec ...] [args...]
-atools hook pre-bash|post-turn|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell|runtime-choice [args...]
+atools hook pre-bash|post-turn|post-bash|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell|runtime-choice [args...]
 atools govern <summary|compact|cycle|digest|verify> [args...]
 atools runtime <bun|native> add|remove|list|check [args...]
+atools lang <evaluate|step|stats> < input.json
 atools skills link [args...]
 atools fhctx <命令> [args...]
 atools ovm <recall|fts|remember|write|replace|check|read|cli> [args...]
-atools -h | --version
+atools -h | --help | --version
 ```
 
 `atools shim <name>` 无模式旗标时默认 `--exec`（等价 argv0 `find` / `grep` 分发；`egrep`/`fgrep` 不再是 shim 入口，也不在改写范围，交回系统原生命令）；`--command` / `--args` 供 dsh 委托层改写整条命令。`-delete` 由 `atools shim find --exec` 进程内归一化退出码，无独立包装程序。

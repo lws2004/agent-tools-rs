@@ -34,7 +34,7 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 fn print_help() {
-    println!("用法: ovm <recall|fts|remember|write|replace|help> [args...]");
+    println!("用法: ovm <recall|fts|remember|write|replace|check|read|cli|help> [args...]");
     println!(
         "  recall \"<query>\" [-n 8] [-u viking://…] [-L 0,1,2] [--min-score 0.35] [-a] [--json]"
     );
@@ -42,6 +42,15 @@ fn print_help() {
     println!("  remember \"<text>\" | --file <path.md> [--role user|assistant]");
     println!("  write --file <正文.md> --title <标题> [--kind events] [--scope user|repo] [--repo <名>] [--candidate '<uri>|<摘要>'] [--dry-run] [--wait]");
     println!("  replace <uri> --content <text>|--from-file <path> --mode <create|replace|append> [--wait] [--retries N] [--json]");
+    println!("  check                                  检查 OpenViking 服务与依赖");
+    println!("  read <uri>                             读取 viking:// 文档");
+    println!("  cli <args...>                          透传 ov 子命令");
+    println!("  -h | --help | help                     显示本帮助并退出 0");
+    println!();
+    println!("退出码:");
+    println!("  0  成功或帮助");
+    println!("  2  未知子命令或参数错误");
+    println!("  其他  透传底层 ov 命令退出码（read/cli/check）");
 }
 
 /// 与 Python `json.dumps(..., indent=1, ensure_ascii=False)` 对齐的 1 空格缩进输出。

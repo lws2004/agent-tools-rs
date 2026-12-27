@@ -9,16 +9,23 @@ use at_core::pathutil;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "  把 ~/.agents/skills 的技能同步为各 agent 用户级技能目录的相对软链。
+pub const USAGE: &str = "用法: atools skills link [参数]
 
-  用法:
-    atools skills link                    默认同步 freehand
-    atools skills link --client freehand  指定目标客户端(当前仅支持 freehand)
-    atools skills link --dry-run          只报告, 不改动
-    atools skills link --exclude 'lark-*' 追加排除模式(逗号分隔 glob, 可多次)
-    atools skills link --only 'lark*'     只处理匹配的技能(逗号分隔 glob)
-    atools skills link --no-prune         不清理旧链接
-    atools skills link --force            目标指向别处时改指向本脚本源(默认跳过)
+把 ~/.agents/skills 的技能同步为各 agent 用户级技能目录的相对软链。
+
+参数:
+  --client freehand      目标客户端（当前仅支持 freehand，默认 freehand）
+  --dry-run              只报告，不改动
+  --exclude 'lark-*'     追加排除模式（逗号分隔 glob，可多次）
+  --only 'lark*'         只处理匹配的技能（逗号分隔 glob）
+  --no-prune             不清理旧链接
+  --force                目标指向别处时改指向本工具源（默认跳过）
+  -h, --help             显示本帮助并退出 0
+
+退出码:
+  0  成功或显示帮助
+  1  源目录不存在或创建目标目录失败
+  2  参数错误或不支持的 client
 ";
 
 pub fn run(args: &[String]) -> i32 {

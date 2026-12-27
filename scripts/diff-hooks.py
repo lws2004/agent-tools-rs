@@ -557,6 +557,45 @@ def test_output_ledger():
     return failed
 
 
+def test_help_contract():
+    """帮助契约：子命令 -h/--help 返回 0，输出含用法与退出码说明。"""
+    failed = 0
+    home = Path(tempfile.mkdtemp(prefix="fh-help-"))
+    try:
+        env = base_env(home)
+        cases = [
+            ["--help"],
+            ["shim", "find", "--help"],
+            ["shim", "grep", "--help"],
+            ["hook", "pre-bash", "--help"],
+            ["hook", "post-turn", "--help"],
+            ["hook", "post-bash", "--help"],
+            ["hook", "lang", "--help"],
+            ["hook", "skill-autolink", "--help"],
+            ["hook", "output-ledger", "--help"],
+            ["hook", "ctx-route", "--help"],
+            ["hook", "ctx-govern", "--help"],
+            ["hook", "rtk-shell", "--help"],
+            ["hook", "runtime-choice", "--help"],
+            ["govern", "--help"],
+            ["runtime", "--help"],
+            ["skills", "link", "--help"],
+            ["skills", "--help"],
+            ["lang", "--help"],
+            ["ovm", "--help"],
+        ]
+        for sub in ("summary", "compact", "cycle", "digest", "verify"):
+            cases.append(["govern", sub, "--help"])
+        for argv in cases:
+            rc, out, err = run([RUST, *argv], env)
+            if rc != 0 or ("退出码" not in out and "exit" not in out.lower()):
+                failed += 1
+                print(f"FAIL help {argv}: rc={rc} out={out[:120]!r} err={err[:120]!r}")
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+    return failed
+
+
 def main():
     failed = 0
     for name, fn in (
@@ -565,6 +604,7 @@ def main():
         ("skill-autolink", test_skill_autolink),
         ("output-ledger", test_output_ledger),
         ("combined", test_combined_entries),
+        ("help-contract", test_help_contract),
     ):
         f = fn()
         print(f"{name}: {'OK' if f == 0 else f'FAILED ({f})'}")

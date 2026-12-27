@@ -125,6 +125,12 @@ pub const GOV_HELP: &str = "用法: atools govern <子命令> [参数]
 
 公共参数: --transcript <path>（默认最近修改的会话）
 帮助: 各子命令 -h 查看完整参数
+
+退出码:
+  0  成功（含 dry-run 与无需写回）
+  2  参数错误
+  3  未写回（无需修剪/无可归档/治理期间 transcript 变更）
+  4  transcript 读写失败、安全检查拒绝或 verify 未找到摘要章节
 ";
 
 const COMPACT_HELP: &str = "用法: atools govern compact [参数]
@@ -154,6 +160,8 @@ const COMPACT_HELP: &str = "用法: atools govern compact [参数]
   --ccr-window-share F          token 压力档窗口占比下限（默认 0.0）
   --preemptive                  窗口变小预压
   --state-file PATH             治理状态文件路径
+
+退出码: 0 成功；2 参数错误；3 未写回；4 transcript 读写失败
 ";
 
 const SUMMARY_HELP: &str = "用法: atools govern summary --text <正文>|--file <路径> [参数]
@@ -166,11 +174,15 @@ const SUMMARY_HELP: &str = "用法: atools govern summary --text <正文>|--file
   --replace               同名章节已存在时替换正文
   --append-only           始终在尾部新增摘要章节
   --max-sections N        append-only 时同名章节最多保留数（默认 3）
+
+退出码: 0 成功；2 参数错误；3 未写回（治理期间 transcript 变更）；4 读写失败
 ";
 
 const CYCLE_HELP: &str = "用法: atools govern cycle --text <正文>|--file <路径> [参数]
 
 组合流程：写摘要 -> 压缩 -> 回读验证（参数同 summary/compact，--force 等透传）。
+
+退出码: 0 成功；2 参数错误；3 未写回；4 transcript 读写失败
 ";
 
 const DIGEST_HELP: &str = "用法: atools govern digest [参数]
@@ -183,9 +195,13 @@ const DIGEST_HELP: &str = "用法: atools govern digest [参数]
   --keep-recent-pairs N   保留最近几对工具调用/输出（默认 6）
   --summary-text TEXT     语义摘要正文
   --state-file PATH       治理状态文件路径
+
+退出码: 0 成功；2 参数错误；3 无可归档；4 transcript 读写失败或安全检查拒绝
 ";
 
 const VERIFY_HELP: &str = "用法: atools govern verify [--transcript PATH] [--section-title TITLE]
+
+退出码: 0 成功；2 参数错误；4 transcript 读写失败或未找到摘要章节
 ";
 
 pub const POST_TURN_HELP: &str = "用法: atools hook ctx-govern [--apply] [参数]
@@ -219,6 +235,10 @@ Freehand post_turn hook：按缓存友好门槛自动执行上下文治理（等
   --digest-min-share F            可压量占比门槛（默认 0.6）
   --digest-keep-pairs N           digest 保留最近轮数（默认 6）
   --debug-log PATH                追加调试日志
+
+退出码:
+  0  观察式流程，始终 0（异常不阻断会话；含帮助）
+  2  参数错误
 ";
 
 fn need_val(cmd: Cmd, argv: &[String], i: &mut usize, flag: &str) -> Result<String, String> {
