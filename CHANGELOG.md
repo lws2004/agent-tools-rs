@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 修复
+- **rtk-shell**：零参数命令不再经 `printf '%q '` 拼出空串参数（无参 `ls` 报 `ls: : No such file or directory`）；无参 `ls` 仍等价改写为 `rtk ls`，无参 `rg` 交由 `rtk rewrite` 判定回落原生
+
 ## [0.29.2] - 2026-12-28
 
 ### 重构
