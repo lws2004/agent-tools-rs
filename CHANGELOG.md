@@ -4,8 +4,20 @@
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-28
+
+### 重构
+- **clippy**：拆分 `fhctx::run`、`at-core::shlex::split`、`link-agent-skills::run_with` 三个热点函数
+
+### 门禁
+- **clippy**：启用规模类阈值与 lints（too_many_lines 100 行 / cognitive_complexity 25 / excessive_nesting 5 层 / too_many_arguments 7），存量带理由豁免（ADR 0019）
+
 ### 变更
 - **toolchain**：Rust 工具链升级至 1.101.0（rustc/cargo 1.101.0、rustfmt 1.12.0、clippy 0.1.101），MSRV 仍为 1.90
+
+## [0.29.0] - 2026-12-28
+### 变更
+- **engineering**：工程基线门禁（LICENSE、工作区 lints、MSRV 1.90、publish = false、cargo-deny、doc 门禁、CI 加固、ADR 0018）
 
 ## [0.28.2] - 2026-12-28
 ### 修复
