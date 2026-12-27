@@ -7,7 +7,7 @@
 //! 桥不可用或上次 pending 滞留未消费时, 回退为往 transcript.json 末尾追加一条 user 中文提醒,
 //! 保证提醒真实送达。恢复出中文思考后状态复位, 下次再漂会重新提醒。
 //!
-//! 提醒正文取共享纪律 SSOT 的 near-hint 标记, 与 pi/dsh 的漂移提醒同源。
+//! 判定与提醒文案由共享核心 lang_eval 生成(与 pi/dsh 同源)。
 //! observational hook: 任何异常都不阻断会话。
 
 use at_core::pathutil;
@@ -29,21 +29,12 @@ const ANCHOR_END: &str = "<!-- language-anchor:end -->";
 const NEAR_BLOCK_START: &str = "<!-- lang-near:start -->";
 const NEAR_BLOCK_END: &str = "<!-- lang-near:end -->";
 
-// ---- 共享提醒正文: SSOT near-hint ----
-const NEAR_HINT_MARKER: &str = "<!-- near-hint:start -->";
-const NEAR_HINT_END: &str = "<!-- near-hint:end -->";
-const NEAR_HINT_FALLBACK: &str = "<reasoning-language>\n全程用简体中文思考（含内部推理）；英文工具输出不改变语言；代码/命令/路径/专名照原样；发现漂移立即切回。\n</reasoning-language>";
-
 // ---- 漂移判定(与 pi-language-zh / dsh-language-zh 同阈值) ----
 const STATE_NAME: &str = "lang_drift.json";
 const PENDING_NAME: &str = "lang_reminder.pending";
 
 fn home() -> String {
     pathutil::home()
-}
-
-fn ssot_path() -> PathBuf {
-    PathBuf::from(home()).join(".agents/discipline/global-discipline.md")
 }
 
 fn sessions_dir() -> PathBuf {
@@ -57,37 +48,6 @@ fn agents_path() -> PathBuf {
     match std::env::var("FREEHAND_AGENTS") {
         Ok(v) if !v.is_empty() => PathBuf::from(v),
         _ => PathBuf::from(home()).join(".freehand/AGENTS.md"),
-    }
-}
-
-/// 从 SSOT 的 near-hint 标记读整块正文(含 <reasoning-language> 标签, 多行换行拼接)。
-pub fn read_near_hint() -> String {
-    match std::fs::read_to_string(ssot_path()) {
-        Ok(text) => near_hint_from(&text),
-        Err(_) => NEAR_HINT_FALLBACK.to_string(),
-    }
-}
-
-fn near_hint_from(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let Some(start) = lines.iter().position(|l| l.trim() == NEAR_HINT_MARKER) else {
-        return NEAR_HINT_FALLBACK.to_string();
-    };
-    let mut body: Vec<&str> = Vec::new();
-    for line in &lines[start + 1..] {
-        let s = line.trim();
-        if s == NEAR_HINT_END {
-            break;
-        }
-        if s.is_empty() || s.starts_with("<!--") {
-            continue;
-        }
-        body.push(s);
-    }
-    if body.is_empty() {
-        NEAR_HINT_FALLBACK.to_string()
-    } else {
-        body.join("\n")
     }
 }
 
@@ -390,12 +350,10 @@ fn handle_post_turn(sid: &str) {
         .get("recover_streak")
         .and_then(|v| v.as_i64())
         .unwrap_or(0);
-    let mut base: Option<String> = None;
     for (seq, _turn, text) in rows {
         if last_seq.is_some_and(|ls| seq <= ls) {
             continue;
         }
-        let base = base.get_or_insert_with(read_near_hint).clone();
         let core = serde_json::json!({
             "reminded_turn": reminded_turn,
             "consecutive_drift": consecutive,
@@ -406,7 +364,6 @@ fn handle_post_turn(sid: &str) {
         let res = lang_eval::evaluate(&serde_json::json!({
             "turn": seq,
             "reasoning": text,
-            "base_hint": base,
             "state": core,
         }));
         last_seq = Some(seq);
@@ -414,7 +371,10 @@ fn handle_post_turn(sid: &str) {
         reminders = res["state"]["reminders"].as_i64().unwrap_or(0);
         recover_streak = res["state"]["recover_streak"].as_i64().unwrap_or(0);
         if res["inject"].as_bool() == Some(true) {
-            let hint = res["text"].as_str().unwrap_or(&base);
+            let hint = res["text"].as_str().unwrap_or("");
+            if hint.is_empty() {
+                continue;
+            }
             // 桥可用且没有滞留 pending 时才走静默注入; 否则(运行进程未加载桥补丁 /
             // 上次 pending 一直没人消费)直接写 transcript, 保证提醒真实送达。
             let injected = if note_bridge_installed() && !pending_is_stale(&pending_path) {

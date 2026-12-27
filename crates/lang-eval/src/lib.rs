@@ -143,7 +143,7 @@ pub fn is_drifted_with_min(text: &str, min_letters: usize) -> bool {
 /// 提醒正文：首次即用最强提示；连续漂移时在标题里带上步数。
 /// 不再重复附 SSOT 的 near-hint（`<reasoning-language>` 段常驻纪律，正文已涵盖同义要点）。
 /// kind 为 "output" 时按结果输出漂移措辞，其余按思考漂移。
-pub fn reminder_text(turns: i64, _base: &str, kind: &str) -> String {
+pub fn reminder_text(turns: i64, kind: &str) -> String {
     let what = if kind == "output" {
         "结果输出漂移"
     } else {
@@ -176,16 +176,12 @@ pub fn should_inject(reminded_before: bool, consecutive_drift: i64) -> bool {
 /// 统一策略入口。
 ///
 /// state: `{"reminded_turn": int|null, "consecutive_drift": int, "last_seen_turn": int|null, "reminders": int}`
-/// input: `{"turn": int, "reasoning": str, "base_hint": str, "state": state}`
+/// input: `{"turn": int, "reasoning": str, "state": state}`
 /// 输出: `{"inject": bool, "drifted": bool, "text": str, "state": new_state, "reset": bool}`
 pub fn evaluate(input: &Value) -> Value {
     let turn = input.get("turn").and_then(|v| v.as_i64()).unwrap_or(0);
     let reasoning = input
         .get("reasoning")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let base = input
-        .get("base_hint")
         .and_then(|v| v.as_str())
         .unwrap_or("");
     let kind = input
@@ -232,7 +228,7 @@ pub fn evaluate(input: &Value) -> Value {
     // （hook-lang 的 turn 传的是字节偏移 seq，不是步号）。
     consec += 1;
     if should_inject(reminded_turn.is_some(), consec) {
-        let text = reminder_text(consec, base, kind);
+        let text = reminder_text(consec, kind);
         let new_state = json!({
             "reminded_turn": turn,
             "consecutive_drift": consec,
@@ -256,7 +252,7 @@ pub fn evaluate(input: &Value) -> Value {
 /// 共享增量状态机：输入一条新模型输出与上次状态，返回是否提醒与新状态。
 /// state: {"turn": int, "reminded_turn": int|null, "consecutive_drift": int,
 ///         "last_seen_turn": int|null, "reminders": int, "last_text": str}
-/// input: {"reasoning": str, "base_hint": str, "state": state}
+/// input: {"reasoning": str, "state": state}
 /// 输出: {"inject": bool, "drifted": bool, "text": str, "state": new_state, "reset": bool}
 pub fn step(input: &Value) -> Value {
     let st = input.get("state").cloned().unwrap_or_else(|| json!({}));
@@ -264,15 +260,10 @@ pub fn step(input: &Value) -> Value {
         .get("reasoning")
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    let base = input
-        .get("base_hint")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
     let turn = st.get("turn").and_then(|v| v.as_i64()).unwrap_or(0) + 1;
     let ev = evaluate(&json!({
         "turn": turn,
         "reasoning": reasoning,
-        "base_hint": base,
         "state": st,
         "kind": input.get("kind").cloned().unwrap_or(Value::Null),
     }));
@@ -304,9 +295,7 @@ mod tests {
         let mut injected = vec![];
         let mut texts = vec![];
         for turn in 1..=4 {
-            let r = evaluate(
-                &json!({"turn": turn, "reasoning": DRIFT, "base_hint": "中文", "state": st}),
-            );
+            let r = evaluate(&json!({"turn": turn, "reasoning": DRIFT, "state": st}));
             assert_eq!(r["drifted"], true);
             if r["inject"] == true {
                 injected.push(turn);
@@ -319,18 +308,18 @@ mod tests {
         assert!(texts[0].contains("立刻改用简体中文重写思考"));
         assert!(texts[1].starts_with("【连续 2 步思考漂移】"));
         assert!(texts[1].contains("立刻停止英文"));
-        let r = evaluate(&json!({"turn": 5, "reasoning": OK, "base_hint": "中文", "state": st}));
+        let r = evaluate(&json!({"turn": 5, "reasoning": OK, "state": st}));
         assert_eq!(r["reset"], false, "一次非漂移不算恢复");
         assert_eq!(r["state"]["reminded_turn"], 4);
         st = r["state"].clone();
-        let r = evaluate(&json!({"turn": 6, "reasoning": OK, "base_hint": "中文", "state": st}));
+        let r = evaluate(&json!({"turn": 6, "reasoning": OK, "state": st}));
         assert_eq!(r["reset"], false, "两次非漂移仍不算恢复(门槛 3)");
         st = r["state"].clone();
-        let r = evaluate(&json!({"turn": 7, "reasoning": OK, "base_hint": "中文", "state": st}));
+        let r = evaluate(&json!({"turn": 7, "reasoning": OK, "state": st}));
         assert_eq!(r["reset"], true);
         assert_eq!(r["state"]["reminded_turn"], Value::Null);
         st = r["state"].clone();
-        let r = evaluate(&json!({"turn": 8, "reasoning": DRIFT, "base_hint": "中文", "state": st}));
+        let r = evaluate(&json!({"turn": 8, "reasoning": DRIFT, "state": st}));
         assert_eq!(r["inject"], true);
         assert_eq!(r["state"]["reminders"], 1);
     }
@@ -340,7 +329,7 @@ mod tests {
         let mut st = json!({});
         let mut injected = vec![];
         for i in 1..=7 {
-            let r = step(&json!({"reasoning": DRIFT, "base_hint": "中文", "state": st}));
+            let r = step(&json!({"reasoning": DRIFT, "state": st}));
             assert_eq!(r["state"]["turn"], i);
             if r["inject"] == true {
                 injected.push(i);
@@ -348,11 +337,11 @@ mod tests {
             st = r["state"].clone();
         }
         assert_eq!(injected, vec![1, 2, 3, 4, 5, 6, 7]);
-        let r = step(&json!({"reasoning": OK, "base_hint": "中文", "state": st}));
+        let r = step(&json!({"reasoning": OK, "state": st}));
         assert_eq!(r["reset"], false);
-        let r = step(&json!({"reasoning": OK, "base_hint": "中文", "state": r["state"].clone()}));
+        let r = step(&json!({"reasoning": OK, "state": r["state"].clone()}));
         assert_eq!(r["reset"], false);
-        let r = step(&json!({"reasoning": OK, "base_hint": "中文", "state": r["state"].clone()}));
+        let r = step(&json!({"reasoning": OK, "state": r["state"].clone()}));
         assert_eq!(r["reset"], true);
     }
 
@@ -419,15 +408,13 @@ Then I will run the tests and confirm the behavior before reporting back to the 
     fn continued_drift_uses_sensitive_threshold() {
         let short_en = "Step 2: count its lines now please.";
         // 未提醒状态下: 短英文不判漂移
-        let r =
-            evaluate(&json!({"turn": 1, "reasoning": short_en, "base_hint": "中文", "state": {}}));
+        let r = evaluate(&json!({"turn": 1, "reasoning": short_en, "state": {}}));
         assert_eq!(r["drifted"], false);
         // 已提醒未恢复: 短英文立刻再提醒, 文案升级为连续步数
-        let r = evaluate(&json!({"turn": 1, "reasoning": DRIFT, "base_hint": "中文", "state": {}}));
+        let r = evaluate(&json!({"turn": 1, "reasoning": DRIFT, "state": {}}));
         assert_eq!(r["inject"], true);
         let st = r["state"].clone();
-        let r =
-            evaluate(&json!({"turn": 2, "reasoning": short_en, "base_hint": "中文", "state": st}));
+        let r = evaluate(&json!({"turn": 2, "reasoning": short_en, "state": st}));
         assert_eq!(r["drifted"], true);
         assert_eq!(r["inject"], true);
         assert!(r["text"]
@@ -458,13 +445,12 @@ Then I will run the tests and confirm the behavior before reporting back to the 
 
     #[test]
     fn output_kind_uses_output_wording() {
-        let r =
-            step(&json!({"reasoning": DRIFT, "base_hint": "中文", "state": {}, "kind": "output"}));
+        let r = step(&json!({"reasoning": DRIFT, "state": {}, "kind": "output"}));
         let text = r["text"].as_str().unwrap();
         assert!(text.starts_with("【结果输出漂移】"));
         assert!(text.contains("立刻改用简体中文重写回复"));
         assert!(!text.contains("内部推理"));
-        let r = step(&json!({"reasoning": DRIFT, "base_hint": "中文", "state": {}}));
+        let r = step(&json!({"reasoning": DRIFT, "state": {}}));
         assert!(r["text"].as_str().unwrap().starts_with("【思考漂移】"));
     }
 }
