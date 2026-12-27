@@ -34,4 +34,5 @@ done <<< "$subcmds"
 mv -f "$tmp" "$dst"
 trap - EXIT
 ln -f "$dst" "$HOME/.local/bin/fhctx"
-echo "deploy: ok ($dst, fhctx hardlink)"
+ln -f "$dst" "$HOME/.local/bin/ovm"
+echo "deploy: ok ($dst, fhctx+ovm hardlinks)"
