@@ -2,8 +2,10 @@
 //!
 //! 输入/输出均为 JSON，供 Freehand hook-lang、dsh-language-zh、pi 等按需提醒共用；
 //! 各宿主只负责读取自己的消息/journal、持久化自己的状态、注入自己的提醒消息。
-//! 统一阈值(去代码块后 CJK+拉丁字母 >= 60 且 CJK 占比 < 30%)与升级节奏
+//! 统一阈值(去代码块与代码式标识符后 CJK+拉丁字母 >= 60 且 CJK 占比 < 30%)与升级节奏
 //! (首次即最强提醒；之后每步漂移立刻再提醒；连续 2 步非漂移才复位)。
+//! 路径/文件名/蛇形/驼峰/全大写缩写/含数字混合等技术标识符不计入英文占比，
+//! 避免中文技术讨论里夹带标识符被误判成英文漂移。
 
 use regex::Regex;
 use serde_json::{json, Value};
@@ -12,6 +14,10 @@ use unicode_script::{Script, UnicodeScript};
 
 pub const DRIFT_MIN_LETTERS: usize = 60;
 pub const DRIFT_MAX_CJK_RATIO: f64 = 0.30;
+/// 中文句占有效句比例达到此值时，视为「中文叙述夹英文引用」，不算漂移。
+pub const DRIFT_MAX_ZH_SENT_SHARE: f64 = 0.25;
+/// 句子判为英文句所需的最少拉丁字母数（过滤碎片）。
+const EN_SENTENCE_MIN_LETTERS: usize = 15;
 pub const DRIFT_ESCALATE_EVERY: i64 = 1;
 pub const DRIFT_RECOVER_STREAK: i64 = 2;
 
@@ -23,9 +29,53 @@ pub fn strip_code(text: &str) -> String {
     re.replace_all(text, "").into_owned()
 }
 
-/// 返回 (cjk, latin, ratio)；ratio = cjk / (cjk + latin)，无字母时 1.0。
-pub fn cjk_stats(text: &str) -> (usize, usize, f64) {
-    let t = strip_code(text);
+/// 单个 token 是否是代码式技术标识符（不计入英文自然语言占比）。
+/// 判定：含路径/文件/蛇形/连接符/符号字符，或含数字，或全大写缩写，或驼峰/帕斯卡命名。
+pub fn is_tech_token(tok: &str) -> bool {
+    let core = tok.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']']);
+    if core.is_empty() {
+        return false;
+    }
+    if core.chars().any(|c| {
+        matches!(
+            c,
+            '_' | '/' | '\\' | '@' | '$' | '#' | '=' | '+' | ':' | '~' | '%' | '.' | '-'
+        )
+    }) {
+        return true;
+    }
+    if core.chars().any(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    let letters: Vec<char> = core.chars().filter(|c| c.is_ascii_alphabetic()).collect();
+    if letters.len() >= 2 && letters.iter().all(|c| c.is_ascii_uppercase()) {
+        return true;
+    }
+    core.chars()
+        .collect::<Vec<_>>()
+        .windows(2)
+        .any(|w| w[0].is_ascii_lowercase() && w[1].is_ascii_uppercase())
+}
+
+/// 把代码式技术标识符替换成空白：路径、文件名、snake_case/kebab-case、camelCase、
+/// 全大写缩写、带数字的混合 token 等。英文自然语言词原样保留。
+pub fn strip_tech_tokens(text: &str) -> String {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"[A-Za-z0-9_./\\@$#=+:~%\-]+").unwrap_or_else(|e| panic!("invalid regex: {e}"))
+    });
+    re.replace_all(text, |caps: &regex::Captures| {
+        if is_tech_token(&caps[0]) {
+            " ".to_string()
+        } else {
+            caps[0].to_string()
+        }
+    })
+    .into_owned()
+}
+
+/// 对已清理(去代码/去技术标识符)的文本统计 (cjk, latin, ratio)。
+fn cjk_stats_of(t: &str) -> (usize, usize, f64) {
     let mut cjk = 0usize;
     let mut latin = 0usize;
     for ch in t.chars() {
@@ -39,9 +89,48 @@ pub fn cjk_stats(text: &str) -> (usize, usize, f64) {
     (cjk, latin, if n == 0 { 1.0 } else { cjk as f64 / n as f64 })
 }
 
+/// 返回 (cjk, latin, ratio)；ratio = cjk / (cjk + latin)，无字母时 1.0。
+/// 代码块、行内代码与技术标识符均不参与统计。
+pub fn cjk_stats(text: &str) -> (usize, usize, f64) {
+    cjk_stats_of(&strip_tech_tokens(&strip_code(text)))
+}
+
+/// 按句子粒度统计「中文叙述句占比」：中文句(cjk 占比 >= 0.5) / 有效句(中文句+英文句)。
+/// 中文叙述夹英文引用/术语时该占比高；整段英文思考时接近 0。
+pub fn zh_sentence_share(t: &str) -> f64 {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"[\n。！？；]+|[.!?]\s+").unwrap_or_else(|e| panic!("invalid regex: {e}"))
+    });
+    let mut zh = 0usize;
+    let mut en = 0usize;
+    for seg in re.split(t) {
+        let (cjk, latin, ratio) = cjk_stats_of(seg);
+        if cjk + latin == 0 {
+            continue;
+        }
+        if ratio >= 0.5 {
+            zh += 1;
+        } else if latin >= EN_SENTENCE_MIN_LETTERS {
+            en += 1;
+        }
+    }
+    let total = zh + en;
+    if total == 0 {
+        0.0
+    } else {
+        zh as f64 / total as f64
+    }
+}
+
 pub fn is_drifted(text: &str) -> bool {
-    let (cjk, latin, ratio) = cjk_stats(text);
-    cjk + latin >= DRIFT_MIN_LETTERS && ratio < DRIFT_MAX_CJK_RATIO
+    let t = strip_tech_tokens(&strip_code(text));
+    let (cjk, latin, ratio) = cjk_stats_of(&t);
+    if cjk + latin < DRIFT_MIN_LETTERS || ratio >= DRIFT_MAX_CJK_RATIO {
+        return false;
+    }
+    // 中文叙述句已占一定比例: 属于「中文思考夹英文引用/术语」, 不算漂移。
+    zh_sentence_share(&t) < DRIFT_MAX_ZH_SENT_SHARE
 }
 
 /// 提醒正文：首次即用最强提示；连续漂移时在标题里带上步数。
@@ -185,7 +274,11 @@ pub fn step(input: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const DRIFT: &str = "Oops, ed replaced 213,217 and ate the first NEW_BEHAVIOR line; let me restore the file right now.";
+    // 真实英文漂移样本（含技术标识符，剔除后仍远超 60 字母阈值）
+    const DRIFT: &str = "Oops, ed replaced 213,217 and ate the first NEW_BEHAVIOR line; let me restore the file right now and rerun the checks before anything else gets lost.";
+    // 极短的英文夹大量标识符：剔除后自然英文不足 60 字母，按设计不判漂移（边界，非误报）。
+    const SHORT_DRIFT_WITH_IDENTIFIERS: &str =
+        "Check config.json on_session_start apply.py post_bash next.";
     const OK: &str = "我先核对一下状态，再继续修复这个文件的告警。";
 
     #[test]
@@ -248,6 +341,74 @@ mod tests {
         assert!(!is_drifted(OK));
         let mixed = format!("{} {}", "中文".repeat(10), "alpha ".repeat(20));
         assert!(is_drifted(&mixed), "CJK 占比 10%-30% 的混写也算漂移");
+    }
+
+    #[test]
+    fn tech_identifiers_do_not_count_as_english() {
+        // 中文技术讨论夹带路径/标识符/驼峰/缩写, 不应判成漂移
+        let zh_tech = "hook-lang 不在 config.json 的 hooks 里! config.json 只有 on_session_start 和 apply.py, \
+post_bash、post_turn、pre_bash 这几个钩子需要核对。顺便看 Freehand 的 HTTP 接口和 JSON 结构。";
+        assert!(!is_drifted(zh_tech), "中文+标识符不应误报");
+        assert!(!is_drifted(
+            "先看 /Users/lanws/.freehand/config.json 与 session.py 的 load_transcript_if_edited, \
+确认 append_note 与 getJSONResponse 的调用点。"
+        ));
+        // 纯英文自然语言仍应判漂移
+        assert!(is_drifted(DRIFT));
+        assert!(is_drifted(
+            "Let me check the parser again and verify the fallback path in the caller before changing anything."
+        ));
+        // 英文自然语言夹少量中文仍是漂移
+        let mostly_en = format!(
+            "{} {}",
+            "the quick brown fox jumps over the lazy dog ".repeat(3),
+            "中文"
+        );
+        assert!(is_drifted(&mostly_en));
+    }
+
+    #[test]
+    fn chinese_narrative_with_english_quotes_is_not_drifted() {
+        // 中文叙述夹英文引用/术语: 中文句占比高, 不应判漂移
+        let mixed = "我需要回答用户关于压缩门槛的问题。这轮已经抓到了几篇关键材料：Anthropic 官方博客强调 prompt cache 是前缀匹配，compaction 需要用 cache-safe forking，压缩会破坏从摘要开始的前缀复用。WorkOS 文章给出更具体的编码 agent 门槛：默认 reserve 16K 太紧，推荐 contextWindow 320K 和 reserve 64K。\n\
+The official documentation says the prompt cache is prefix matched and compaction breaks reuse of the prefix from the summary onward, so keep the system and tool prefix stable.\n\
+Let me verify the cache hit rate numbers before I answer the user about the thresholds.\n\
+我需要基于证据给出判断，不要泛泛而谈。";
+        assert!(!is_drifted(mixed), "中文叙述夹英文引用不应误报");
+        assert!(zh_sentence_share(&strip_tech_tokens(&strip_code(mixed))) >= 0.25);
+        // 整段英文思考仍应判漂移
+        let english =
+            "Let me check the parser again. The current implementation seems wrong because it \
+drops trailing tokens, and I need to verify how the caller handles the fallback path in that case. \
+Then I will run the tests and confirm the behavior before reporting back to the user.";
+        assert!(is_drifted(english));
+        assert!(zh_sentence_share(&strip_tech_tokens(&strip_code(english))) < 0.25);
+    }
+
+    #[test]
+    fn short_drift_below_letter_threshold_is_not_drifted() {
+        // 记录边界：剔除标识符后自然英文不足 60 字母时不再提醒，避免碎片噪音。
+        assert!(!is_drifted(SHORT_DRIFT_WITH_IDENTIFIERS));
+    }
+
+    #[test]
+    fn tech_token_classifier() {
+        for t in [
+            "config.json",
+            "on_session_start",
+            "append_note",
+            "loadTranscript",
+            "HTTP",
+            "UTF8",
+            "/Users/lanws/x",
+            "foo-bar",
+            "v0.26.0",
+        ] {
+            assert!(is_tech_token(t), "{t} 应识别为技术标识符");
+        }
+        for t in ["hello", "Thinking", "drift", "the"] {
+            assert!(!is_tech_token(t), "{t} 不应识别为技术标识符");
+        }
     }
 
     #[test]

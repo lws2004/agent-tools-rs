@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HOME = Path.home()
@@ -213,6 +214,48 @@ def test_lang():
         if rc != 0 or "用法" not in out:
             failed += 1
             print(f"FAIL lang --help: rc={rc} out={out!r}")
+
+        # 桥标记存在但运行进程未消费 pending(滞留)时, 回退写 transcript 并清掉 pending
+        bridge_home = Path(tempfile.mkdtemp(prefix="fh-lang-bridge-"))
+        try:
+            setup_lang_fixture(bridge_home)
+            agent = bridge_home / ".local/share/uv/tools/freehand-ai/lib/python3.15/site-packages/freehand/runtime/agent.py"
+            agent.parent.mkdir(parents=True)
+            agent.write_text("# [local-lang-append-note-v1]\n", encoding="utf-8")
+            benv = base_env(bridge_home, {})
+            sb = bridge_home / ".freehand/sessions/s9"
+            sb.mkdir(parents=True)
+            write_transcript(sb, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
+            write_journal(sb, [(0, OK_TEXT)])
+            ev = json.dumps({"event": "post_turn", "session": "s9"})
+            run([RUST, "hook", "lang"], benv, stdin=ev)  # 游标基线
+            write_journal(sb, [(1, DRIFT_TEXT)])
+            rc, out, err = run([RUST, "hook", "lang"], benv, stdin=ev)
+            pend = sb / ".state/lang_reminder.pending"
+            items = read_transcript(sb)
+            if not pend.is_file() or len(items) != 1:
+                failed += 1
+                print(f"FAIL lang bridge queue: rc={rc} pending={pend.is_file()} items={len(items)}")
+            # 模拟 running 进程没消费: pending 滞留(超过宽限期), 下一步漂移应回退 transcript 并清 pending
+            if pend.is_file():
+                old = time.time() - 120
+                os.utime(pend, (old, old))
+            write_journal(sb, [(2, DRIFT_TEXT)])
+            run([RUST, "hook", "lang"], benv, stdin=ev)
+            items = read_transcript(sb)
+            if pend.is_file() or len(items) != 2:
+                failed += 1
+                print(f"FAIL lang bridge fallback: pending={pend.is_file()} items={len(items)}")
+            # 桥正常消费(删 pending)后, 下一步继续走静默桥
+            if pend.is_file():
+                pend.unlink()
+            write_journal(sb, [(3, DRIFT_TEXT)])
+            run([RUST, "hook", "lang"], benv, stdin=ev)
+            if not pend.is_file() or len(read_transcript(sb)) != 2:
+                failed += 1
+                print(f"FAIL lang bridge resume: pending={pend.is_file()} items={len(read_transcript(sb))}")
+        finally:
+            shutil.rmtree(bridge_home, ignore_errors=True)
     finally:
         shutil.rmtree(home, ignore_errors=True)
     return failed

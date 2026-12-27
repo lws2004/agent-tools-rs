@@ -2,10 +2,10 @@
 //!
 //! freehand 的静态语言约束由 ~/.freehand/AGENTS.md 的语言纪律条款承担;
 //! 本 hook 只做静态层做不到的事: 检测本轮 reasoning 是否漂成英文
-//! (去代码块后 CJK 占比 < 10% 且字母数 >= 60), 漂移且最近一次提醒后未恢复过时,
-//! 往 transcript.json 末尾追加一条 user 中文提醒 —— freehand 每轮调用前
-//! `load_transcript_if_edited` 会采纳被编辑的 transcript, 等价于用户打断提示。
-//! 恢复出中文思考后状态复位, 下次再漂会重新提醒。
+//! (去代码块与代码式标识符后 CJK 占比 < 30% 且字母数 >= 60), 漂移且最近一次提醒后未恢复过时,
+//! 走 append_note 桥写 `.state/lang_reminder.pending` 由 freehand 下轮作为 developer note 注入;
+//! 桥不可用或上次 pending 滞留未消费时, 回退为往 transcript.json 末尾追加一条 user 中文提醒,
+//! 保证提醒真实送达。恢复出中文思考后状态复位, 下次再漂会重新提醒。
 //!
 //! 提醒正文取共享纪律 SSOT 的 near-hint 标记, 与 pi/dsh 的漂移提醒同源。
 //! observational hook: 任何异常都不阻断会话。
@@ -203,14 +203,19 @@ fn note_bridge_installed() -> bool {
     if std::env::var_os("ATOOLS_LANG_NO_BRIDGE").is_some() {
         return false;
     }
+    // PyInstaller 打包版(App)设置 _PYI_ARCHIVE_FILE: 它把 freehand 代码编译进二进制,
+    // 不加载 _internal 下的 .py, 打了桥补丁也不会消费 pending(探针实测), 视为无桥。
+    if std::env::var_os("_PYI_ARCHIVE_FILE").is_some() {
+        return false;
+    }
     const MARKER: &str = "[local-lang-append-note-v1]";
     let home = PathBuf::from(home());
-    let mut candidates = vec![
-        home.join(".local/share/uv/tools/freehand-ai/lib/python3.15/site-packages/freehand/runtime/agent.py"),
-        PathBuf::from(
-            "/Applications/Freehand.app/Contents/Resources/freehand/_internal/freehand/runtime/agent.py",
-        ),
-    ];
+    // 只认纯 Python 的 uv 安装版: 它运行时真正加载 site-packages 里的 .py。
+    // App 打包版(PyInstaller)把代码编译进二进制, 不读 _internal 下的 .py,
+    // 改了 .py 也不会消费 pending(实测探针验证), 故不把它算作桥可用。
+    let mut candidates = vec![home.join(
+        ".local/share/uv/tools/freehand-ai/lib/python3.15/site-packages/freehand/runtime/agent.py",
+    )];
     let lib = home.join(".local/share/uv/tools/freehand-ai/lib");
     if let Ok(rd) = std::fs::read_dir(&lib) {
         for ent in rd.flatten() {
@@ -222,6 +227,22 @@ fn note_bridge_installed() -> bool {
             .map(|t| t.contains(MARKER))
             .unwrap_or(false)
     })
+}
+
+/// pending 文件存在且超过宽限期仍未被消费(运行进程没加载桥补丁), 视为滞留。
+fn pending_is_stale(path: &Path) -> bool {
+    const STALE_SECS: u64 = 30;
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    let Ok(modified) = meta.modified() else {
+        return false;
+    };
+    let age = std::time::SystemTime::now()
+        .duration_since(modified)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    age > STALE_SECS
 }
 
 /// 写待注入提醒（append_note 桥消费后删除）。
@@ -291,7 +312,12 @@ fn handle_post_turn(sid: &str) {
     if !session_dir.is_dir() {
         return;
     }
+    let pending_path = session_dir.join(".state").join(PENDING_NAME);
     let st = load_state(&session_dir);
+    if st.get("reminded_turn").is_none_or(|v| v.is_null()) {
+        // 已复位(或从未提醒)时滞留的 pending 是过期提醒, 清掉避免以后突然注入。
+        let _ = std::fs::remove_file(&pending_path);
+    }
     let offset = st.get("offset").and_then(|v| v.as_u64()).unwrap_or(0);
     if offset == 0 {
         let size = std::fs::metadata(session_dir.join("log").join("journal.jsonl"))
@@ -347,9 +373,12 @@ fn handle_post_turn(sid: &str) {
         recover_streak = res["state"]["recover_streak"].as_i64().unwrap_or(0);
         if res["inject"].as_bool() == Some(true) {
             let hint = res["text"].as_str().unwrap_or(&base);
-            let injected = if note_bridge_installed() {
+            // 桥可用且没有滞留 pending 时才走静默注入; 否则(运行进程未加载桥补丁 /
+            // 上次 pending 一直没人消费)直接写 transcript, 保证提醒真实送达。
+            let injected = if note_bridge_installed() && !pending_is_stale(&pending_path) {
                 queue_reminder(&session_dir, hint)
             } else {
+                let _ = std::fs::remove_file(&pending_path);
                 inject_reminder(&session_dir, hint)
             };
             if injected {
@@ -358,6 +387,7 @@ fn handle_post_turn(sid: &str) {
                 reminders = res["state"]["reminders"].as_i64().unwrap_or(0);
             }
         } else if res["reset"].as_bool() == Some(true) {
+            let _ = std::fs::remove_file(&pending_path);
             reminded_turn = None;
             consecutive = 0;
             reminders = 0;
