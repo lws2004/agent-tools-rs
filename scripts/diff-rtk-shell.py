@@ -4,7 +4,7 @@
 原版 rtk-shim.sh 已退役，本脚本用可控 fake rtk / 原生命令在隔离 PATH 下
 逐条断言 atools hook rtk-shell 的 rc、stdout、stderr 与调用序列：
 - 0/3 采纳改写后 eval；1/2 回落原生命令；
-- 命令含参数 / 写子命令 / cat 无参 / git 无子命令等回落原生；
+- 命令含参数 / 写子命令 / 零参数 rg/ls / cat 无参 / git 无子命令等回落原生；
 - eval 退出码透传；rtk 改写结果与原命令等价时不递归；
 - 修复原脚本 `|| true; rc=$?` 吞掉 rc=2 的缺陷：rc=2 且带输出时回落原生。
 用法: diff-rtk-shell.py [--rust-bin PATH]
@@ -103,8 +103,14 @@ CASES = [
      (0, "NATIVE:git add x\n", "", ["native\tgit\tadd x"])),
     ("git no sub", "git", {},
      (0, "NATIVE:git\n", "", ["native\tgit\t"])),
-    ("rg no args", "rg", {},
-     (0, "EVAL:rtk rg \n", "", ["rewrite\trg '' ", "eval\trg "])),
+    # 缺陷修复：bash 的 printf '%q ' 零参仍输出 ''，不得把无参数变成空串参数；
+    # 无参仍交给 rtk rewrite 判定（ls 采纳改写，rg 在真实 rtk 返回 rc=1 回落原生）。
+    ("rg no args rewritten", "rg", {},
+     (0, "EVAL:rtk rg\n", "", ["rewrite\trg", "eval\trg"])),
+    ("ls no args", "ls", {},
+     (0, "EVAL:rtk ls\n", "", ["rewrite\tls", "eval\tls"])),
+    ("rg no args rc=1", "rg", {"FAKE_RTK_RC": "1", "FAKE_RTK_OUT": ""},
+     (0, "NATIVE:rg\n", "", ["rewrite\trg", "native\trg\t"])),
     ("rc=1 no rewrite", "rg foo", {"FAKE_RTK_RC": "1", "FAKE_RTK_OUT": ""},
      (0, "NATIVE:rg foo\n", "", ["rewrite\trg foo ", "native\trg\tfoo"])),
     ("rc=2 deny empty", "rg foo", {"FAKE_RTK_RC": "2", "FAKE_RTK_OUT": ""},

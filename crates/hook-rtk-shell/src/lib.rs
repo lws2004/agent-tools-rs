@@ -44,13 +44,18 @@ _rtk_rewrite_or_native() {
   command "$@"
 }
 
-rg()  { _rtk_rewrite_or_native "rg $(printf '%q ' "$@")" rg "$@"; }
-ls()  { _rtk_rewrite_or_native "ls $(printf '%q ' "$@")" ls "$@"; }
+# bash 的 printf '%q ' 在零参数时仍输出一个空串 ''，会拼出 `rg ''` / `ls ''`，
+# 经 rewrite 转发成 `rtk rg ''` 报空路径；无参数命令没有可改写内容，直接回落原生。
+# 命令串拼接：bash 的 printf '%q ' 在零参数时仍输出一个空串 ''，
+# 直接 "cmd $(printf '%q ' "$@")" 会把无参命令变成 `cmd ''`（rtk ls '' 报空路径）。
+# 用 ${1+…} 仅在确有参数时追加；无参保持 `cmd`，改写与否交给 rtk rewrite 判定。
+rg()  { _rtk_rewrite_or_native "rg${1+ $(printf '%q ' "$@")}" rg "$@"; }
+ls()  { _rtk_rewrite_or_native "ls${1+ $(printf '%q ' "$@")}" ls "$@"; }
 cat() {
   # 无参数的 cat（如 cat > file <<EOF / cat < file）由 shell 重定向提供数据，
-  # rewrite 会误改成 rtk read ''；直接回落原生 cat。
+  # 无参时直接回落原生 cat，避免改写偏离读 stdin 语义。
   if [ "$#" -eq 0 ]; then command cat "$@"; return $?; fi
-  _rtk_rewrite_or_native "cat $(printf '%q ' "$@")" cat "$@"
+  _rtk_rewrite_or_native "cat${1+ $(printf '%q ' "$@")}" cat "$@"
 }
 
 # git 只包裹只读子命令；其余(含 add/commit/push 与无子命令)原样回落。
@@ -58,7 +63,7 @@ git() {
   local sub="${1:-}"
   case "$sub" in
     status|log|diff|show|blame|ls-files|ls-tree|shortlog|reflog|whatchanged|describe|grep|branch|tag|remote)
-      _rtk_rewrite_or_native "git $(printf '%q ' "$@")" git "$@"
+      _rtk_rewrite_or_native "git${1+ $(printf '%q ' "$@")}" git "$@"
       ;;
     *)
       command git "$@"
@@ -107,5 +112,14 @@ mod tests {
     fn guards_against_recursive_rewrite() {
         assert!(SCRIPT.contains("case \"$rewritten\" in"));
         assert!(SCRIPT.contains("'rtk '*"));
+    }
+
+    #[test]
+    fn cmd_string_omits_zero_arg_empty_token() {
+        for cmd in ["rg", "ls", "cat", "git"] {
+            let line = format!("{cmd}${{1+ $(printf '%q ' \"$@\")}}");
+            assert!(SCRIPT.contains(&line), "missing guarded args for {cmd}");
+            assert!(!SCRIPT.contains(&format!("\"{cmd} $(printf '%q ' \"$@\")\"")));
+        }
     }
 }
