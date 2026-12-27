@@ -778,8 +778,8 @@ EXPECTED_COMMANDS = [
             ""
         ],
         "grep": [
-            1,
-            ""
+            0,
+            "ugrep -E 'a|b' f\n"
         ]
     },
     {
@@ -789,8 +789,8 @@ EXPECTED_COMMANDS = [
             ""
         ],
         "grep": [
-            1,
-            ""
+            0,
+            "ugrep -F 'a.b' f\n"
         ]
     },
     {
@@ -1254,8 +1254,13 @@ EXPECTED_ARGS = [
             "a|b",
             "f"
         ],
-        "rc": 1,
-        "stdout": ""
+        "rc": 0,
+        "stdout": [
+            "ugrep",
+            "-E",
+            "a|b",
+            "f"
+        ]
     },
     {
         "tool": "grep",
@@ -1264,8 +1269,13 @@ EXPECTED_ARGS = [
             "a.b",
             "f"
         ],
-        "rc": 1,
-        "stdout": ""
+        "rc": 0,
+        "stdout": [
+            "ugrep",
+            "-F",
+            "a.b",
+            "f"
+        ]
     }
 ]
 
@@ -1338,22 +1348,27 @@ def main():
         if r.returncode != want_rc or not check_out(r.stdout):
             failed += 1
             print(f"FAIL shim default {argv}\n  got rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
-    # egrep/fgrep 不再是 shim 入口：显式子命令拒绝，argv0 也不再分发。
-    for bad in (["shim", "egrep"], ["shim", "fgrep"]):
+    # egrep/fgrep 入口已恢复：显式子命令按 -E/-F 改写，argv0 同样分发到 grep 家族。
+    for name, mode in (("egrep", "-E"), ("fgrep", "-F")):
         total += 1
-        r = subprocess.run([RUST, *bad], capture_output=True, text=True)
-        if r.returncode != 2:
+        r = subprocess.run(
+            [RUST, "shim", name, "--command", f"{name} 'a' f"], capture_output=True, text=True)
+        if r.returncode != 0 or r.stdout != f"ugrep {mode} 'a' f\n":
             failed += 1
-            print(f"FAIL removed entry {bad}\n  got rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+            print(f"FAIL shim {name} --command\n  got rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
     with tempfile.TemporaryDirectory() as td:
-        for name in ("egrep", "fgrep"):
+        probe = Path(td) / "probe.txt"
+        probe.write_text("alpha\nbeta\n")
+        env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+        for name, pattern, want in (("egrep", "alpha|beta", "alpha\nbeta\n"), ("fgrep", "alpha", "alpha\n")):
             total += 1
             link = Path(td) / name
             link.symlink_to(RUST)
-            r = subprocess.run([str(link), "-n", "foo", "."], capture_output=True, text=True)
-            if r.returncode != 2:
+            r = subprocess.run([str(link), pattern, str(probe)],
+                               capture_output=True, text=True, env=env)
+            if r.returncode != 0 or r.stdout != want:
                 failed += 1
-                print(f"FAIL removed argv0 {name}\n  got rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+                print(f"FAIL argv0 {name}\n  got rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
     print(f"checked={total} failed={failed}")
     return 1 if failed else 0
 

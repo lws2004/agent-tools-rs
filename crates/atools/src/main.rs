@@ -1,7 +1,7 @@
 //! atools — 跨 agent 共享 shim 与 hook 的统一入口（单一二进制，argv0/子命令分发）。
 //!
 //! 用法:
-//!   atools shim <find|grep> [--command CMD | --args ... | --exec ...] [args...]
+//!   atools shim <find|grep|egrep|fgrep> [--command CMD | --args ... | --exec ...] [args...]
 //!   atools hook pre-bash|post-turn|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell|runtime-choice [args...]
 //!   atools hook post-bash [args...]
 //!   atools govern <summary|compact|cycle|digest|verify> [args...]
@@ -12,14 +12,14 @@
 //!   atools ovm <recall|fts|remember|write|replace|check|read|cli> [args...]
 //!   atools -h | --help | --version
 //!
-//! argv0 分发: 以 find/grep 命名调用时等价 `atools shim <同名>` 的 --exec 模式。
+//! argv0 分发: 以 find/grep/egrep/fgrep 命名调用时等价 `atools shim <同名>` 的 --exec 模式。
 
 use at_core::pathutil;
 use ovm::ovbin;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// `atools shim <find|grep>` 与 argv0 分发共用。
+/// `atools shim <find|grep|egrep|fgrep>` 与 argv0 分发共用。
 ///
 /// `from_argv0` 为真时一律走 `--exec`（保持 `find --help` 等透传原生语义）；
 /// 显式 `atools shim ...` 时，`--command`/`--args`/`--exec`/`-h`/`--help`
@@ -39,7 +39,7 @@ fn shim_dispatch(name: &str, rest: &[String], from_argv0: bool) -> Option<i32> {
     };
     match name {
         "find" => Some(find_to_bfs::run_cli(&args)),
-        "grep" => Some(grep_to_ugrep::run_cli(&args)),
+        "grep" | "egrep" | "fgrep" => Some(grep_to_ugrep::run_cli(&args)),
         _ => None,
     }
 }
@@ -189,8 +189,8 @@ usage: atools <group> <command> [args...]
 
 shim  PATH 兼容层（find/grep 家族等价改写为 bfs/ugrep）:
   shim find [--command CMD | --args ... | --exec ...] [find 参数...]
-  shim grep [--command CMD | --args ... | --exec ...] [grep 参数...]
-  无模式旗标默认 --exec（等价 argv0 find/grep；egrep/fgrep 交回系统原生命令）
+  shim grep|egrep|fgrep [--command CMD | --args ... | --exec ...] [grep 参数...]
+  无模式旗标默认 --exec（等价 argv0 find/grep/egrep/fgrep）
 
 hook  freehand 会话 hook（配置入口在前，单段为底层/诊断）:
   hook pre-bash             pre_bash 入口（ctx-route，一次进程）

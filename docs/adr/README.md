@@ -21,3 +21,4 @@
 - [0017: lang-eval 不引入通用语言识别库](0017-lang-eval-no-generic-lang-detect.md)
 - [0018: 工程基线与依赖治理门禁](0018-engineering-baseline.md)
 - [0019: 代码规模与复杂度门禁](0019-code-size-debt.md)
+- [0020: 恢复 egrep / fgrep shim 入口](0020-restore-egrep-fgrep-entries.md)

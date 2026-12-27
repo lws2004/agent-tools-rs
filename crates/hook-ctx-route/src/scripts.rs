@@ -747,36 +747,10 @@ pub fn heredoc_body(command: &str) -> Option<String> {
     }
 }
 
-/// 段首 egrep/fgrep（含命令前缀）→ 组 2 为命令名，用于按 grep 同族判定安全性。
-static EGREP_HEAD: LazyLock<Regex> = LazyLock::new(|| {
-    re::compile(&format!(
-        r"^(\s*{})(?:/[^\s|;&]*/)?(egrep|fgrep)(?=\s|$)",
-        shell_compat::PREFIX
-    ))
-});
-
-/// egrep/fgrep 已不在改写范围（交回系统原生命令）：按把首词换成 grep 后的同族安全性判定，
-/// 使安全段与 grep 一样放行、不安全段（如 -P）仍拦截，避免同语义命令区别对待。
-fn egrep_as_grep(segment: &str) -> Option<String> {
-    let caps = re::captures(&EGREP_HEAD, segment)?;
-    let cmd = caps.get(2)?;
-    let mut out = String::with_capacity(segment.len());
-    out.push_str(&segment[..cmd.start()]);
-    out.push_str("grep");
-    out.push_str(&segment[cmd.end()..]);
-    Some(out)
-}
-
-/// grep 段是否安全（可由兼容层改写为 ugrep，或 egrep/fgrep 等价于安全 grep）；否则按遗留工具拦截。
+/// grep 段是否安全（可由兼容层改写为 ugrep）；否则按遗留工具拦截。
 pub fn safe_grep_segment(segment: &str) -> bool {
     let candidate = shell_compat::strip_stderr_redirects(segment);
-    if grep_to_ugrep::rewrite_command(&candidate) != candidate && !candidate.trim().is_empty() {
-        return true;
-    }
-    match egrep_as_grep(&candidate) {
-        Some(norm) => grep_to_ugrep::rewrite_command(&norm) != norm && !norm.trim().is_empty(),
-        None => false,
-    }
+    grep_to_ugrep::rewrite_command(&candidate) != candidate && !candidate.trim().is_empty()
 }
 
 /// find 段是否可由兼容层安全改写为 bfs；否则按遗留工具拦截。
@@ -785,14 +759,8 @@ pub fn safe_find_segment(segment: &str) -> bool {
     rewritten != segment && !rewritten.trim().is_empty()
 }
 
-static LEGACY_EGREP: LazyLock<Regex> =
-    LazyLock::new(|| re::compile(r"^\s*(?:/[^\s|;&]*/)?(egrep|fgrep)\b"));
-
 /// grep 段未能被兼容层改写时，按真实原因给出可操作提示。
 pub fn grep_block_reason(segment: &str) -> String {
-    if re::is_match(&LEGACY_EGREP, segment) {
-        return "egrep/fgrep 已废弃且不在兼容层改写范围；改用 grep -E/-F（走 ugrep 改写）或 ugrep -E/-F 并收窄输出；不可用再用 ⟦CTX⟧ exec".to_string();
-    }
     if meta_outside_quotes(segment) {
         return "grep 段含重定向/命令替换/子 shell，兼容层不自动改写；把输出交给 head 或去掉重定向后再试，或直接用 ugrep 并收窄输出；不可用再用 ⟦CTX⟧ exec".to_string();
     }
