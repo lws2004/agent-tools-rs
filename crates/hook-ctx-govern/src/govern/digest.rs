@@ -12,8 +12,6 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::too_many_lines)]
 pub fn do_digest(path: &Path, args: &GovArgs, io: &mut Io) -> i32 {
     let signature = transcript_signature(path);
     let mut data = match load_transcript(path) {
@@ -31,74 +29,14 @@ pub fn do_digest(path: &Path, args: &GovArgs, io: &mut Io) -> i32 {
         .map(Vec::as_slice)
         .unwrap_or(&[]);
     let before_bytes = fs::metadata(path).map(|m| m.size()).unwrap_or(0);
-    let mut pending: HashSet<String> = HashSet::new();
-    for it in items {
-        if !it.is_object() {
-            continue;
-        }
-        let typ = it.get("type").and_then(Value::as_str).unwrap_or("");
-        if typ == "function_call" {
-            if let Some(cid) = it.get("call_id").and_then(Value::as_str) {
-                pending.insert(cid.to_string());
-            }
-        } else if typ == "function_call_output" {
-            if let Some(cid) = it.get("call_id").and_then(Value::as_str) {
-                pending.remove(cid);
-            }
-        }
-    }
-    if !pending.is_empty() && !args.force {
+    if !pending_tool_call_ids(items).is_empty() && !args.force {
         io.e("digest: 末尾有未返回工具调用，拒绝");
         return 4;
     }
-    let keep_recent = std::cmp::max(1, args.keep_recent_pairs) as usize;
-    let call_ids_order: Vec<String> = items
-        .iter()
-        .filter(|it| it.get("type").and_then(Value::as_str) == Some("function_call"))
-        .filter_map(|it| {
-            it.get("call_id")
-                .and_then(Value::as_str)
-                .map(|s| s.to_string())
-        })
-        .collect();
-    let _recent_ids: HashSet<String> = if call_ids_order.len() > keep_recent {
-        call_ids_order[call_ids_order.len() - keep_recent..]
-            .iter()
-            .cloned()
-            .collect()
-    } else {
-        call_ids_order.into_iter().collect()
-    };
-    let user_positions: Vec<usize> = items
-        .iter()
-        .enumerate()
-        .filter(|(_, it)| is_user_item(it))
-        .map(|(i, _)| i)
-        .collect();
-    let keep_from = if !user_positions.is_empty() {
-        let idx = user_positions.len().saturating_sub(keep_recent + 1);
-        user_positions[idx]
-    } else {
-        items.len().saturating_sub(keep_recent * 6)
-    };
     let before_len = items.len();
-    let mut keep: Vec<Value> = Vec::new();
-    let mut archived: Vec<Value> = Vec::new();
-    for (i, it) in items.iter().enumerate() {
-        if !it.is_object() {
-            keep.push(it.clone());
-            continue;
-        }
-        if is_internal_checkpoint(it) {
-            keep.push(it.clone());
-            continue;
-        }
-        if i >= keep_from {
-            keep.push(it.clone());
-            continue;
-        }
-        archived.push(it.clone());
-    }
+    let keep_recent = std::cmp::max(1, args.keep_recent_pairs) as usize;
+    let keep_from = keep_from_index(items, keep_recent);
+    let (keep, archived) = split_keep_archive(items, keep_from);
     if archived.is_empty() {
         io.o("digest: 无可归档条目");
         return 3;
@@ -163,6 +101,57 @@ pub fn do_digest(path: &Path, args: &GovArgs, io: &mut Io) -> i32 {
         let _ = before_bytes;
     }
     0
+}
+
+/// 尚未返回的 function_call 的 call_id 集合。
+fn pending_tool_call_ids(items: &[Value]) -> HashSet<String> {
+    let mut pending: HashSet<String> = HashSet::new();
+    for it in items {
+        if !it.is_object() {
+            continue;
+        }
+        let typ = it.get("type").and_then(Value::as_str).unwrap_or("");
+        if typ == "function_call" {
+            if let Some(cid) = it.get("call_id").and_then(Value::as_str) {
+                pending.insert(cid.to_string());
+            }
+        } else if typ == "function_call_output" {
+            if let Some(cid) = it.get("call_id").and_then(Value::as_str) {
+                pending.remove(cid);
+            }
+        }
+    }
+    pending
+}
+
+/// 保留区起点：倒数第 keep_recent+1 个 user 消息的位置。
+fn keep_from_index(items: &[Value], keep_recent: usize) -> usize {
+    let user_positions: Vec<usize> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, it)| is_user_item(it))
+        .map(|(i, _)| i)
+        .collect();
+    if !user_positions.is_empty() {
+        let idx = user_positions.len().saturating_sub(keep_recent + 1);
+        user_positions[idx]
+    } else {
+        items.len().saturating_sub(keep_recent * 6)
+    }
+}
+
+/// 分拆 keep / archive；内部检查点与 keep_from 之后一律保留。
+fn split_keep_archive(items: &[Value], keep_from: usize) -> (Vec<Value>, Vec<Value>) {
+    let mut keep: Vec<Value> = Vec::new();
+    let mut archived: Vec<Value> = Vec::new();
+    for (i, it) in items.iter().enumerate() {
+        if !it.is_object() || is_internal_checkpoint(it) || i >= keep_from {
+            keep.push(it.clone());
+        } else {
+            archived.push(it.clone());
+        }
+    }
+    (keep, archived)
 }
 
 pub fn do_verify(path: &Path, section_title: Option<&str>, io: &mut Io) -> i32 {

@@ -22,8 +22,6 @@ pub struct Classification {
 }
 
 #[allow(unused_variables)]
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::excessive_nesting)]
 pub fn classify(
     items: &[Value],
     args: &GovArgs,
@@ -45,51 +43,30 @@ pub fn classify(
     let mut sidecar_kinds: HashMap<String, ContentKind> = HashMap::new();
     if !discard_only && !args.no_sidecar && transcript_path.is_some() {
         for item in items {
-            if item.get("type").and_then(Value::as_str) != Some("function_call_output") {
-                continue;
-            }
-            let Some(call_id) = item.get("call_id").and_then(Value::as_str) else {
+            let Some((call_id, kind)) =
+                classify_output_item(item, recent_tool_ids, keep_small, doc_ex, doc_cache)
+            else {
                 continue;
             };
-            if call_id.is_empty() || recent_tool_ids.contains(call_id) {
-                continue;
-            }
-            let payload = output_payload_ref(item);
-            let n = char_len(&payload);
-            let doc_len_ok = doc_ex > 0 && chars_to_tokens(n) <= doc_ex;
-            let has_sidecar_marker = payload.contains(SIDECAR_MARKER);
-            let need_looks_doc = doc_len_ok
-                || (n > keep_small && !has_sidecar_marker && n <= DOC_EXCERPT_MAX_CHARS as i64);
-            let looks_doc = need_looks_doc
-                && doc_cache
-                    .get(call_id)
-                    .copied()
-                    .unwrap_or_else(|| looks_like_document(&payload));
-            if doc_len_ok && looks_doc {
-                doc_exempt_ids.insert(call_id.to_string());
-            } else if n <= keep_small {
-                small_ids.insert(call_id.to_string());
-            } else if has_sidecar_marker {
-                existing_sidecar_ids.insert(call_id.to_string());
-            } else {
-                let digest = sha1_hex(&payload);
-                if let Some(first) = seen_payloads.get(&digest) {
-                    dup_target.insert(call_id.to_string(), first.clone());
-                } else {
-                    seen_payloads.insert(digest, call_id.to_string());
-                    sidecar_ids.insert(call_id.to_string());
-                    let kind = content_kind_with_doc(&payload, looks_doc);
-                    sidecar_kinds.insert(call_id.to_string(), kind);
-                    let kind_name = match kind {
-                        ContentKind::Document => "document",
-                        ContentKind::Code => "code",
-                        ContentKind::Log => "log",
-                    };
-                    if let Some(e) = obs_shape_counts.iter_mut().find(|(k, _)| k == kind_name) {
-                        e.1 += 1;
-                    } else {
-                        obs_shape_counts.push((kind_name.to_string(), 1));
+            match kind {
+                OutputKind::DocExempt => {
+                    doc_exempt_ids.insert(call_id);
+                }
+                OutputKind::Small => {
+                    small_ids.insert(call_id);
+                }
+                OutputKind::ExistingSidecar => {
+                    existing_sidecar_ids.insert(call_id);
+                }
+                OutputKind::Candidate { digest, kind } => {
+                    if let Some(first) = seen_payloads.get(&digest) {
+                        dup_target.insert(call_id, first.clone());
+                        continue;
                     }
+                    seen_payloads.insert(digest, call_id.clone());
+                    sidecar_ids.insert(call_id.clone());
+                    sidecar_kinds.insert(call_id, kind);
+                    bump_shape_count(&mut obs_shape_counts, kind);
                 }
             }
         }
@@ -116,5 +93,67 @@ pub fn classify(
         obs_action_counts,
         retained_output_ids,
         sidecar_kinds,
+    }
+}
+
+/// 单条 function_call_output 的分类结果。
+enum OutputKind {
+    DocExempt,
+    Small,
+    ExistingSidecar,
+    Candidate { digest: String, kind: ContentKind },
+}
+
+/// 判定单条 item 的输出类别；非 output、call_id 为空或属最近工具时返回 None。
+fn classify_output_item(
+    item: &Value,
+    recent_tool_ids: &HashSet<String>,
+    keep_small: i64,
+    doc_ex: i64,
+    doc_cache: &mut HashMap<String, bool>,
+) -> Option<(String, OutputKind)> {
+    if item.get("type").and_then(Value::as_str) != Some("function_call_output") {
+        return None;
+    }
+    let call_id = item.get("call_id").and_then(Value::as_str)?;
+    if call_id.is_empty() || recent_tool_ids.contains(call_id) {
+        return None;
+    }
+    let payload = output_payload_ref(item);
+    let n = char_len(&payload);
+    let doc_len_ok = doc_ex > 0 && chars_to_tokens(n) <= doc_ex;
+    let has_sidecar_marker = payload.contains(SIDECAR_MARKER);
+    let need_looks_doc =
+        doc_len_ok || (n > keep_small && !has_sidecar_marker && n <= DOC_EXCERPT_MAX_CHARS as i64);
+    let looks_doc = need_looks_doc
+        && doc_cache
+            .get(call_id)
+            .copied()
+            .unwrap_or_else(|| looks_like_document(&payload));
+    if doc_len_ok && looks_doc {
+        return Some((call_id.to_string(), OutputKind::DocExempt));
+    }
+    if n <= keep_small {
+        return Some((call_id.to_string(), OutputKind::Small));
+    }
+    if has_sidecar_marker {
+        return Some((call_id.to_string(), OutputKind::ExistingSidecar));
+    }
+    let digest = sha1_hex(&payload);
+    let kind = content_kind_with_doc(&payload, looks_doc);
+    Some((call_id.to_string(), OutputKind::Candidate { digest, kind }))
+}
+
+/// 按内容类型累加形状统计。
+fn bump_shape_count(counts: &mut Vec<(String, i64)>, kind: ContentKind) {
+    let kind_name = match kind {
+        ContentKind::Document => "document",
+        ContentKind::Code => "code",
+        ContentKind::Log => "log",
+    };
+    if let Some(e) = counts.iter_mut().find(|(k, _)| k == kind_name) {
+        e.1 += 1;
+    } else {
+        counts.push((kind_name.to_string(), 1));
     }
 }

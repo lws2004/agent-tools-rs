@@ -31,32 +31,35 @@ pub fn sessions_dir() -> PathBuf {
     pathutil::home_dir().join(".freehand/sessions")
 }
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::excessive_nesting)]
 pub fn default_transcript() -> PathBuf {
     let dir = sessions_dir();
+    latest_transcript(&dir).unwrap_or_else(|| dir.join("nonexistent-transcript.json"))
+}
+
+/// 扫描会话目录，取 mtime 最新的 transcript.json。
+fn latest_transcript(dir: &Path) -> Option<PathBuf> {
     let mut best: Option<(i64, i64, PathBuf)> = None;
-    if let Ok(rd) = fs::read_dir(&dir) {
-        for ent in rd.flatten() {
-            let p = ent.path().join("transcript.json");
-            if let Ok(md) = fs::metadata(&p) {
-                if md.is_file() {
-                    let key = (md.mtime(), md.mtime_nsec());
-                    let better = match &best {
-                        Some((m, n, _)) => key > (*m, *n),
-                        None => true,
-                    };
-                    if better {
-                        best = Some((key.0, key.1, p));
-                    }
-                }
-            }
+    let Ok(rd) = fs::read_dir(dir) else {
+        return None;
+    };
+    for ent in rd.flatten() {
+        let p = ent.path().join("transcript.json");
+        let Ok(md) = fs::metadata(&p) else {
+            continue;
+        };
+        if !md.is_file() {
+            continue;
+        }
+        let key = (md.mtime(), md.mtime_nsec());
+        let better = match &best {
+            Some((m, n, _)) => key > (*m, *n),
+            None => true,
+        };
+        if better {
+            best = Some((key.0, key.1, p));
         }
     }
-    match best {
-        Some((_, _, p)) => p,
-        None => dir.join("nonexistent-transcript.json"),
-    }
+    best.map(|(_, _, p)| p)
 }
 
 pub fn resolve_abs(p: &Path) -> PathBuf {

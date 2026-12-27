@@ -62,8 +62,6 @@ macro_rules! log_debug {
     }};
 }
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::excessive_nesting)]
 pub(super) fn maybe_digest(
     args: &PostTurnArgs,
     dbg: &Option<String>,
@@ -75,77 +73,94 @@ pub(super) fn maybe_digest(
 ) -> (bool, Option<Map<String, Value>>) {
     let digest_precond = args.digest
         && matches!(context_tokens, Some(ct) if ct as f64 >= args.digest_tokens as f64 * 0.5);
-    if digest_precond {
-        let ct = context_tokens.unwrap_or(0);
-        if let Ok(text) = fs::read_to_string(transcript) {
-            if let Ok(data) = serde_json::from_str::<Value>(&text) {
-                let items = data
-                    .get("items")
-                    .and_then(Value::as_array)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
-                let keep_small = args.keep_small_tokens.unwrap_or(228);
-                let (_, och) = govern::governable_output_stats(
-                    items,
-                    &Default::default(),
-                    tokens_to_chars(keep_small),
-                    args.doc_exempt_max_tokens.max(0),
-                );
-                let (_, ach) = govern::governable_args_stats(
-                    items,
-                    &Default::default(),
-                    tokens_to_chars(keep_small),
-                );
-                let total: i64 = items.iter().map(item_context_chars).sum();
-                let share = if total != 0 {
-                    (och + ach) as f64 / total as f64
-                } else {
-                    0.0
-                };
-                let high_and_stuck = ct >= args.digest_tokens && share < args.digest_min_share;
-                let prev_ctx = prev_state
-                    .get("last_context_tokens")
-                    .and_then(Value::as_i64);
-                let prev_tier = prev_state.get("last_tier").and_then(Value::as_str);
-                let growth_tokens = args.growth_tokens.unwrap_or(14286);
-                let grown = matches!(prev_ctx, Some(pc) if ct - pc >= growth_tokens);
-                let need_growth = prev_tier == Some("digest");
-                let switch_free = model_switched
-                    && (ct as f64) >= args.digest_tokens as f64 * 0.5
-                    && (grown || !need_growth);
-                if high_and_stuck || switch_free {
-                    log_debug!(
-                        &dbg,
-                        "{}",
-                        format!(
-                            "digest trigger: tokens={ct} share={:.2}% model_switched={}",
-                            share * 100.0,
-                            if model_switched { "True" } else { "False" }
-                        ),
-                    );
-                    let anchor = extract_anchor_from_items(items);
-                    let semantic = summarize_checkpoint(&anchor, cur_model, args.semantic_timeout);
-                    let mut g = GovArgs::empty(Cmd::Digest);
-                    g.transcript = Some(transcript.to_string_lossy().into_owned());
-                    g.context_tokens = Some(ct);
-                    g.keep_recent_pairs = args.digest_keep_pairs;
-                    if let Some(sem) = semantic.as_ref() {
-                        if let Some(d) = sem.get("decision").and_then(Value::as_str) {
-                            g.summary_text = Some(d.to_string());
-                        }
-                    }
-                    g.apply = args.apply;
-                    let (rc, _out) = run_gov(&g, dbg);
-                    log_debug!(
-                        &dbg,
-                        "{}",
-                        format!("digest: {}", if rc == 0 { "ok" } else { "skip" }),
-                    );
-                }
-            }
+    if !digest_precond {
+        return (false, None);
+    }
+    let ct = context_tokens.unwrap_or(0);
+    let Ok(text) = fs::read_to_string(transcript) else {
+        return (false, None);
+    };
+    let Ok(data) = serde_json::from_str::<Value>(&text) else {
+        return (false, None);
+    };
+    let items = data
+        .get("items")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let share = digest_share(args, items);
+    let high_and_stuck = ct >= args.digest_tokens && share < args.digest_min_share;
+    let prev_ctx = prev_state
+        .get("last_context_tokens")
+        .and_then(Value::as_i64);
+    let prev_tier = prev_state.get("last_tier").and_then(Value::as_str);
+    let growth_tokens = args.growth_tokens.unwrap_or(14286);
+    let grown = matches!(prev_ctx, Some(pc) if ct - pc >= growth_tokens);
+    let need_growth = prev_tier == Some("digest");
+    let switch_free =
+        model_switched && (ct as f64) >= args.digest_tokens as f64 * 0.5 && (grown || !need_growth);
+    if !(high_and_stuck || switch_free) {
+        return (false, None);
+    }
+    log_debug!(
+        &dbg,
+        "{}",
+        format!(
+            "digest trigger: tokens={ct} share={:.2}% model_switched={}",
+            share * 100.0,
+            if model_switched { "True" } else { "False" }
+        ),
+    );
+    run_digest(args, dbg, transcript, cur_model, ct, items);
+    (false, None)
+}
+
+/// 可治理体量占全部 item 字符的占比。
+fn digest_share(args: &PostTurnArgs, items: &[Value]) -> f64 {
+    let keep_small = args.keep_small_tokens.unwrap_or(228);
+    let (_, och) = govern::governable_output_stats(
+        items,
+        &Default::default(),
+        tokens_to_chars(keep_small),
+        args.doc_exempt_max_tokens.max(0),
+    );
+    let (_, ach) =
+        govern::governable_args_stats(items, &Default::default(), tokens_to_chars(keep_small));
+    let total: i64 = items.iter().map(item_context_chars).sum();
+    if total != 0 {
+        (och + ach) as f64 / total as f64
+    } else {
+        0.0
+    }
+}
+
+/// 执行 digest：抽取锚点、生成语义摘要并调用 gov。
+fn run_digest(
+    args: &PostTurnArgs,
+    dbg: &Option<String>,
+    transcript: &Path,
+    cur_model: &str,
+    ct: i64,
+    items: &[Value],
+) {
+    let anchor = extract_anchor_from_items(items);
+    let semantic = summarize_checkpoint(&anchor, cur_model, args.semantic_timeout);
+    let mut g = GovArgs::empty(Cmd::Digest);
+    g.transcript = Some(transcript.to_string_lossy().into_owned());
+    g.context_tokens = Some(ct);
+    g.keep_recent_pairs = args.digest_keep_pairs;
+    if let Some(sem) = semantic.as_ref() {
+        if let Some(d) = sem.get("decision").and_then(Value::as_str) {
+            g.summary_text = Some(d.to_string());
         }
     }
-    (false, None)
+    g.apply = args.apply;
+    let (rc, _out) = run_gov(&g, dbg);
+    log_debug!(
+        &dbg,
+        "{}",
+        format!("digest: {}", if rc == 0 { "ok" } else { "skip" }),
+    );
 }
 
 pub(super) struct Thresholds {

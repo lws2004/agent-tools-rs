@@ -105,8 +105,6 @@ pub fn new_uri(kind: &str, title: &str, scope: &str, repo: &str) -> Result<Strin
     ))
 }
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::too_many_lines)]
 pub fn run(args: &[String]) -> i32 {
     let opt = match parse_args(args) {
         Some(v) => v,
@@ -123,6 +121,25 @@ pub fn run(args: &[String]) -> i32 {
             return 3;
         }
     };
+    let verdict = match route_verdict(&opt, body) {
+        Ok(v) => v,
+        Err(c) => return c,
+    };
+    let action = verdict.get("action").and_then(|v| v.as_str()).unwrap_or("");
+    let why = verdict.get("why").and_then(|v| v.as_str()).unwrap_or("");
+    println!("[落点判定] action={} | {}", action, why);
+    match action {
+        "new" => do_new(&opt),
+        "merge" => do_merge(&verdict),
+        _ => {
+            eprintln!("[交人工] 落点判定为 curator: {}", why);
+            2
+        }
+    }
+}
+
+/// 调 route 脚本判定落点；失败返回退出码。
+fn route_verdict(opt: &Opt, body: String) -> Result<Value, i32> {
     let mut route_args = vec!["--new".to_string(), body, "--json".to_string()];
     for c in &opt.candidates {
         route_args.push("--candidate".to_string());
@@ -132,16 +149,16 @@ pub fn run(args: &[String]) -> i32 {
         .arg(ROUTE)
         .args(&route_args)
         .output();
-    let verdict: Value = match route_out {
+    match route_out {
         Ok(o) if o.status.success() => match serde_json::from_slice(&o.stdout) {
-            Ok(v) => v,
+            Ok(v) => Ok(v),
             Err(e) => {
                 eprintln!(
                     "落点判定解析失败: {}\n{}",
                     e,
                     String::from_utf8_lossy(&o.stdout)
                 );
-                return 3;
+                Err(3)
             }
         },
         Ok(o) => {
@@ -150,79 +167,73 @@ pub fn run(args: &[String]) -> i32 {
                 String::from_utf8_lossy(&o.stdout),
                 String::from_utf8_lossy(&o.stderr)
             );
-            return 3;
+            Err(3)
         }
         Err(e) => {
             eprintln!("落点判定失败: {}", e);
+            Err(3)
+        }
+    }
+}
+
+/// 新建条目：算 URI，非 dry-run 时调 replace 写入并回读前 6 行。
+fn do_new(opt: &Opt) -> i32 {
+    let uri = match new_uri(&opt.kind, &opt.title, &opt.scope, &opt.repo) {
+        Ok(u) => u,
+        Err(e) => {
+            eprintln!("URI 计算失败: {}", e);
             return 3;
         }
     };
-    let action = verdict.get("action").and_then(|v| v.as_str()).unwrap_or("");
-    let why = verdict.get("why").and_then(|v| v.as_str()).unwrap_or("");
-    println!("[落点判定] action={} | {}", action, why);
-
-    match action {
-        "new" => {
-            let uri = match new_uri(&opt.kind, &opt.title, &opt.scope, &opt.repo) {
-                Ok(u) => u,
-                Err(e) => {
-                    eprintln!("URI 计算失败: {}", e);
-                    return 3;
-                }
-            };
-            println!("[将新建] {}  (通道 viking)", uri);
-            if opt.dry {
-                return 0;
-            }
-            let mut write_args = vec![
-                uri.clone(),
-                "--from-file".to_string(),
-                opt.file.clone(),
-                "--mode".to_string(),
-                "create".to_string(),
-            ];
-            if opt.wait {
-                write_args.push("--wait".to_string());
-            }
-            let rc = crate::replace::run(&write_args);
-            if rc != 0 {
-                return rc;
-            }
-            println!("[回读] {}", uri);
-            if let Ok(o) = Command::new(crate::ovbin::resolve())
-                .args(["read", &uri])
-                .output()
-            {
-                let text = String::from_utf8_lossy(&o.stdout);
-                for line in text.lines().take(6) {
-                    println!("{}", line);
-                }
-            }
-            0
-        }
-        "merge" => {
-            let cands = verdict
-                .get("candidates")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default();
-            let pos = verdict
-                .get("position")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as usize;
-            let target = cands
-                .get(pos)
-                .or_else(|| cands.first())
-                .and_then(|v| v.as_str())
-                .unwrap_or("(判定未给出目标)");
-            println!("[应并入] {}", target);
-            println!("并入请显式执行: ovm replace <uri> --from-file <正文.md> --mode replace  (要强一致再补 --wait)");
-            println!("脚本不自动改写既有条目 —— 覆盖既有结论要先看清楚。");
-            0
-        }
-        _ => {
-            eprintln!("[交人工] 落点判定为 curator: {}", why);
-            2
+    println!("[将新建] {}  (通道 viking)", uri);
+    if opt.dry {
+        return 0;
+    }
+    let mut write_args = vec![
+        uri.clone(),
+        "--from-file".to_string(),
+        opt.file.clone(),
+        "--mode".to_string(),
+        "create".to_string(),
+    ];
+    if opt.wait {
+        write_args.push("--wait".to_string());
+    }
+    let rc = crate::replace::run(&write_args);
+    if rc != 0 {
+        return rc;
+    }
+    println!("[回读] {}", uri);
+    if let Ok(o) = Command::new(crate::ovbin::resolve())
+        .args(["read", &uri])
+        .output()
+    {
+        let text = String::from_utf8_lossy(&o.stdout);
+        for line in text.lines().take(6) {
+            println!("{}", line);
         }
     }
+    0
+}
+
+/// 合并场景只提示人工执行，不自动改写既有条目。
+fn do_merge(verdict: &Value) -> i32 {
+    let cands = verdict
+        .get("candidates")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let pos = verdict
+        .get("position")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as usize;
+    let target = cands
+        .get(pos)
+        .or_else(|| cands.first())
+        .and_then(|v| v.as_str())
+        .unwrap_or("(判定未给出目标)");
+    println!("[应并入] {}", target);
+    println!("并入请显式执行: ovm replace <uri> --from-file <正文.md> --mode replace  (要强一致再补 --wait)");
+    println!("脚本不自动改写既有条目 —— 覆盖既有结论要先看清楚。");
+    0
 }

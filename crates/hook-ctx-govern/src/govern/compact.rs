@@ -103,8 +103,6 @@ pub struct CompactResult {
     pub obs_shape_counts: Vec<(String, i64)>,
     pub obs_action_counts: Vec<(String, i64)>,
 }
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::too_many_lines)]
 pub fn compact_data(
     data: &mut Value,
     args: &GovArgs,
@@ -116,16 +114,7 @@ pub fn compact_data(
     };
     let item_chars: Vec<i64> = original_items.iter().map(item_context_chars).collect();
     let content_chars_before: i64 = item_chars.iter().sum();
-    let discardable_chars: i64 = original_items
-        .iter()
-        .zip(item_chars.iter())
-        .filter(|(item, _)| {
-            item.is_object()
-                && (item.get("type").and_then(Value::as_str) == Some("reasoning")
-                    || is_developer_progress(item))
-        })
-        .map(|(_, n)| *n)
-        .sum();
+    let discardable_chars = discardable_chars(&original_items, &item_chars);
 
     let mut plan = match plan::scan(
         &original_items,
@@ -137,9 +126,7 @@ pub fn compact_data(
         Ok(Some(p)) => p,
         Ok(None) => return Ok((None, Some("未达到自动修剪门槛".to_string()))),
         Err(msg) => {
-            if let Some(Value::Array(arr)) = data.get_mut("items") {
-                *arr = original_items;
-            }
+            restore_items(data, original_items);
             return Ok((None, Some(msg)));
         }
     };
@@ -151,57 +138,18 @@ pub fn compact_data(
         &plan,
         &mut doc_cache,
     );
-    let mut tail_protected = 0i64;
-    if let Some(ts) = plan.tail_start {
-        let mut tail_end = original_items.len();
-        for (idx, item) in original_items.iter().enumerate().skip(ts + 1) {
-            let typ = item.get("type").and_then(Value::as_str).unwrap_or("");
-            if typ == "function_call" || typ == "function_call_output" {
-                tail_end = idx;
-                break;
-            }
-        }
-        for i in ts..tail_end {
-            plan.keep_ids.insert(i);
-            tail_protected += 1;
-        }
-    }
+    let tail_protected = protect_tail(&mut plan, &original_items);
     let rw = rewrite::rewrite(original_items, args, transcript_path, &plan, &classify);
-    let removed_calls_set: HashSet<String> = rw.removed_calls.iter().cloned().collect();
-    let removed_outputs_set: HashSet<String> = rw.removed_outputs.iter().cloned().collect();
-    if removed_calls_set != removed_outputs_set {
-        let mut only_calls: Vec<String> = removed_calls_set
-            .difference(&removed_outputs_set)
-            .cloned()
-            .collect();
-        only_calls.sort();
-        let mut only_outputs: Vec<String> = removed_outputs_set
-            .difference(&removed_calls_set)
-            .cloned()
-            .collect();
-        only_outputs.sort();
-        return Err(ExitErr {
-            code: 4,
-            stderr: vec![
-                "错误：function_call 与 function_call_output 的 call_id 不成对，拒绝写回"
-                    .to_string(),
-                format!("未配对 call: {only_calls:?}"),
-                format!("未配对 output: {only_outputs:?}"),
-            ],
-        });
-    }
+    check_removed_pairing(&rw)?;
     if !args.force
         && rw.kept.len() >= item_chars.len()
         && rw.sidecared == 0
         && rw.deduped == 0
         && rw.args_shrunk == 0
     {
-        if let Some(Value::Array(arr)) = data.get_mut("items") {
-            *arr = rw.kept;
-        }
+        restore_items(data, rw.kept);
         return Ok((None, Some("修剪未减少条目".to_string())));
     }
-
     let governable_after = if args.apply {
         governable_stats_both(
             &rw.kept,
@@ -216,43 +164,134 @@ pub fn compact_data(
         0
     };
     let items_after = rw.kept.len();
+    let result = build_compact_result(
+        &plan,
+        &classify,
+        &rw,
+        item_chars.len(),
+        items_after,
+        tail_protected,
+        governable_after,
+        content_chars_before,
+        args.min_context_share,
+    );
+    restore_items(data, rw.kept);
+    Ok((Some(result), None))
+}
+
+/// 可丢弃 item（reasoning 与 developer 进度）的字符总量。
+fn discardable_chars(items: &[Value], item_chars: &[i64]) -> i64 {
+    items
+        .iter()
+        .zip(item_chars.iter())
+        .filter(|(item, _)| {
+            item.is_object()
+                && (item.get("type").and_then(Value::as_str) == Some("reasoning")
+                    || is_developer_progress(item))
+        })
+        .map(|(_, n)| *n)
+        .sum()
+}
+
+/// 把 items 数组写回 transcript data。
+fn restore_items(data: &mut Value, items: Vec<Value>) {
     if let Some(Value::Array(arr)) = data.get_mut("items") {
-        *arr = rw.kept;
+        *arr = items;
     }
-    Ok((
-        Some(CompactResult {
-            items_before: item_chars.len(),
-            items_after,
-            removed_calls: rw.removed_calls.len(),
-            removed_outputs: rw.removed_outputs.len(),
-            removed_other: rw.removed_other as usize,
-            sidecared: rw.sidecared as usize,
-            args_shrunk: rw.args_shrunk as usize,
-            deduped: rw.deduped as usize,
-            kept_small: classify.small_ids.len(),
-            doc_exempt: classify.doc_exempt_ids.len(),
-            protected_tail: tail_protected as usize,
-            new_sidecars: rw.new_sidecars,
-            reasons: if plan.reasons.is_empty() {
-                vec!["force".to_string()]
-            } else {
-                plan.reasons
-            },
-            tier: plan.tier.unwrap_or_else(|| "full".to_string()),
-            governable_output_chars_after: governable_after,
-            content_chars_before,
-            content_chars_after: rw.content_chars_after,
-            obs_share: plan.obs_share,
-            obs_nominal_chars: plan.obs_nominal_chars,
-            obs_total_chars: plan.obs_total_chars,
-            obs_nominal_tokens: plan.obs_nominal_tokens,
-            obs_total_tokens: plan.obs_total_tokens,
-            obs_min_context_share: args.min_context_share,
-            obs_shape_counts: classify.obs_shape_counts,
-            obs_action_counts: classify.obs_action_counts,
-        }),
-        None,
-    ))
+}
+
+/// 保护尾部：tail_start 之后到首个 function_call(_output) 之前的条目一律 keep。
+fn protect_tail(plan: &mut plan::Plan, items: &[Value]) -> i64 {
+    let Some(ts) = plan.tail_start else {
+        return 0;
+    };
+    let mut tail_end = items.len();
+    for (idx, item) in items.iter().enumerate().skip(ts + 1) {
+        let typ = item.get("type").and_then(Value::as_str).unwrap_or("");
+        if typ == "function_call" || typ == "function_call_output" {
+            tail_end = idx;
+            break;
+        }
+    }
+    let mut protected = 0i64;
+    for i in ts..tail_end {
+        plan.keep_ids.insert(i);
+        protected += 1;
+    }
+    protected
+}
+
+/// 校验删除的 function_call 与 function_call_output 的 call_id 成对。
+fn check_removed_pairing(rw: &rewrite::Rewrite) -> Result<(), ExitErr> {
+    let removed_calls_set: HashSet<String> = rw.removed_calls.iter().cloned().collect();
+    let removed_outputs_set: HashSet<String> = rw.removed_outputs.iter().cloned().collect();
+    if removed_calls_set == removed_outputs_set {
+        return Ok(());
+    }
+    let mut only_calls: Vec<String> = removed_calls_set
+        .difference(&removed_outputs_set)
+        .cloned()
+        .collect();
+    only_calls.sort();
+    let mut only_outputs: Vec<String> = removed_outputs_set
+        .difference(&removed_calls_set)
+        .cloned()
+        .collect();
+    only_outputs.sort();
+    Err(ExitErr {
+        code: 4,
+        stderr: vec![
+            "错误：function_call 与 function_call_output 的 call_id 不成对，拒绝写回".to_string(),
+            format!("未配对 call: {only_calls:?}"),
+            format!("未配对 output: {only_outputs:?}"),
+        ],
+    })
+}
+
+/// 组装 CompactResult 统计。
+#[allow(clippy::too_many_arguments)]
+fn build_compact_result(
+    plan: &plan::Plan,
+    classify: &classify::Classification,
+    rw: &rewrite::Rewrite,
+    items_before: usize,
+    items_after: usize,
+    tail_protected: i64,
+    governable_after: i64,
+    content_chars_before: i64,
+    min_context_share: f64,
+) -> CompactResult {
+    CompactResult {
+        items_before,
+        items_after,
+        removed_calls: rw.removed_calls.len(),
+        removed_outputs: rw.removed_outputs.len(),
+        removed_other: rw.removed_other as usize,
+        sidecared: rw.sidecared as usize,
+        args_shrunk: rw.args_shrunk as usize,
+        deduped: rw.deduped as usize,
+        kept_small: classify.small_ids.len(),
+        doc_exempt: classify.doc_exempt_ids.len(),
+        protected_tail: tail_protected as usize,
+        new_sidecars: rw.new_sidecars.clone(),
+        reasons: if plan.reasons.is_empty() {
+            vec!["force".to_string()]
+        } else {
+            plan.reasons.clone()
+        },
+        tier: plan.tier.clone().unwrap_or_else(|| "full".to_string()),
+        governable_output_chars_after: governable_after,
+        content_chars_before,
+        content_chars_after: rw.content_chars_after,
+        obs_share: plan.obs_share,
+        obs_nominal_chars: plan.obs_nominal_chars,
+        obs_total_chars: plan.obs_total_chars,
+        obs_nominal_tokens: plan.obs_nominal_tokens,
+        obs_total_tokens: plan.obs_total_tokens,
+        obs_min_context_share: min_context_share,
+        obs_shape_counts: classify.obs_shape_counts.clone(),
+        obs_action_counts: classify.obs_action_counts.clone(),
+    }
 }
 
 pub fn sha1_hex(text: &str) -> String {

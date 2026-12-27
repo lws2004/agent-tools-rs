@@ -231,59 +231,75 @@ fn ap_check_id(cwd: &str) -> String {
     }
 }
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::excessive_nesting)]
 fn ap_sieve_id(cwd: &str) -> String {
     if cwd.is_empty() {
         return String::new();
     }
     let dir = Path::new(cwd).join(".sieve");
-    let mut metas: Vec<(PathBuf, SystemTime)> = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        for entry in rd.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.ends_with(".meta.json") {
-                let p = entry.path();
-                if let Ok(m) = std::fs::metadata(&p) {
-                    if let Ok(t) = m.modified() {
-                        metas.push((p, t));
-                    }
-                }
-            }
-        }
-    }
-    metas.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
-    for (meta, _) in metas {
-        // 单个 meta.json 通常很小，但防御性设上限，避免异常大文件拖慢 hook。
-        use std::io::Read;
-        let mut text = String::new();
-        match std::fs::File::open(&meta).and_then(|f| f.take(64 * 1024).read_to_string(&mut text)) {
-            Ok(_) => {}
-            Err(_) => continue,
+    for (meta, _) in sieve_metas_sorted(&dir) {
+        let Some(d) = read_json_capped(&meta) else {
+            continue;
         };
-        let d: Value = match serde_json::from_str(&text) {
-            Ok(d) => d,
-            Err(_) => continue,
-        };
-        if let Some(sid) = d.get("id") {
-            let truthy = match sid {
-                Value::Null => false,
-                Value::Bool(b) => *b,
-                Value::Number(n) => n.as_f64().map(|f| f != 0.0).unwrap_or(true),
-                Value::String(s) => !s.is_empty(),
-                _ => true,
-            };
-            if truthy {
-                return match sid {
-                    Value::String(s) => s.clone(),
-                    Value::Number(n) => n.to_string(),
-                    Value::Bool(b) => b.to_string(),
-                    _ => sid.to_string(),
-                };
-            }
+        if let Some(id) = json_truthy_id(&d) {
+            return id;
         }
     }
     String::new()
+}
+
+/// 收集 `.sieve/*.meta.json` 并按 mtime 倒序。
+fn sieve_metas_sorted(dir: &Path) -> Vec<(PathBuf, SystemTime)> {
+    let mut metas: Vec<(PathBuf, SystemTime)> = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return metas;
+    };
+    for entry in rd.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".meta.json") {
+            continue;
+        }
+        let p = entry.path();
+        let Ok(m) = std::fs::metadata(&p) else {
+            continue;
+        };
+        let Ok(t) = m.modified() else {
+            continue;
+        };
+        metas.push((p, t));
+    }
+    metas.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
+    metas
+}
+
+/// 读取 meta.json：防御性 64KiB 上限，解析失败返回 None。
+fn read_json_capped(path: &Path) -> Option<Value> {
+    use std::io::Read;
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(64 * 1024).read_to_string(&mut text))
+        .ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// 取 `id` 字段，truthy 时转成字符串返回（Null/假布尔/0/空串视为无）。
+fn json_truthy_id(d: &Value) -> Option<String> {
+    let sid = d.get("id")?;
+    let truthy = match sid {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().map(|f| f != 0.0).unwrap_or(true),
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    };
+    if !truthy {
+        return None;
+    }
+    Some(match sid {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        _ => sid.to_string(),
+    })
 }
 
 fn runner_family(command: &str) -> bool {

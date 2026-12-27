@@ -26,7 +26,7 @@
 - 新增或修改 shim / hook 时，在 `scripts/diff-*.py` 补行为回归用例（rc / stdout / stderr / 生成物与权限位），golden 快照存 `tests/golden/`；原版已退役，行为以新实现为准，修正的原版缺陷单列用例。
 - 短命进程热路径优先低开销：单次目录遍历、只读必要文件头、单次 PATH 解析，避免按条目起子进程或重复读盘。
 - 生产代码零 `unsafe`（workspace lints `unsafe_code = "forbid"`）、零 `libc` 直接依赖、零 `unwrap()` / `expect()`（`clippy.toml` 对测试放行）；仅 bfs / ugrep / ap 等成熟外部工具不可替代时才 `exec`，自研逻辑纯 Rust。
-- 函数规模与复杂度由 `clippy.toml` 阈值（100 行 / 认知复杂度 25 / 嵌套 5 层 / 参数 7 个）与 `[workspace.lints.clippy]` 强制；新代码不得新增 `#[allow]`，存量豁免见 [ADR 0019](docs/adr/0019-code-size-debt.md)。
+- 函数规模与复杂度由 `clippy.toml` 阈值（100 行 / 认知复杂度 25 / 嵌套 5 层 / 参数 7 个）与 `[workspace.lints.clippy]` 强制；不新增无理由的 `#[allow]` 豁免，规则见 [ADR 0019](docs/adr/0019-code-size-debt.md)。
 
 ## 依赖与决策
 

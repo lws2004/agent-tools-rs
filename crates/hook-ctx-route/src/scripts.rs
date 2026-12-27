@@ -243,105 +243,118 @@ fn set_output(target: &str, file_output: &mut bool, to_stdout: &mut bool) {
 }
 
 /// 按 argv 语义解析 curl/wget 旗标：返回 (quiet, verbose, file_output, to_stdout)。
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::excessive_nesting)]
 fn curl_wget_flags(tokens: &[String], start: usize, is_curl: bool) -> (bool, bool, bool, bool) {
-    let mut quiet = false;
-    let mut verbose = false;
-    let mut to_stdout = false;
-    let mut file_output = false;
-    let mut i = start + 1;
+    let mut flags = CurlFlags::default();
     let n = tokens.len();
+    let mut i = start + 1;
     while i < n {
         let tok = &tokens[i];
         if tok == "--" {
             break;
         }
         if matches!(tok.as_str(), ">" | ">>" | "1>" | "1>>") {
-            let target = if i + 1 < n {
-                tokens[i + 1].as_str()
-            } else {
-                ""
-            };
-            set_output(target, &mut file_output, &mut to_stdout);
+            flags.set_output(tokens.get(i + 1).map(String::as_str).unwrap_or(""));
             i += 2;
             continue;
         }
         if tok.starts_with("--") {
-            let (name, sep, val) = match tok.find('=') {
-                Some(idx) => (&tok[..idx], true, &tok[idx + 1..]),
-                None => (tok.as_str(), false, ""),
-            };
-            if name == "--silent" || name == "--quiet" {
-                quiet = true;
-            } else if name == "--verbose" || name == "--trace" || name == "--trace-ascii" {
-                verbose = true;
-            } else if name == "--output" || name == "--output-document" {
-                if sep {
-                    set_output(val, &mut file_output, &mut to_stdout);
-                } else {
-                    let target = if i + 1 < n {
-                        tokens[i + 1].as_str()
-                    } else {
-                        ""
-                    };
-                    set_output(target, &mut file_output, &mut to_stdout);
-                    i += 1;
-                }
-            } else if name == "--remote-name" {
-                file_output = true;
-            }
-            i += 1;
+            apply_long_flag(tok, tokens, &mut i, &mut flags);
             continue;
         }
         if tok.starts_with('-') && tok.chars().count() > 1 {
-            let cluster: Vec<char> = tok[1..].chars().collect();
-            let mut consumed = 0usize;
-            for (j, ch) in cluster.iter().enumerate() {
-                if *ch == 's' || *ch == 'q' {
-                    quiet = true;
-                } else if *ch == 'v' {
-                    verbose = true;
-                } else if *ch == 'o' {
-                    let rest: String = cluster[j + 1..].iter().collect();
-                    if !rest.is_empty() {
-                        set_output(&rest, &mut file_output, &mut to_stdout);
-                    } else {
-                        let target = if i + 1 < n {
-                            tokens[i + 1].as_str()
-                        } else {
-                            ""
-                        };
-                        set_output(target, &mut file_output, &mut to_stdout);
-                        consumed = 1;
-                    }
-                    break;
-                } else if *ch == 'O' {
-                    if is_curl {
-                        file_output = true;
-                    } else {
-                        let rest: String = cluster[j + 1..].iter().collect();
-                        if !rest.is_empty() {
-                            set_output(&rest, &mut file_output, &mut to_stdout);
-                        } else {
-                            let target = if i + 1 < n {
-                                tokens[i + 1].as_str()
-                            } else {
-                                ""
-                            };
-                            set_output(target, &mut file_output, &mut to_stdout);
-                            consumed = 1;
-                        }
-                    }
-                    break;
-                }
-            }
-            i += 1 + consumed;
+            i += 1 + apply_short_cluster(tok, tokens, i, is_curl, &mut flags);
             continue;
         }
         i += 1;
     }
-    (quiet, verbose, file_output, to_stdout)
+    (
+        flags.quiet,
+        flags.verbose,
+        flags.file_output,
+        flags.to_stdout,
+    )
+}
+
+/// curl/wget 旗标解析的可变状态。
+#[derive(Default)]
+struct CurlFlags {
+    quiet: bool,
+    verbose: bool,
+    file_output: bool,
+    to_stdout: bool,
+}
+
+impl CurlFlags {
+    fn set_output(&mut self, target: &str) {
+        set_output(target, &mut self.file_output, &mut self.to_stdout);
+    }
+}
+
+/// 处理 `--xxx[=val]` 长选项并推进 `i`。
+fn apply_long_flag(tok: &str, tokens: &[String], i: &mut usize, flags: &mut CurlFlags) {
+    let (name, sep, val) = match tok.find('=') {
+        Some(idx) => (&tok[..idx], true, &tok[idx + 1..]),
+        None => (tok, false, ""),
+    };
+    if name == "--silent" || name == "--quiet" {
+        flags.quiet = true;
+    } else if name == "--verbose" || name == "--trace" || name == "--trace-ascii" {
+        flags.verbose = true;
+    } else if name == "--output" || name == "--output-document" {
+        if sep {
+            flags.set_output(val);
+        } else {
+            flags.set_output(tokens.get(*i + 1).map(String::as_str).unwrap_or(""));
+            *i += 1;
+        }
+    } else if name == "--remote-name" {
+        flags.file_output = true;
+    }
+    *i += 1;
+}
+
+/// 处理 `-abc` 短选项簇；返回额外消耗的后续 token 数（-o/-O 取下一个 token）。
+fn apply_short_cluster(
+    tok: &str,
+    tokens: &[String],
+    i: usize,
+    is_curl: bool,
+    flags: &mut CurlFlags,
+) -> usize {
+    let cluster: Vec<char> = tok[1..].chars().collect();
+    let mut consumed = 0usize;
+    for (j, ch) in cluster.iter().enumerate() {
+        match ch {
+            's' | 'q' => flags.quiet = true,
+            'v' => flags.verbose = true,
+            'o' => {
+                let rest: String = cluster[j + 1..].iter().collect();
+                if rest.is_empty() {
+                    flags.set_output(tokens.get(i + 1).map(String::as_str).unwrap_or(""));
+                    consumed = 1;
+                } else {
+                    flags.set_output(&rest);
+                }
+                break;
+            }
+            'O' => {
+                if is_curl {
+                    flags.file_output = true;
+                } else {
+                    let rest: String = cluster[j + 1..].iter().collect();
+                    if rest.is_empty() {
+                        flags.set_output(tokens.get(i + 1).map(String::as_str).unwrap_or(""));
+                        consumed = 1;
+                    } else {
+                        flags.set_output(&rest);
+                    }
+                }
+                break;
+            }
+            _ => {}
+        }
+    }
+    consumed
 }
 
 pub fn is_safe_curl_wget(segment: &str) -> bool {
@@ -394,8 +407,6 @@ fn is_digits(s: &str) -> bool {
 }
 
 /// 只读文件且输出被切片/限长(<=BOUND_MAX)时, 输出有界。
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::excessive_nesting)]
 fn is_bounded_read(body: &str) -> bool {
     if re::is_match(&TRAVERSAL_OR_EXEC, body) {
         return false;
@@ -415,27 +426,33 @@ fn is_bounded_read(body: &str) -> bool {
             unbounded += 1;
         }
     }
-    if unbounded == 1 {
-        if let Some(assign) = re::captures(&READ_ASSIGN, body) {
-            if let Some(name) = assign.get(1).map(|m| m.as_str()) {
-                let esc = regex::escape(name);
-                let sliced = re::compile(&format!(r"\b{}\s*\[\s*:\s*(\d+)\s*\]", esc));
-                let bare = re::compile(&format!(r"print\s*\(\s*{}\s*\)", esc));
-                if let Some(sc) = re::captures(&sliced, body) {
-                    let limit_ok = sc
-                        .get(1)
-                        .and_then(|m| m.as_str().parse::<i64>().ok())
-                        .map(|v| v <= BOUND_MAX)
-                        .unwrap_or(false);
-                    if limit_ok && !re::is_match(&bare, body) {
-                        unbounded = 0;
-                        bounded += 1;
-                    }
-                }
-            }
-        }
+    if unbounded == 1 && read_assign_bounded(body) {
+        unbounded = 0;
+        bounded += 1;
     }
     bounded > 0 && unbounded == 0
+}
+
+/// 唯一未定界读量被赋给变量，且该变量随后被等值切片并只裸打它时也算有界。
+fn read_assign_bounded(body: &str) -> bool {
+    let Some(assign) = re::captures(&READ_ASSIGN, body) else {
+        return false;
+    };
+    let Some(name) = assign.get(1).map(|m| m.as_str()) else {
+        return false;
+    };
+    let esc = regex::escape(name);
+    let sliced = re::compile(&format!(r"\b{}\s*\[\s*:\s*(\d+)\s*\]", esc));
+    let bare = re::compile(&format!(r"print\s*\(\s*{}\s*\)", esc));
+    let Some(sc) = re::captures(&sliced, body) else {
+        return false;
+    };
+    let limit_ok = sc
+        .get(1)
+        .and_then(|m| m.as_str().parse::<i64>().ok())
+        .map(|v| v <= BOUND_MAX)
+        .unwrap_or(false);
+    limit_ok && !re::is_match(&bare, body)
 }
 
 /// 读字面量小文件后写回的补丁脚本：有写操作、无遍历/子进程/网络、print 不裸打读出变量。

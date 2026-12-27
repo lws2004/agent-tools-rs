@@ -27,8 +27,6 @@ pub struct Plan {
     pub obs_total_tokens: i64,
 }
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::excessive_nesting, clippy::too_many_lines)]
 pub fn scan(
     items: &[Value],
     args: &GovArgs,
@@ -36,57 +34,14 @@ pub fn scan(
     discardable_chars: i64,
     transcript_path: Option<&Path>,
 ) -> Result<Option<Plan>, String> {
-    let mut pending: HashSet<String> = HashSet::new();
-    let mut output_ids: HashSet<String> = HashSet::new();
-    let mut call_order: Vec<String> = Vec::new();
-    let mut call_names: HashMap<String, String> = HashMap::new();
-    let mut keep_ids: HashSet<usize> = HashSet::new();
-    let mut tail_start: Option<usize> = None;
-    for (i, item) in items.iter().enumerate() {
-        if !item.is_object() {
-            continue;
-        }
-        let typ = item.get("type").and_then(Value::as_str).unwrap_or("");
-        if typ == "function_call" {
-            if let Some(cid) = item.get("call_id").and_then(Value::as_str) {
-                pending.insert(cid.to_string());
-                let mut name = item
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                if name.is_empty() {
-                    if let Some(f) = item.get("function").and_then(Value::as_object) {
-                        name = f
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string();
-                    }
-                }
-                call_order.push(cid.to_string());
-                call_names.insert(cid.to_string(), name);
-            }
-        } else if typ == "function_call_output" {
-            if let Some(cid) = item.get("call_id").and_then(Value::as_str) {
-                pending.remove(cid);
-                output_ids.insert(cid.to_string());
-            }
-        }
-        let is_user = is_user_item(item);
-        if is_user || is_assistant_conclusion(item) || is_internal_checkpoint(item) {
-            keep_ids.insert(i);
-        }
-        if is_user {
-            tail_start = Some(i);
-        }
+    let ix = scan_items(items);
+    if !ix.pending.is_empty() && !args.force {
+        return Err(format!("末尾有未返回的工具调用：{}", ix.pending.len()));
     }
-    if !pending.is_empty() && !args.force {
-        return Err(format!("末尾有未返回的工具调用：{}", pending.len()));
-    }
-    let paired_call_ids: Vec<String> = call_order
+    let paired_call_ids: Vec<String> = ix
+        .call_order
         .iter()
-        .filter(|cid| output_ids.contains(*cid))
+        .filter(|cid| ix.output_ids.contains(*cid))
         .cloned()
         .collect();
     let keep_recent = std::cmp::max(0, args.keep_recent_tool_pairs) as usize;
@@ -97,9 +52,10 @@ pub fn scan(
         HashSet::new()
     };
     let protected = protected_tool_names(&args.protected_tools);
-    let protected_ids: HashSet<String> = call_names
+    let protected_ids: HashSet<String> = ix
+        .call_names
         .iter()
-        .filter(|(cid, name)| protected.contains(*name) && output_ids.contains(*cid))
+        .filter(|(cid, name)| protected.contains(*name) && ix.output_ids.contains(*cid))
         .map(|(cid, _)| cid.clone())
         .collect();
     let excluded_ids: HashSet<String> = recent_tool_ids.union(&protected_ids).cloned().collect();
@@ -137,8 +93,8 @@ pub fn scan(
     }
 
     Ok(Some(Plan {
-        keep_ids,
-        tail_start,
+        keep_ids: ix.keep_ids,
+        tail_start: ix.tail_start,
         recent_tool_ids,
         protected_ids,
         excluded_ids,
@@ -153,4 +109,65 @@ pub fn scan(
         obs_total_chars,
         obs_total_tokens,
     }))
+}
+
+/// 首轮扫描得到的状态：未返回调用、已返回调用、调用名与天然 keep 的条目。
+#[derive(Default)]
+struct CallIndex {
+    pending: HashSet<String>,
+    output_ids: HashSet<String>,
+    call_order: Vec<String>,
+    call_names: HashMap<String, String>,
+    keep_ids: HashSet<usize>,
+    tail_start: Option<usize>,
+}
+
+/// 一轮遍历收集 function_call / output 配对信息与 user/结论/检查点位置。
+fn scan_items(items: &[Value]) -> CallIndex {
+    let mut ix = CallIndex::default();
+    for (i, item) in items.iter().enumerate() {
+        if !item.is_object() {
+            continue;
+        }
+        let typ = item.get("type").and_then(Value::as_str).unwrap_or("");
+        if typ == "function_call" {
+            if let Some(cid) = item.get("call_id").and_then(Value::as_str) {
+                ix.pending.insert(cid.to_string());
+                ix.call_order.push(cid.to_string());
+                ix.call_names
+                    .insert(cid.to_string(), call_display_name(item));
+            }
+        } else if typ == "function_call_output" {
+            if let Some(cid) = item.get("call_id").and_then(Value::as_str) {
+                ix.pending.remove(cid);
+                ix.output_ids.insert(cid.to_string());
+            }
+        }
+        let is_user = is_user_item(item);
+        if is_user || is_assistant_conclusion(item) || is_internal_checkpoint(item) {
+            ix.keep_ids.insert(i);
+        }
+        if is_user {
+            ix.tail_start = Some(i);
+        }
+    }
+    ix
+}
+
+/// function_call 的显示名：优先顶层 `name`，回退 `function.name`。
+fn call_display_name(item: &Value) -> String {
+    let name = item
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if !name.is_empty() {
+        return name;
+    }
+    item.get("function")
+        .and_then(Value::as_object)
+        .and_then(|f| f.get("name"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
 }

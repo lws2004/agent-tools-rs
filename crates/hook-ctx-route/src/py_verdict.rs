@@ -4,7 +4,7 @@
 //! 检查 print/stdout 是否把读出变量无界打印、for/comprehension 是否迭代读出变量。
 //! 返回 (handled, risk)：handled=false 表示语法/语义超出判定能力，交回旧正则逻辑。
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use tree_sitter::{Node, Parser};
 
 const BOUND_MAX: i64 = 20000;
@@ -303,8 +303,6 @@ fn py_danger(dotted_name: &str) -> bool {
     .any(|p| dotted_name.starts_with(p))
 }
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::excessive_nesting)]
 pub fn py_script_verdict(body: &str, _cwd: Option<&str>) -> (bool, Option<String>) {
     if has_module_indent(body) {
         return (false, None);
@@ -316,9 +314,8 @@ pub fn py_script_verdict(body: &str, _cwd: Option<&str>) -> (bool, Option<String
     {
         return (false, None);
     }
-    let tree = match parser.parse(body, None) {
-        Some(t) => t,
-        None => return (false, None),
+    let Some(tree) = parser.parse(body, None) else {
+        return (false, None);
     };
     let root = tree.root_node();
     if root.has_error() {
@@ -326,28 +323,45 @@ pub fn py_script_verdict(body: &str, _cwd: Option<&str>) -> (bool, Option<String
     }
     let src = body;
     let nodes = walk_bfs(root);
-
-    let mut const_str: HashMap<String, String> = HashMap::new();
-    let mut read_calls: Vec<Node> = Vec::new();
+    let Ok(read_calls) = scan_calls(&nodes, src) else {
+        return (false, None);
+    };
+    let read_ids: HashSet<(usize, usize)> = read_calls
+        .iter()
+        .map(|c| (c.start_byte(), c.end_byte()))
+        .collect();
+    let read_vars = collect_read_vars(&nodes, src, &read_ids);
+    let ctx = VerdictCtx {
+        src,
+        read_vars,
+        read_ids,
+    };
     for node in &nodes {
-        if let Some((name, right)) = assign_single_name(*node, src) {
-            if let Some(v) = string_value(right, src) {
-                const_str.insert(name, v);
-            }
+        if node.kind() == "call" && print_reveals_read(node, src, &ctx) {
+            return (true, Some("文件读取".to_string()));
+        }
+        if (node.kind() == "for_statement" || node.kind() == "for_in_clause")
+            && for_reveals_read(node, &ctx)
+        {
+            return (false, None);
         }
     }
+    (true, None)
+}
 
-    for node in &nodes {
+/// 扫描调用节点：命中危险模块返回 Err；收集非写模式的读文件调用。
+fn scan_calls<'a>(nodes: &[Node<'a>], src: &str) -> Result<Vec<Node<'a>>, ()> {
+    let mut read_calls: Vec<Node> = Vec::new();
+    for node in nodes {
         if node.kind() != "call" {
             continue;
         }
-        let func = match node.child_by_field_name("function") {
-            Some(f) => f,
-            None => continue,
+        let Some(func) = node.child_by_field_name("function") else {
+            continue;
         };
         if let Some(dn) = dotted(func, src) {
             if py_danger(&dn) {
-                return (false, None);
+                return Err(());
             }
         }
         if let Some(inner) = is_read_call(*node, src) {
@@ -357,60 +371,49 @@ pub fn py_script_verdict(body: &str, _cwd: Option<&str>) -> (bool, Option<String
             read_calls.push(inner);
         }
     }
+    Ok(read_calls)
+}
 
-    let read_ids: HashSet<(usize, usize)> = read_calls
-        .iter()
-        .map(|c| (c.start_byte(), c.end_byte()))
-        .collect();
-
+/// 收集读取文件结果所赋给/传递到的变量名。
+fn collect_read_vars(
+    nodes: &[Node],
+    src: &str,
+    read_ids: &HashSet<(usize, usize)>,
+) -> HashSet<String> {
     let mut read_vars: HashSet<String> = HashSet::new();
-    for node in &nodes {
-        if let Some((name, right)) = assign_single_name(*node, src) {
-            if walk_bfs(right)
-                .iter()
-                .any(|c| c.kind() == "call" && read_ids.contains(&(c.start_byte(), c.end_byte())))
-            {
-                read_vars.insert(name);
-            }
+    for node in nodes {
+        let Some((name, right)) = assign_single_name(*node, src) else {
+            continue;
+        };
+        let names_read = walk_bfs(right)
+            .iter()
+            .any(|c| c.kind() == "call" && read_ids.contains(&(c.start_byte(), c.end_byte())));
+        if names_read {
+            read_vars.insert(name);
         }
     }
+    read_vars
+}
 
-    let ctx = VerdictCtx {
-        src,
-        read_vars,
-        read_ids,
+/// print / sys.stdout.write / sys.stderr.write 的实参或关键字是否泄露已读文件内容。
+fn print_reveals_read(node: &Node, src: &str, ctx: &VerdictCtx) -> bool {
+    let Some(func) = node.child_by_field_name("function") else {
+        return false;
     };
-
-    for node in &nodes {
-        if node.kind() == "call" {
-            let func = node.child_by_field_name("function");
-            let dotted_name = func.and_then(|f| dotted(f, src)).unwrap_or_default();
-            let is_print = func
-                .map(|f| f.kind() == "identifier" && node_text(f, src) == "print")
-                .unwrap_or(false);
-            if is_print || dotted_name == "sys.stdout.write" || dotted_name == "sys.stderr.write" {
-                for a in call_args(*node) {
-                    if unsafe_arg(a, &ctx) {
-                        return (true, Some("文件读取".to_string()));
-                    }
-                }
-                for (_, val) in call_keywords(*node, src) {
-                    if unsafe_arg(val, &ctx) {
-                        return (true, Some("文件读取".to_string()));
-                    }
-                }
-            }
-        }
-        if node.kind() == "for_statement" || node.kind() == "for_in_clause" {
-            let mut fcur = node.walk();
-            let rights: Vec<Node> = node.children_by_field_name("right", &mut fcur).collect();
-            for it in rights {
-                if unsafe_arg(it, &ctx) {
-                    return (false, None);
-                }
-            }
-        }
+    let dotted_name = dotted(func, src).unwrap_or_default();
+    let is_print = func.kind() == "identifier" && node_text(func, src) == "print";
+    if !(is_print || dotted_name == "sys.stdout.write" || dotted_name == "sys.stderr.write") {
+        return false;
     }
+    call_args(*node).into_iter().any(|a| unsafe_arg(a, ctx))
+        || call_keywords(*node, src)
+            .into_iter()
+            .any(|(_, val)| unsafe_arg(val, ctx))
+}
 
-    (true, None)
+/// for 语句的右侧表达式是否使用已读文件。
+fn for_reveals_read(node: &Node, ctx: &VerdictCtx) -> bool {
+    let mut fcur = node.walk();
+    let rights: Vec<Node> = node.children_by_field_name("right", &mut fcur).collect();
+    rights.into_iter().any(|it| unsafe_arg(it, ctx))
 }

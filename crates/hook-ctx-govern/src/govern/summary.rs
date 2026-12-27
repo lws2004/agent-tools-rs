@@ -199,45 +199,46 @@ pub fn prune_old_checkpoints(data: &mut Value, title: &str, max_sections: Option
     removed
 }
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::excessive_nesting)]
 pub fn set_item_text(item: &mut Value, text: &str) {
     let Some(obj) = item.as_object_mut() else {
         return;
     };
-    let text_types = ["text", "input_text", "output_text"];
-    let new_content: Value = match obj.get("content") {
-        Some(Value::Array(arr)) => {
-            let mut kept: Vec<Value> = Vec::new();
-            let mut first_written = false;
-            for part in arr {
-                let ptype = part
-                    .as_object()
-                    .and_then(|p| p.get("type"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                if text_types.contains(&ptype) {
-                    if !first_written {
-                        let mut np = part.clone();
-                        if let Some(po) = np.as_object_mut() {
-                            po.insert("text".to_string(), Value::String(text.to_string()));
-                        }
-                        kept.push(np);
-                        first_written = true;
-                    }
-                    // 其余文本 part 丢弃
-                } else {
-                    kept.push(part.clone());
-                }
-            }
-            if !first_written {
-                kept.insert(0, serde_json::json!({"type": "text", "text": text}));
-            }
-            Value::Array(kept)
-        }
+    let new_content = match obj.get("content") {
+        Some(Value::Array(arr)) => Value::Array(rewrite_content_array(arr, text)),
         _ => Value::String(text.to_string()),
     };
     obj.insert("content".to_string(), new_content);
+}
+
+/// 保留非文本 part；首个文本 part 改写为 `text`，其余文本 part 丢弃；无文本 part 时插到最前。
+fn rewrite_content_array(arr: &[Value], text: &str) -> Vec<Value> {
+    const TEXT_TYPES: [&str; 3] = ["text", "input_text", "output_text"];
+    let mut kept: Vec<Value> = Vec::new();
+    let mut first_written = false;
+    for part in arr {
+        let ptype = part
+            .as_object()
+            .and_then(|p| p.get("type"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !TEXT_TYPES.contains(&ptype) {
+            kept.push(part.clone());
+            continue;
+        }
+        if first_written {
+            continue;
+        }
+        let mut np = part.clone();
+        if let Some(po) = np.as_object_mut() {
+            po.insert("text".to_string(), Value::String(text.to_string()));
+        }
+        kept.push(np);
+        first_written = true;
+    }
+    if !first_written {
+        kept.insert(0, serde_json::json!({"type": "text", "text": text}));
+    }
+    kept
 }
 
 pub fn replace_section(text: &str, title: &str, body: &str) -> String {

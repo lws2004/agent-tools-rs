@@ -230,8 +230,6 @@ ovm OpenViking 记忆统一入口:
     );
 }
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::too_many_lines)]
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
     let prog = argv
@@ -250,8 +248,12 @@ fn main() {
     if let Some(code) = shim_dispatch(&prog, rest, true) {
         std::process::exit(code);
     }
+    std::process::exit(dispatch(rest));
+}
 
-    let code = match rest.first().map(|s| s.as_str()) {
+/// 按子命令名分派。
+fn dispatch(rest: &[String]) -> i32 {
+    match rest.first().map(|s| s.as_str()) {
         None | Some("-h") | Some("--help") | Some("help") => {
             print_help();
             0
@@ -260,93 +262,113 @@ fn main() {
             println!("atools {}", VERSION);
             0
         }
-        Some("shim") => match rest.get(1).map(|s| s.as_str()) {
-            None | Some("-h") | Some("--help") | Some("help") => {
-                print_help();
-                0
-            }
-            Some(name) => match shim_dispatch(name, &rest[2..], false) {
-                Some(code) => code,
-                None => {
-                    eprintln!("atools shim: unknown command {:?}", name);
-                    2
-                }
-            },
-        },
-        Some("skills") => match rest.get(1).map(|s| s.as_str()) {
-            Some("link") => link_agent_skills::run(&rest[2..]),
-            None | Some("-h") | Some("--help") | Some("help") => {
-                print!("{}", link_agent_skills::USAGE);
-                0
-            }
-            Some(other) => {
-                eprintln!("atools skills: unknown command {:?}", other);
-                2
-            }
-        },
+        Some("shim") => dispatch_shim(rest),
+        Some("skills") => dispatch_skills(rest),
         Some("runtime") => runtime_shim::run(&rest[1..]),
-        Some("lang") => match rest.get(1).map(|x| x.as_str()) {
-            Some(sub @ ("evaluate" | "step" | "stats")) => {
-                use std::io::Read;
-                let mut raw = String::new();
-                if std::io::stdin().read_to_string(&mut raw).is_err() {
-                    eprintln!("atools lang {sub}: 读取 stdin 失败");
-                    2
-                } else {
-                    match serde_json::from_str::<serde_json::Value>(&raw) {
-                        Ok(v) => {
-                            let out = match sub {
-                                "step" => lang_eval::step(&v),
-                                "stats" => {
-                                    let (cjk, latin, ratio) = lang_eval::cjk_stats(
-                                        v.get("text").and_then(|t| t.as_str()).unwrap_or(""),
-                                    );
-                                    serde_json::json!({"cjk": cjk, "latin": latin, "ratio": ratio})
-                                }
-                                _ => lang_eval::evaluate(&v),
-                            };
-                            println!("{out}");
-                            0
-                        }
-                        Err(e) => {
-                            eprintln!("atools lang evaluate: JSON 解析失败: {e}");
-                            2
-                        }
-                    }
-                }
-            }
-            _ => {
-                println!("用法: atools lang <evaluate|step|stats> < input.json");
-                println!("跨 agent 共享的语言漂移判定与连续漂移升级策略(纯函数)。");
-                println!("从 stdin 读 JSON，向 stdout 输出 JSON。");
-                println!();
-                println!("退出码:");
-                println!("  0  成功");
-                println!("  2  stdin 读取失败或 JSON 解析失败");
-                0
-            }
-        },
+        Some("lang") => dispatch_lang(rest),
         Some("govern") => hook_ctx_govern::run_govern(&rest[1..]),
         Some("fhctx") => fhctx::run(&rest[1..]),
         Some("ovm") => dispatch_ovm(&rest[1..]),
-        Some("hook") => match rest.get(1).map(|s| s.as_str()) {
-            None | Some("-h") | Some("--help") | Some("help") => {
-                print_help();
-                0
-            }
-            Some("post-bash") => hook_post_bash(&rest[2..]),
-            Some(name) => match hook_dispatch(name, &rest[2..]) {
-                Some(code) => code,
-                None => {
-                    eprintln!("atools hook: unknown command {:?}", name);
-                    2
-                }
-            },
-        },
+        Some("hook") => dispatch_hook(rest),
         Some(other) => {
             eprintln!("atools: unknown command {:?} (try --help)", other);
             2
         }
-    };
-    std::process::exit(code);
+    }
+}
+
+fn dispatch_shim(rest: &[String]) -> i32 {
+    match rest.get(1).map(|s| s.as_str()) {
+        None | Some("-h") | Some("--help") | Some("help") => {
+            print_help();
+            0
+        }
+        Some(name) => match shim_dispatch(name, &rest[2..], false) {
+            Some(code) => code,
+            None => {
+                eprintln!("atools shim: unknown command {:?}", name);
+                2
+            }
+        },
+    }
+}
+
+fn dispatch_skills(rest: &[String]) -> i32 {
+    match rest.get(1).map(|s| s.as_str()) {
+        Some("link") => link_agent_skills::run(&rest[2..]),
+        None | Some("-h") | Some("--help") | Some("help") => {
+            print!("{}", link_agent_skills::USAGE);
+            0
+        }
+        Some(other) => {
+            eprintln!("atools skills: unknown command {:?}", other);
+            2
+        }
+    }
+}
+
+fn dispatch_hook(rest: &[String]) -> i32 {
+    match rest.get(1).map(|s| s.as_str()) {
+        None | Some("-h") | Some("--help") | Some("help") => {
+            print_help();
+            0
+        }
+        Some("post-bash") => hook_post_bash(&rest[2..]),
+        Some(name) => match hook_dispatch(name, &rest[2..]) {
+            Some(code) => code,
+            None => {
+                eprintln!("atools hook: unknown command {:?}", name);
+                2
+            }
+        },
+    }
+}
+
+fn dispatch_lang(rest: &[String]) -> i32 {
+    match rest.get(1).map(|x| x.as_str()) {
+        Some(sub @ ("evaluate" | "step" | "stats")) => run_lang_sub(sub),
+        _ => {
+            print_lang_usage();
+            0
+        }
+    }
+}
+
+/// 从 stdin 读 JSON 调 lang_eval 并打印结果 JSON。
+fn run_lang_sub(sub: &str) -> i32 {
+    use std::io::Read;
+    let mut raw = String::new();
+    if std::io::stdin().read_to_string(&mut raw).is_err() {
+        eprintln!("atools lang {sub}: 读取 stdin 失败");
+        return 2;
+    }
+    match serde_json::from_str::<serde_json::Value>(&raw) {
+        Ok(v) => {
+            let out = match sub {
+                "step" => lang_eval::step(&v),
+                "stats" => {
+                    let (cjk, latin, ratio) =
+                        lang_eval::cjk_stats(v.get("text").and_then(|t| t.as_str()).unwrap_or(""));
+                    serde_json::json!({"cjk": cjk, "latin": latin, "ratio": ratio})
+                }
+                _ => lang_eval::evaluate(&v),
+            };
+            println!("{out}");
+            0
+        }
+        Err(e) => {
+            eprintln!("atools lang evaluate: JSON 解析失败: {e}");
+            2
+        }
+    }
+}
+
+fn print_lang_usage() {
+    println!("用法: atools lang <evaluate|step|stats> < input.json");
+    println!("跨 agent 共享的语言漂移判定与连续漂移升级策略(纯函数)。");
+    println!("从 stdin 读 JSON，向 stdout 输出 JSON。");
+    println!();
+    println!("退出码:");
+    println!("  0  成功");
+    println!("  2  stdin 读取失败或 JSON 解析失败");
 }

@@ -26,8 +26,6 @@ macro_rules! log_debug {
 use std::fs;
 use std::path::Path;
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::too_many_lines)]
 fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
     let dbg = args.debug_log.clone();
     let status = event.get("status").and_then(Value::as_str).unwrap_or("");
@@ -43,16 +41,8 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
         );
         return 0;
     }
-    let sid = match event.get("session").and_then(Value::as_str) {
-        Some(s) if !s.is_empty() && !s.contains('/') && !s.contains("..") => s.to_string(),
-        other => {
-            let repr = match other {
-                Some(s) => format!("'{}'", s),
-                None => "None".to_string(),
-            };
-            log_debug!(&dbg, "invalid session={repr}");
-            return 0;
-        }
+    let Some(sid) = valid_session(event, &dbg) else {
+        return 0;
     };
     let root = sessions_root();
     let transcript = root.join(&sid).join("transcript.json");
@@ -77,10 +67,7 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
     }
     resolve_scaled_thresholds_with(args, event, session_cfg.window);
     let state_path = session_dir.join(".context-govern-state.json");
-    let prev_state: Value = fs::read_to_string(&state_path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_else(|| json!({}));
+    let prev_state = read_state(&state_path);
     let cur_model = session_model_from(&session_cfg);
     let prev_model = prev_state.get("last_model").and_then(Value::as_str);
     let model_switched = !cur_model.is_empty() && matches!(prev_model, Some(pm) if pm != cur_model);
@@ -132,6 +119,29 @@ fn main_flow(args: &mut PostTurnArgs, event: &Value) -> i32 {
         context_tokens,
         thresholds,
     })
+}
+
+/// 校验 session id；非法时记 debug 并返回 None。
+fn valid_session(event: &Value, dbg: &Option<String>) -> Option<String> {
+    match event.get("session").and_then(Value::as_str) {
+        Some(s) if !s.is_empty() && !s.contains('/') && !s.contains("..") => Some(s.to_string()),
+        other => {
+            let repr = match other {
+                Some(s) => format!("'{}'", s),
+                None => "None".to_string(),
+            };
+            log_debug!(&dbg, "invalid session={repr}");
+            None
+        }
+    }
+}
+
+/// 读状态文件，缺失或解析失败按空对象处理。
+fn read_state(path: &Path) -> Value {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_else(|| json!({}))
 }
 fn pyjson_compact(v: &Value) -> String {
     at_core::pyjson::dumps(v)

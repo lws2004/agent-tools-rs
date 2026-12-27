@@ -349,8 +349,6 @@ pub fn parallel_map<T: Send + 'static, R: Send + 'static>(
     pairs.into_iter().map(|(_, r)| r).collect()
 }
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::too_many_lines)]
 pub fn run(args: &[String]) -> i32 {
     let (q, n, as_json, include_events) = parse_args(args);
     if q.is_empty() {
@@ -363,74 +361,82 @@ pub fn run(args: &[String]) -> i32 {
         return 2;
     }
     if tokens.len() == 1 {
-        // 单 token 沿用 -l 顺序，并按文件顺序对齐既有契约。
-        // 按内容模式 matches 的顺序（与旧版 -l 逐 token 查询一致，稳定且含首次命中行）。
-        let (_names, matches, _limit) = grep_matches(&tokens, include_events);
-        let mut order: Vec<String> = Vec::new();
-        for (uri, _) in matches {
-            if !order.contains(&uri) {
-                order.push(uri);
-            }
+        return run_single(&q, &tokens, &mode, n, as_json, include_events);
+    }
+    run_multi(&q, &tokens, &mode, n, as_json, include_events)
+}
+
+/// 单 token：沿用 -l 顺序，并按文件顺序对齐既有契约。
+fn run_single(
+    q: &str,
+    tokens: &[String],
+    mode: &str,
+    n: usize,
+    as_json: bool,
+    include_events: bool,
+) -> i32 {
+    let (_names, matches, _limit) = grep_matches(tokens, include_events);
+    let mut order: Vec<String> = Vec::new();
+    for (uri, _) in matches {
+        if !order.contains(&uri) {
+            order.push(uri);
         }
-        let mut hits: std::collections::HashMap<String, HashSet<String>> = Default::default();
-        for uri in &order {
-            hits.insert(uri.clone(), std::iter::once(tokens[0].clone()).collect());
-        }
-        let mut hits_vec: Vec<(String, HashSet<String>)> = hits.into_iter().collect();
-        hits_vec.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut out: Vec<Value> = hits_vec
-            .into_iter()
-            .map(|(uri, matched)| {
-                serde_json::json!({
-                    "uri": uri,
-                    "tokens_hit": matched.len(),
-                    "tokens_total": tokens.len(),
-                    "snippet": "",
-                })
+    }
+    let mut hits: std::collections::HashMap<String, HashSet<String>> = Default::default();
+    for uri in &order {
+        hits.insert(uri.clone(), std::iter::once(tokens[0].clone()).collect());
+    }
+    let mut hits_vec: Vec<(String, HashSet<String>)> = hits.into_iter().collect();
+    hits_vec.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut out: Vec<Value> = hits_vec
+        .into_iter()
+        .map(|(uri, matched)| {
+            serde_json::json!({
+                "uri": uri,
+                "tokens_hit": matched.len(),
+                "tokens_total": tokens.len(),
+                "snippet": "",
             })
-            .collect();
-        out.truncate(n);
-        let snippet_tokens = tokens.clone();
-        let snippets = parallel_map(out.clone(), move |item| {
-            snippet_from(
-                &read_content(item["uri"].as_str().unwrap_or("")),
-                &snippet_tokens,
-            )
-        });
-        for (item, snip) in out.iter_mut().zip(snippets) {
-            item["snippet"] = Value::String(snip);
-        }
-        if as_json {
-            crate::print_json_indent1(&serde_json::json!({
-                "query": q, "mode": mode, "tokens": tokens, "events": include_events, "results": out,
-            }));
-        } else {
+        })
+        .collect();
+    out.truncate(n);
+    fill_snippets(&mut out, tokens);
+    if as_json {
+        print_json(q, mode, tokens, include_events, &out);
+    } else {
+        println!(
+            "fts[{}] tokens={:?} events={} hits={}",
+            mode,
+            tokens,
+            if include_events { "in" } else { "excluded" },
+            out.len()
+        );
+        for (i, item) in out.iter().enumerate() {
             println!(
-                "fts[{}] tokens={:?} events={} hits={}",
-                mode,
-                tokens,
-                if include_events { "in" } else { "excluded" },
-                out.len()
+                "{}. [1/1 tok] {}   {}",
+                i + 1,
+                item["uri"].as_str().unwrap_or(""),
+                item["snippet"].as_str().unwrap_or("")
             );
-            for (i, item) in out.iter().enumerate() {
-                println!(
-                    "{}. [1/1 tok] {}   {}",
-                    i + 1,
-                    item["uri"].as_str().unwrap_or(""),
-                    item["snippet"].as_str().unwrap_or("")
-                );
-            }
         }
-        return 0;
-    };
-    let (file_order, matches, hit_limit) =
-        (Vec::<String>::new(), Vec::<(String, String)>::new(), false);
-    let _ = (file_order, matches, hit_limit);
-    let (file_order, matches, hit_limit) = grep_matches(&tokens, include_events);
+    }
+    0
+}
+
+/// 多 token：按命中 token 数与文件顺序排序。
+fn run_multi(
+    q: &str,
+    tokens: &[String],
+    mode: &str,
+    n: usize,
+    as_json: bool,
+    include_events: bool,
+) -> i32 {
+    let (file_order, matches, hit_limit) = grep_matches(tokens, include_events);
     let mut hits: std::collections::HashMap<String, HashSet<String>> = Default::default();
     if hit_limit {
         // 命中行触顶时按逐 token -l 兜底，保证计数与全集完整。
-        for (tok, uris) in tokens.iter().zip(grep_file_sets(&tokens, include_events)) {
+        for (tok, uris) in tokens.iter().zip(grep_file_sets(tokens, include_events)) {
             for uri in uris {
                 hits.entry(uri).or_default().insert(tok.clone());
             }
@@ -475,24 +481,9 @@ pub fn run(args: &[String]) -> i32 {
             .then_with(|| a["uri"].as_str().cmp(&b["uri"].as_str()))
     });
     out.truncate(n);
-    let snippet_tokens = tokens.clone();
-    let snippets = parallel_map(out.clone(), move |item| {
-        snippet_from(
-            &read_content(item["uri"].as_str().unwrap_or("")),
-            &snippet_tokens,
-        )
-    });
-    for (item, snip) in out.iter_mut().zip(snippets) {
-        item["snippet"] = Value::String(snip);
-    }
+    fill_snippets(&mut out, tokens);
     if as_json {
-        crate::print_json_indent1(&serde_json::json!({
-            "query": q,
-            "mode": mode,
-            "tokens": tokens,
-            "events": include_events,
-            "results": out,
-        }));
+        print_json(q, mode, tokens, include_events, &out);
     } else {
         println!(
             "fts[{}] tokens={:?} events={} hits={}",
@@ -518,4 +509,28 @@ pub fn run(args: &[String]) -> i32 {
         }
     }
     0
+}
+
+/// 并发为每条结果生成摘要并回填 `snippet`。
+fn fill_snippets(out: &mut [Value], tokens: &[String]) {
+    let snippet_tokens = tokens.to_vec();
+    let snippets = parallel_map(out.to_vec(), move |item| {
+        snippet_from(
+            &read_content(item["uri"].as_str().unwrap_or("")),
+            &snippet_tokens,
+        )
+    });
+    for (item, snip) in out.iter_mut().zip(snippets) {
+        item["snippet"] = Value::String(snip);
+    }
+}
+
+fn print_json(q: &str, mode: &str, tokens: &[String], include_events: bool, out: &[Value]) {
+    crate::print_json_indent1(&serde_json::json!({
+        "query": q,
+        "mode": mode,
+        "tokens": tokens,
+        "events": include_events,
+        "results": out,
+    }));
 }

@@ -260,22 +260,59 @@ fn parse_num_f64(v: &str, flag: &str) -> Result<f64, String> {
 }
 
 /// 解析 govern 子命令参数；返回 (args, 是否请求帮助) 或 usage 错误文本。
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::too_many_lines)]
 pub fn parse_gov(argv: &[String]) -> Result<(GovArgs, bool), String> {
     if argv.is_empty() {
         return Err("the following arguments are required: command".to_string());
     }
-    let cmd = match argv[0].as_str() {
+    let cmd = parse_cmd(&argv[0])?;
+    if let Some(cmd) = cmd {
+        let mut args = GovArgs::base(cmd);
+        apply_defaults(&mut args, cmd);
+        let mut i = 1usize;
+        while i < argv.len() {
+            let a = argv[i].as_str();
+            if a == "-h" || a == "--help" {
+                return Ok((args, true));
+            }
+            if parse_bool_flag(a, &mut args) {
+                i += 1;
+                continue;
+            }
+            if parse_str_flag(cmd, argv, &mut i, a, &mut args)? {
+                i += 1;
+                continue;
+            }
+            if parse_num_flag(cmd, argv, &mut i, a, &mut args)? {
+                i += 1;
+                continue;
+            }
+            return Err(format!("unrecognized arguments: {a}"));
+        }
+        validate(&args, cmd)?;
+        return Ok((args, false));
+    }
+    Ok((GovArgs::base(Cmd::Compact), true))
+}
+
+/// 解析子命令名；`-h/--help` 返回 None（由调用方按 help 处理）。
+fn parse_cmd(a: &str) -> Result<Option<Cmd>, String> {
+    let cmd = match a {
         "summary" => Cmd::Summary,
         "compact" => Cmd::Compact,
         "cycle" => Cmd::Cycle,
         "digest" => Cmd::Digest,
         "verify" => Cmd::Verify,
-        "-h" | "--help" => return Ok((GovArgs::base(Cmd::Compact), true)),
-        other => return Err(format!("invalid choice: '{other}' (choose from 'summary', 'compact', 'cycle', 'digest', 'verify')")),
+        "-h" | "--help" => return Ok(None),
+        other => {
+            return Err(format!(
+                "invalid choice: '{other}' (choose from 'summary', 'compact', 'cycle', 'digest', 'verify')"
+            ))
+        }
     };
-    let mut args = GovArgs::base(cmd);
+    Ok(Some(cmd))
+}
+
+fn apply_defaults(args: &mut GovArgs, cmd: Cmd) {
     if cmd == Cmd::Compact || cmd == Cmd::Cycle {
         args.min_context_tokens = 30000;
         args.max_sections = Some(3);
@@ -283,95 +320,85 @@ pub fn parse_gov(argv: &[String]) -> Result<(GovArgs, bool), String> {
     if cmd == Cmd::Verify {
         args.section_title = String::new();
     }
-    let mut i = 1usize;
-    while i < argv.len() {
-        let a = argv[i].as_str();
-        match a {
-            "-h" | "--help" => return Ok((args, true)),
-            "--transcript" => args.transcript = Some(need_val(cmd, argv, &mut i, a)?),
-            "--apply" => args.apply = true,
-            "--force" => args.force = true,
-            "--replace" => args.replace = true,
-            "--append-only" => args.append_only = true,
-            "--no-sidecar" => args.no_sidecar = true,
-            "--emergency" => args.emergency = true,
-            "--preemptive" => args.preemptive = true,
-            "--section-title" => args.section_title = need_val(cmd, argv, &mut i, a)?,
-            "--text" => args.text = Some(need_val(cmd, argv, &mut i, a)?),
-            "--file" => args.file = Some(need_val(cmd, argv, &mut i, a)?),
-            "--protected-tools" => args.protected_tools = need_val(cmd, argv, &mut i, a)?,
-            "--state-file" => args.state_file = Some(need_val(cmd, argv, &mut i, a)?),
-            "--summary-text" => args.summary_text = Some(need_val(cmd, argv, &mut i, a)?),
-            "--context-tokens" => {
-                args.context_tokens = Some(parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?)
-            }
-            "--min-context-tokens" => {
-                args.min_context_tokens = parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--max-tool-outputs" => {
-                args.max_tool_outputs = parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--min-tool-output-tokens" => {
-                args.min_tool_output_tokens = parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--keep-recent-tool-pairs" => {
-                args.keep_recent_tool_pairs = parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--sidecar-min-tokens" => {
-                args.sidecar_min_tokens = parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--keep-small-tokens" => {
-                args.keep_small_tokens = parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--keep-min-tokens" => {
-                args.keep_min_tokens = parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--keep-ratio-of-threshold" => {
-                args.keep_ratio_of_threshold = parse_num_f64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--doc-exempt-max-tokens" => {
-                args.doc_exempt_max_tokens = parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--args-head-chars" => {
-                args.args_head_chars = parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--growth-tokens" => {
-                args.growth_tokens = parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--min-reduction-ratio" => {
-                args.min_reduction_ratio = parse_num_f64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--cooldown-after-compact" => {
-                args.cooldown_after_compact = parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--window-tokens" => {
-                args.window_tokens = Some(parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?)
-            }
-            "--min-context-share" => {
-                args.min_context_share = parse_num_f64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--ccr-mid-ratio" => {
-                args.ccr_mid_ratio = parse_num_f64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--ccr-window-share" => {
-                args.ccr_window_share = parse_num_f64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            "--max-sections" => {
-                args.max_sections = Some(parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?)
-            }
-            "--min-share" => args.min_share = parse_num_f64(&need_val(cmd, argv, &mut i, a)?, a)?,
-            "--keep-recent-pairs" => {
-                args.keep_recent_pairs = parse_num_i64(&need_val(cmd, argv, &mut i, a)?, a)?
-            }
-            other => return Err(format!("unrecognized arguments: {other}")),
-        }
-        i += 1;
+}
+
+fn parse_bool_flag(a: &str, args: &mut GovArgs) -> bool {
+    match a {
+        "--apply" => args.apply = true,
+        "--force" => args.force = true,
+        "--replace" => args.replace = true,
+        "--append-only" => args.append_only = true,
+        "--no-sidecar" => args.no_sidecar = true,
+        "--emergency" => args.emergency = true,
+        "--preemptive" => args.preemptive = true,
+        _ => return false,
     }
-    // 与 govern.py 一致：summary/cycle 必须二选一指定 --text 与 --file。
+    true
+}
+
+fn parse_str_flag(
+    cmd: Cmd,
+    argv: &[String],
+    i: &mut usize,
+    a: &str,
+    args: &mut GovArgs,
+) -> Result<bool, String> {
+    match a {
+        "--transcript" => args.transcript = Some(need_val(cmd, argv, i, a)?),
+        "--section-title" => args.section_title = need_val(cmd, argv, i, a)?,
+        "--text" => args.text = Some(need_val(cmd, argv, i, a)?),
+        "--file" => args.file = Some(need_val(cmd, argv, i, a)?),
+        "--protected-tools" => args.protected_tools = need_val(cmd, argv, i, a)?,
+        "--state-file" => args.state_file = Some(need_val(cmd, argv, i, a)?),
+        "--summary-text" => args.summary_text = Some(need_val(cmd, argv, i, a)?),
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn parse_num_flag(
+    cmd: Cmd,
+    argv: &[String],
+    i: &mut usize,
+    a: &str,
+    args: &mut GovArgs,
+) -> Result<bool, String> {
+    let v_i64 =
+        |i: &mut usize| -> Result<i64, String> { parse_num_i64(&need_val(cmd, argv, i, a)?, a) };
+    let v_f64 =
+        |i: &mut usize| -> Result<f64, String> { parse_num_f64(&need_val(cmd, argv, i, a)?, a) };
+    match a {
+        "--context-tokens" => args.context_tokens = Some(v_i64(i)?),
+        "--min-context-tokens" => args.min_context_tokens = v_i64(i)?,
+        "--max-tool-outputs" => args.max_tool_outputs = v_i64(i)?,
+        "--min-tool-output-tokens" => args.min_tool_output_tokens = v_i64(i)?,
+        "--keep-recent-tool-pairs" => args.keep_recent_tool_pairs = v_i64(i)?,
+        "--sidecar-min-tokens" => args.sidecar_min_tokens = v_i64(i)?,
+        "--keep-small-tokens" => args.keep_small_tokens = v_i64(i)?,
+        "--keep-min-tokens" => args.keep_min_tokens = v_i64(i)?,
+        "--keep-ratio-of-threshold" => args.keep_ratio_of_threshold = v_f64(i)?,
+        "--doc-exempt-max-tokens" => args.doc_exempt_max_tokens = v_i64(i)?,
+        "--args-head-chars" => args.args_head_chars = v_i64(i)?,
+        "--growth-tokens" => args.growth_tokens = v_i64(i)?,
+        "--min-reduction-ratio" => args.min_reduction_ratio = v_f64(i)?,
+        "--cooldown-after-compact" => args.cooldown_after_compact = v_i64(i)?,
+        "--window-tokens" => args.window_tokens = Some(v_i64(i)?),
+        "--min-context-share" => args.min_context_share = v_f64(i)?,
+        "--ccr-mid-ratio" => args.ccr_mid_ratio = v_f64(i)?,
+        "--ccr-window-share" => args.ccr_window_share = v_f64(i)?,
+        "--max-sections" => args.max_sections = Some(v_i64(i)?),
+        "--min-share" => args.min_share = v_f64(i)?,
+        "--keep-recent-pairs" => args.keep_recent_pairs = v_i64(i)?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// 与 govern.py 一致：summary/cycle 必须二选一指定 --text 与 --file；数字参数不可为负。
+fn validate(args: &GovArgs, cmd: Cmd) -> Result<(), String> {
     if (cmd == Cmd::Summary || cmd == Cmd::Cycle) && args.text.is_some() == args.file.is_some() {
         return Err("summary/cycle 必须在 --text 与 --file 中指定一个".to_string());
     }
-    // 负数校验（align govern.py 的数字参数集合）。
     let neg_check: &[(&str, Option<i64>)] = &[
         ("context_tokens", args.context_tokens),
         ("min_context_tokens", Some(args.min_context_tokens)),
@@ -396,7 +423,7 @@ pub fn parse_gov(argv: &[String]) -> Result<(GovArgs, bool), String> {
             }
         }
     }
-    Ok((args, false))
+    Ok(())
 }
 
 pub fn gov_sub_help(cmd: Cmd) -> &'static str {
@@ -478,111 +505,97 @@ impl Default for PostTurnArgs {
 }
 
 /// 解析 post_turn 参数；Ok((args, help)) 或 Err(错误文本)。
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::too_many_lines)]
 pub fn parse_post_turn(argv: &[String]) -> Result<(PostTurnArgs, bool), String> {
     let mut args = PostTurnArgs::default();
     let mut i = 0usize;
     while i < argv.len() {
         let a = argv[i].as_str();
-        match a {
-            "-h" | "--help" => return Ok((args, true)),
-            "--apply" => args.apply = true,
-            "--semantic-checkpoint" => args.semantic_checkpoint = true,
-            "--no-semantic-checkpoint" => args.semantic_checkpoint = false,
-            "--digest" => args.digest = true,
-            "--no-digest" => args.digest = false,
-            "--context-tokens" => {
-                args.context_tokens =
-                    Some(parse_num_i64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?)
-            }
-            "--min-context-tokens" => {
-                args.min_context_tokens =
-                    Some(parse_num_i64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?)
-            }
-            "--min-context-ratio" => {
-                args.min_context_ratio =
-                    parse_num_f64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--max-tool-outputs" => {
-                args.max_tool_outputs =
-                    Some(parse_num_i64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?)
-            }
-            "--min-tool-output-tokens" => {
-                args.min_tool_output_tokens =
-                    Some(parse_num_i64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?)
-            }
-            "--keep-recent-tool-pairs" => {
-                args.keep_recent_tool_pairs =
-                    parse_num_i64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--growth-tokens" => {
-                args.growth_tokens =
-                    Some(parse_num_i64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?)
-            }
-            "--sidecar-min-tokens" => {
-                args.sidecar_min_tokens =
-                    Some(parse_num_i64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?)
-            }
-            "--keep-small-tokens" => {
-                args.keep_small_tokens =
-                    Some(parse_num_i64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?)
-            }
-            "--keep-min-tokens" => {
-                args.keep_min_tokens = parse_num_i64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--keep-ratio-of-threshold" => {
-                args.keep_ratio_of_threshold =
-                    parse_num_f64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--doc-exempt-max-tokens" => {
-                args.doc_exempt_max_tokens =
-                    parse_num_i64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--protected-tools" => args.protected_tools = need_val(Cmd::Compact, argv, &mut i, a)?,
-            "--min-reduction-ratio" => {
-                args.min_reduction_ratio =
-                    parse_num_f64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--emergency-ratio" => {
-                args.emergency_ratio = parse_num_f64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--timeout-s" => {
-                args.timeout_s = parse_num_f64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--reference-window" => {
-                args.reference_window = parse_num_i64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--min-context-share" => {
-                args.min_context_share =
-                    parse_num_f64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--ccr-mid-ratio" => {
-                args.ccr_mid_ratio = parse_num_f64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--ccr-window-share" => {
-                args.ccr_window_share = parse_num_f64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--semantic-timeout" => {
-                args.semantic_timeout = parse_num_f64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--digest-tokens" => {
-                args.digest_tokens = parse_num_i64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--digest-min-share" => {
-                args.digest_min_share = parse_num_f64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--digest-keep-pairs" => {
-                args.digest_keep_pairs =
-                    parse_num_i64(&need_val(Cmd::Compact, argv, &mut i, a)?, a)?
-            }
-            "--debug-log" => args.debug_log = Some(need_val(Cmd::Compact, argv, &mut i, a)?),
-            other => return Err(format!("unrecognized arguments: {other}")),
+        if a == "-h" || a == "--help" {
+            return Ok((args, true));
         }
-        i += 1;
+        if parse_post_turn_bool(a, &mut args) {
+            i += 1;
+            continue;
+        }
+        if parse_post_turn_str(argv, &mut i, a, &mut args)? {
+            i += 1;
+            continue;
+        }
+        if parse_post_turn_num(argv, &mut i, a, &mut args)? {
+            i += 1;
+            continue;
+        }
+        return Err(format!("unrecognized arguments: {a}"));
     }
     if !(args.emergency_ratio > 0.0 && args.emergency_ratio <= 1.0) {
         return Err("--emergency-ratio 必须在 (0, 1] 内".to_string());
     }
     Ok((args, false))
+}
+
+fn parse_post_turn_bool(a: &str, args: &mut PostTurnArgs) -> bool {
+    match a {
+        "--apply" => args.apply = true,
+        "--semantic-checkpoint" => args.semantic_checkpoint = true,
+        "--no-semantic-checkpoint" => args.semantic_checkpoint = false,
+        "--digest" => args.digest = true,
+        "--no-digest" => args.digest = false,
+        _ => return false,
+    }
+    true
+}
+
+fn parse_post_turn_str(
+    argv: &[String],
+    i: &mut usize,
+    a: &str,
+    args: &mut PostTurnArgs,
+) -> Result<bool, String> {
+    match a {
+        "--protected-tools" => args.protected_tools = need_val(Cmd::Compact, argv, i, a)?,
+        "--debug-log" => args.debug_log = Some(need_val(Cmd::Compact, argv, i, a)?),
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn parse_post_turn_num(
+    argv: &[String],
+    i: &mut usize,
+    a: &str,
+    args: &mut PostTurnArgs,
+) -> Result<bool, String> {
+    let v_i64 = |i: &mut usize| -> Result<i64, String> {
+        parse_num_i64(&need_val(Cmd::Compact, argv, i, a)?, a)
+    };
+    let v_f64 = |i: &mut usize| -> Result<f64, String> {
+        parse_num_f64(&need_val(Cmd::Compact, argv, i, a)?, a)
+    };
+    match a {
+        "--context-tokens" => args.context_tokens = Some(v_i64(i)?),
+        "--min-context-tokens" => args.min_context_tokens = Some(v_i64(i)?),
+        "--min-context-ratio" => args.min_context_ratio = v_f64(i)?,
+        "--max-tool-outputs" => args.max_tool_outputs = Some(v_i64(i)?),
+        "--min-tool-output-tokens" => args.min_tool_output_tokens = Some(v_i64(i)?),
+        "--keep-recent-tool-pairs" => args.keep_recent_tool_pairs = v_i64(i)?,
+        "--growth-tokens" => args.growth_tokens = Some(v_i64(i)?),
+        "--sidecar-min-tokens" => args.sidecar_min_tokens = Some(v_i64(i)?),
+        "--keep-small-tokens" => args.keep_small_tokens = Some(v_i64(i)?),
+        "--keep-min-tokens" => args.keep_min_tokens = v_i64(i)?,
+        "--keep-ratio-of-threshold" => args.keep_ratio_of_threshold = v_f64(i)?,
+        "--doc-exempt-max-tokens" => args.doc_exempt_max_tokens = v_i64(i)?,
+        "--min-reduction-ratio" => args.min_reduction_ratio = v_f64(i)?,
+        "--emergency-ratio" => args.emergency_ratio = v_f64(i)?,
+        "--timeout-s" => args.timeout_s = v_f64(i)?,
+        "--reference-window" => args.reference_window = v_i64(i)?,
+        "--min-context-share" => args.min_context_share = v_f64(i)?,
+        "--ccr-mid-ratio" => args.ccr_mid_ratio = v_f64(i)?,
+        "--ccr-window-share" => args.ccr_window_share = v_f64(i)?,
+        "--semantic-timeout" => args.semantic_timeout = v_f64(i)?,
+        "--digest-tokens" => args.digest_tokens = v_i64(i)?,
+        "--digest-min-share" => args.digest_min_share = v_f64(i)?,
+        "--digest-keep-pairs" => args.digest_keep_pairs = v_i64(i)?,
+        _ => return Ok(false),
+    }
+    Ok(true)
 }

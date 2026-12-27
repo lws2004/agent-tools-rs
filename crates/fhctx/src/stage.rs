@@ -47,8 +47,6 @@ pub(super) fn metadata_mtime(p: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::excessive_nesting)]
 pub(super) fn stage_external_file(path: &str) -> String {
     if !path.starts_with('/') || path.starts_with("/Users/lanws/") {
         return path.to_string();
@@ -57,63 +55,8 @@ pub(super) fn stage_external_file(path: &str) -> String {
     if !src.is_file() {
         return path.to_string();
     }
-    let session = env::var("FREEHAND_SESSION").unwrap_or_default();
-    let workspace = env::var("FHCTX_STAGE_DIR").unwrap_or_else(|_| {
-        let s = Path::new(&session);
-        if !session.is_empty()
-            && s.parent()
-                .and_then(|p| p.file_name())
-                .and_then(|n| n.to_str())
-                == Some("sessions")
-        {
-            at_core::pathutil::home_dir()
-                .join(".freehand/workspaces")
-                .join(s.file_name().unwrap_or_default())
-                .to_string_lossy()
-                .into_owned()
-        } else {
-            session
-        }
-    });
-    let workspace = if workspace.is_empty() {
-        env::var("PWD")
-            .ok()
-            .or_else(|| {
-                env::current_dir()
-                    .ok()
-                    .map(|p| p.to_string_lossy().into_owned())
-            })
-            .unwrap_or_else(|| {
-                at_core::pathutil::home_dir()
-                    .join(".freehand/sessions")
-                    .to_string_lossy()
-                    .into_owned()
-            })
-    } else {
-        workspace
-    };
-    let root = PathBuf::from(workspace).join(".fhctx-external");
-    if let Ok(entries) = fs::read_dir(&root) {
-        let cutoff = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs_f64() - 24.0 * 60.0 * 60.0)
-            .unwrap_or(0.0);
-        for e in entries.flatten() {
-            if let Ok(meta) = e.metadata() {
-                if meta.is_file() {
-                    if let Ok(t) = meta.modified() {
-                        let secs = t
-                            .duration_since(UNIX_EPOCH)
-                            .map(|d| d.as_secs_f64())
-                            .unwrap_or(0.0);
-                        if secs < cutoff {
-                            let _ = fs::remove_file(e.path());
-                        }
-                    }
-                }
-            }
-        }
-    }
+    let root = PathBuf::from(stage_workspace()).join(".fhctx-external");
+    prune_stale_staged(&root);
     if fs::create_dir_all(&root).is_err() {
         return path.to_string();
     }
@@ -134,4 +77,71 @@ pub(super) fn stage_external_file(path: &str) -> String {
         return path.to_string();
     }
     target.to_string_lossy().into_owned()
+}
+
+/// 解析 stage 工作区：FHCTX_STAGE_DIR → session 归属目录 → PWD/cwd → 默认会话目录。
+fn stage_workspace() -> String {
+    let session = env::var("FREEHAND_SESSION").unwrap_or_default();
+    let workspace = env::var("FHCTX_STAGE_DIR").unwrap_or_else(|_| {
+        let s = Path::new(&session);
+        if !session.is_empty()
+            && s.parent()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str())
+                == Some("sessions")
+        {
+            at_core::pathutil::home_dir()
+                .join(".freehand/workspaces")
+                .join(s.file_name().unwrap_or_default())
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            session
+        }
+    });
+    if !workspace.is_empty() {
+        return workspace;
+    }
+    env::var("PWD")
+        .ok()
+        .or_else(|| {
+            env::current_dir()
+                .ok()
+                .map(|p| p.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| {
+            at_core::pathutil::home_dir()
+                .join(".freehand/sessions")
+                .to_string_lossy()
+                .into_owned()
+        })
+}
+
+/// 删掉 `.fhctx-external` 下超过 24h 的旧 staging 文件。
+fn prune_stale_staged(root: &Path) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    let cutoff = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64() - 24.0 * 60.0 * 60.0)
+        .unwrap_or(0.0);
+    for e in entries.flatten() {
+        let Ok(meta) = e.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let Ok(t) = meta.modified() else {
+            continue;
+        };
+        let secs = t
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        if secs < cutoff {
+            let _ = fs::remove_file(e.path());
+        }
+    }
 }

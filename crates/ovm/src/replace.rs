@@ -154,8 +154,6 @@ fn read_version(uri: &str) -> Option<String> {
     }
 }
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::too_many_lines)]
 pub fn run(args: &[String]) -> i32 {
     let opt = match parse_args(args) {
         Some(v) => v,
@@ -172,68 +170,18 @@ pub fn run(args: &[String]) -> i32 {
     let use_cas = opt.cas && opt.mode == "replace";
     let mut delay = opt.base_delay;
     for attempt in 1..=opt.retries {
-        let mut expected_version: Option<String> = None;
-        if use_cas {
-            expected_version = read_version(&opt.uri);
-            if expected_version.is_none() {
-                eprintln!("[CAS 预读失败] {} (回退为无 CAS 写入)", opt.uri);
-            }
-        }
-        let mut ov_args = vec![
-            "write".to_string(),
-            opt.uri.clone(),
-            "-o".to_string(),
-            "json".to_string(),
-        ];
-        if !opt.from_file.is_empty() {
-            ov_args.push("--from-file".to_string());
-            ov_args.push(opt.from_file.clone());
+        let expected_version = if use_cas {
+            precheck_version(&opt)
         } else {
-            ov_args.push("--content".to_string());
-            ov_args.push(opt.content.clone());
-        }
-        ov_args.push("--mode".to_string());
-        ov_args.push(opt.mode.clone());
-        if opt.wait {
-            ov_args.push("--wait".to_string());
-        }
-        if let Some(v) = expected_version {
-            ov_args.push("--expected-timestamp-version".to_string());
-            ov_args.push(v);
-        }
+            None
+        };
+        let ov_args = build_ov_args(&opt, expected_version);
         let res = run_ov(&ov_args);
-        let text = combined(&res);
         if is_ok(&res) {
-            if opt.json {
-                if !res.stdout.is_empty() {
-                    print!("{}", res.stdout);
-                } else {
-                    print!("{}", res.stderr);
-                }
-            } else {
-                println!("[写入成功] {} (第 {} 次尝试)", opt.uri, attempt);
-                let body = (res.stdout.clone() + "\n" + &res.stderr).trim().to_string();
-                match serde_json::from_str::<Value>(&body) {
-                    Ok(j) => {
-                        let r = j.get("result").unwrap_or(&Value::Null);
-                        println!(
-                            "  written_bytes={} vector_status={} overview_status={}",
-                            r.get("written_bytes")
-                                .map(|v| v.to_string())
-                                .unwrap_or_default(),
-                            r.get("vector_status")
-                                .map(|v| v.to_string())
-                                .unwrap_or_default(),
-                            r.get("overview_status")
-                                .map(|v| v.to_string())
-                                .unwrap_or_default(),
-                        );
-                    }
-                    Err(_) => print!("{}", res.stdout),
-                }
-            }
+            report_success(&opt, &res, attempt);
             return 0;
         }
+        let text = combined(&res);
         if !is_retryable(&res) {
             eprintln!("[写入失败·不可重试] {}", opt.uri);
             eprintln!("{}", &text[..text.len().min(1200)]);
@@ -241,17 +189,7 @@ pub fn run(args: &[String]) -> i32 {
         }
         let is_cas = is_cas_conflict(&res);
         if attempt == opt.retries {
-            eprintln!(
-                "[写入失败·重试耗尽] {} 共 {} 次全部 {}",
-                opt.uri,
-                opt.retries,
-                if is_cas {
-                    "CAS 版本冲突/锁冲突"
-                } else {
-                    "path_busy"
-                }
-            );
-            eprintln!("{}", &text[..text.len().min(800)]);
+            report_retries_exhausted(&opt, &text, is_cas);
             return 1;
         }
         let wait_ms = delay.min(3200);
@@ -268,4 +206,83 @@ pub fn run(args: &[String]) -> i32 {
         delay = delay.saturating_mul(2);
     }
     1
+}
+
+/// CAS 预读当前版本；失败时提示并返回 None（回退为无 CAS 写入）。
+fn precheck_version(opt: &Opt) -> Option<String> {
+    let v = read_version(&opt.uri);
+    if v.is_none() {
+        eprintln!("[CAS 预读失败] {} (回退为无 CAS 写入)", opt.uri);
+    }
+    v
+}
+
+fn build_ov_args(opt: &Opt, expected_version: Option<String>) -> Vec<String> {
+    let mut ov_args = vec![
+        "write".to_string(),
+        opt.uri.clone(),
+        "-o".to_string(),
+        "json".to_string(),
+    ];
+    if !opt.from_file.is_empty() {
+        ov_args.push("--from-file".to_string());
+        ov_args.push(opt.from_file.clone());
+    } else {
+        ov_args.push("--content".to_string());
+        ov_args.push(opt.content.clone());
+    }
+    ov_args.push("--mode".to_string());
+    ov_args.push(opt.mode.clone());
+    if opt.wait {
+        ov_args.push("--wait".to_string());
+    }
+    if let Some(v) = expected_version {
+        ov_args.push("--expected-timestamp-version".to_string());
+        ov_args.push(v);
+    }
+    ov_args
+}
+
+fn report_success(opt: &Opt, res: &OvResult, attempt: u32) {
+    if opt.json {
+        if !res.stdout.is_empty() {
+            print!("{}", res.stdout);
+        } else {
+            print!("{}", res.stderr);
+        }
+        return;
+    }
+    println!("[写入成功] {} (第 {} 次尝试)", opt.uri, attempt);
+    let body = (res.stdout.clone() + "\n" + &res.stderr).trim().to_string();
+    let Ok(j) = serde_json::from_str::<Value>(&body) else {
+        print!("{}", res.stdout);
+        return;
+    };
+    let r = j.get("result").unwrap_or(&Value::Null);
+    println!(
+        "  written_bytes={} vector_status={} overview_status={}",
+        r.get("written_bytes")
+            .map(|v| v.to_string())
+            .unwrap_or_default(),
+        r.get("vector_status")
+            .map(|v| v.to_string())
+            .unwrap_or_default(),
+        r.get("overview_status")
+            .map(|v| v.to_string())
+            .unwrap_or_default(),
+    );
+}
+
+fn report_retries_exhausted(opt: &Opt, text: &str, is_cas: bool) {
+    eprintln!(
+        "[写入失败·重试耗尽] {} 共 {} 次全部 {}",
+        opt.uri,
+        opt.retries,
+        if is_cas {
+            "CAS 版本冲突/锁冲突"
+        } else {
+            "path_busy"
+        }
+    );
+    eprintln!("{}", &text[..text.len().min(800)]);
 }

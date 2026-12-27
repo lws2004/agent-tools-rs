@@ -111,8 +111,6 @@ pub fn record_governance_observation(
     }
 }
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::too_many_lines)]
 pub fn do_compact(path: &Path, args: &GovArgs, standalone: bool, io: &mut Io) -> i32 {
     let signature = transcript_signature(path);
     let mut data = match load_transcript(path) {
@@ -141,25 +139,7 @@ pub fn do_compact(path: &Path, args: &GovArgs, standalone: bool, io: &mut Io) ->
         }
         return 0;
     };
-    io.o(&format!("compact: 原因: {}", result.reasons.join(", ")));
-    io.o(&format!("compact: 档位: {}", result.tier));
-    io.o(&format!(
-        "compact: items: {} -> {}",
-        result.items_before, result.items_after
-    ));
-    io.o(&format!(
-        "compact: 移除: function_call={} function_call_output={} 其他={}",
-        result.removed_calls, result.removed_outputs, result.removed_other
-    ));
-    io.o(&format!(
-        "compact: 保留最近工具对={}",
-        std::cmp::max(0, args.keep_recent_tool_pairs)
-    ));
-    io.o(&format!(
-        "compact: sidecar 摘录={} 参数压缩={} 去重={} 小输出保留={} 文档豁免={}",
-        result.sidecared, result.args_shrunk, result.deduped, result.kept_small, result.doc_exempt
-    ));
-    io.o(&format!("compact: 尾部原文保护={}", result.protected_tail));
+    report_compact(&result, args, io);
     let chars_before = result.content_chars_before;
     let chars_after = result.content_chars_after;
     let reduction = if chars_before != 0 {
@@ -201,6 +181,42 @@ pub fn do_compact(path: &Path, args: &GovArgs, standalone: bool, io: &mut Io) ->
         return 0;
     }
     record_governance_observation(path, args, &result, reduction, min_reduction, "applied");
+    apply_compact(path, args, &data, &result, signature, before_bytes, io)
+}
+
+/// 打印压缩结果的固定摘要行。
+fn report_compact(result: &CompactResult, args: &GovArgs, io: &mut Io) {
+    io.o(&format!("compact: 原因: {}", result.reasons.join(", ")));
+    io.o(&format!("compact: 档位: {}", result.tier));
+    io.o(&format!(
+        "compact: items: {} -> {}",
+        result.items_before, result.items_after
+    ));
+    io.o(&format!(
+        "compact: 移除: function_call={} function_call_output={} 其他={}",
+        result.removed_calls, result.removed_outputs, result.removed_other
+    ));
+    io.o(&format!(
+        "compact: 保留最近工具对={}",
+        std::cmp::max(0, args.keep_recent_tool_pairs)
+    ));
+    io.o(&format!(
+        "compact: sidecar 摘录={} 参数压缩={} 去重={} 小输出保留={} 文档豁免={}",
+        result.sidecared, result.args_shrunk, result.deduped, result.kept_small, result.doc_exempt
+    ));
+    io.o(&format!("compact: 尾部原文保护={}", result.protected_tail));
+}
+
+/// 写回 transcript、更新 growth state 并回读确认。
+fn apply_compact(
+    path: &Path,
+    args: &GovArgs,
+    data: &Value,
+    result: &CompactResult,
+    signature: Option<(u64, i64)>,
+    before_bytes: u64,
+    io: &mut Io,
+) -> i32 {
     if transcript_signature(path) != signature {
         for sidecar in &result.new_sidecars {
             let _ = fs::remove_file(sidecar);
@@ -208,7 +224,7 @@ pub fn do_compact(path: &Path, args: &GovArgs, standalone: bool, io: &mut Io) ->
         io.o("compact: 放弃写回：治理期间 transcript 已被追加（检测到排队/插入消息）");
         return 3;
     }
-    let backup = match write_data(path, &data) {
+    let backup = match write_data(path, data) {
         Ok(b) => b,
         Err(e) => {
             for m in e.stderr {
@@ -219,9 +235,10 @@ pub fn do_compact(path: &Path, args: &GovArgs, standalone: bool, io: &mut Io) ->
     };
     let after_bytes = fs::metadata(path).map(|m| m.size()).unwrap_or(0);
     let compressed_tokens = match args.context_tokens {
-        Some(ct) if chars_before > 0 => std::cmp::max(
+        Some(ct) if result.content_chars_before > 0 => std::cmp::max(
             1,
-            (ct as f64 * chars_after as f64 / chars_before as f64) as i64,
+            (ct as f64 * result.content_chars_after as f64 / result.content_chars_before as f64)
+                as i64,
         ),
         other => other.unwrap_or(0),
     };

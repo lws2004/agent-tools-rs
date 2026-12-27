@@ -490,8 +490,6 @@ fn binary_dump_reason(command: &str, cwd: &str) -> Option<String> {
     None
 }
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::too_many_lines)]
 pub fn reason_for(command: &str, depth: usize, session: Option<&str>) -> Option<String> {
     if depth > 4 {
         return None;
@@ -503,13 +501,37 @@ pub fn reason_for(command: &str, depth: usize, session: Option<&str>) -> Option<
             PH_CTX
         ));
     }
-
     // -- 纪律机械护栏(仅拦写入目标, 不碰读取/查看) --
-    let home = pathutil::home();
-    let fh = format!("{}/.freehand", home);
+    let fh = format!("{}/.freehand", pathutil::home());
     let cwd = std::env::current_dir()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| ".".to_string());
+    if let Some(r) = write_target_reason(command, &cwd, &fh) {
+        return Some(r);
+    }
+    // 二进制文件直读护栏：先于 flooding 判定，避免 Mach-O/ELF 等进入上下文。
+    if let Some(r) = binary_dump_reason(command, &cwd) {
+        return Some(r);
+    }
+    if let Some(r) = inline_script_reason(command, session) {
+        return Some(r);
+    }
+    if let Some(r) = heredoc_reason(command, session) {
+        return Some(r);
+    }
+    let masked = mask_quoted(command);
+    for pattern in BLOCKED_HTTP.iter() {
+        if re::is_match(pattern, &masked) {
+            return Some(
+                "网络响应体无界（读网页正文用 web-tools fetch / webfetch，仅 API/JSON/协议控制才用 curl）。⟦CTX⟧ exec 'curl ...' '只提取需要的字段'".to_string(),
+            );
+        }
+    }
+    segment_reason(command, depth, session)
+}
+
+/// 纪律护栏：.bak 备份（仅 git 工作区内）与 ~/.freehand 下的调试脚本落点。
+fn write_target_reason(command: &str, cwd: &str, fh: &str) -> Option<String> {
     for caps in re::captures_iter(&WRITE_TARGET, command) {
         let target = match caps.get(1) {
             Some(m) => m.as_str(),
@@ -522,7 +544,7 @@ pub fn reason_for(command: &str, depth: usize, session: Option<&str>) -> Option<
             let abs = if pathutil::isabs(&t) {
                 t.clone()
             } else {
-                pathutil::join(&cwd, &t)
+                pathutil::join(cwd, &t)
             };
             if under_git_worktree(&abs) {
                 return Some(
@@ -532,7 +554,7 @@ pub fn reason_for(command: &str, depth: usize, session: Option<&str>) -> Option<
             }
         }
         if !pathutil::isabs(&t) {
-            t = pathutil::join(&cwd, &t);
+            t = pathutil::join(cwd, &t);
         }
         if (t.starts_with(&format!("{}/", fh)) || t == fh) && re::is_match(&DBG_NAME, &t) {
             return Some(
@@ -540,47 +562,45 @@ pub fn reason_for(command: &str, depth: usize, session: Option<&str>) -> Option<
             );
         }
     }
-    // 二进制文件直读护栏：先于 flooding 判定，避免 Mach-O/ELF 等进入上下文。
-    if let Some(r) = binary_dump_reason(command, &cwd) {
-        return Some(r);
+    None
+}
+
+/// 内联脚本护栏：含无界风险的脚本给出改道建议。
+fn inline_script_reason(command: &str, session: Option<&str>) -> Option<String> {
+    let caps = re::captures(&INLINE_SCRIPT, command)?;
+    let m = caps.get(0)?;
+    let interp = caps.get(1).map(|c| c.as_str()).unwrap_or("");
+    let body = &command[m.end()..];
+    let lcwd = leading_cwd(command);
+    let mut risk = script_risk(body, lcwd.as_deref(), lang_of(interp));
+    if risk.is_some() && ast_clears_wrapped(body, lcwd.as_deref(), lang_of(interp)) {
+        risk = None;
     }
-    if let Some(caps) = re::captures(&INLINE_SCRIPT, command) {
-        let m = caps.get(0)?;
-        let interp = caps.get(1).map(|c| c.as_str()).unwrap_or("");
-        let body = &command[m.end()..];
-        let lcwd = leading_cwd(command);
-        let mut risk = script_risk(body, lcwd.as_deref(), lang_of(interp));
-        if risk.is_some() && ast_clears_wrapped(body, lcwd.as_deref(), lang_of(interp)) {
-            risk = None;
-        }
-        if let Some(r) = risk.filter(|_| !script_allows(command, session)) {
-            return Some(format!(
-                "内联脚本含{}，输出无界。{}",
-                r,
-                fhctx_rewrite(body, lang_of(interp).unwrap_or("shell"))
-            ));
-        }
+    let r = risk.filter(|_| !script_allows(command, session))?;
+    Some(format!(
+        "内联脚本含{}，输出无界。{}",
+        r,
+        fhctx_rewrite(body, lang_of(interp).unwrap_or("shell"))
+    ))
+}
+
+/// heredoc 脚本护栏。
+fn heredoc_reason(command: &str, session: Option<&str>) -> Option<String> {
+    let body = heredoc_body(command)?;
+    let lcwd = leading_cwd(command);
+    let risk = script_risk(&body, lcwd.as_deref(), None)?;
+    if script_allows(command, session) {
+        return None;
     }
-    if let Some(body) = heredoc_body(command) {
-        let lcwd = leading_cwd(command);
-        if let Some(risk) = script_risk(&body, lcwd.as_deref(), None) {
-            if !script_allows(command, session) {
-                return Some(format!(
-                    "stdin 脚本含{}，输出无界。{}",
-                    risk,
-                    fhctx_rewrite(&body, "python")
-                ));
-            }
-        }
-    }
-    let masked = mask_quoted(command);
-    for pattern in BLOCKED_HTTP.iter() {
-        if re::is_match(pattern, &masked) {
-            return Some(
-                "网络响应体无界（读网页正文用 web-tools fetch / webfetch，仅 API/JSON/协议控制才用 curl）。⟦CTX⟧ exec 'curl ...' '只提取需要的字段'".to_string(),
-            );
-        }
-    }
+    Some(format!(
+        "stdin 脚本含{}，输出无界。{}",
+        risk,
+        fhctx_rewrite(&body, "python")
+    ))
+}
+
+/// 逐段检查：cd 追踪、嵌套 shell payload、curl/wget 与 flooding 判定。
+fn segment_reason(command: &str, depth: usize, session: Option<&str>) -> Option<String> {
     let mut cwd_opt: Option<String> = None;
     for segment in segments(command) {
         if let Some(next_cwd) = cd_target_for(&segment, cwd_opt.as_deref()) {

@@ -441,46 +441,55 @@ pub fn excerpt_with_pointer_kind(
 
 const IMAGE_PART_TYPES: [&str; 4] = ["input_image", "image", "image_url", "output_image"];
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::excessive_nesting)]
 pub fn item_context_chars(item: &Value) -> i64 {
     let Some(obj) = item.as_object() else {
         return 0;
     };
     if obj.get("type").and_then(Value::as_str) == Some("message") {
         if let Some(Value::Array(parts)) = obj.get("content") {
-            let mut changed = false;
-            let mut new_parts: Vec<Value> = Vec::with_capacity(parts.len());
-            for part in parts {
-                let is_img = part
-                    .as_object()
-                    .and_then(|po| po.get("type"))
-                    .and_then(Value::as_str)
-                    .map(|t| IMAGE_PART_TYPES.contains(&t))
-                    .unwrap_or(false);
-                if is_img {
-                    let mut m = Map::new();
-                    if let Some(t) = part.as_object().and_then(|po| po.get("type")) {
-                        m.insert("type".to_string(), t.clone());
-                    }
-                    m.insert(
-                        "image".to_string(),
-                        Value::String("x".repeat(IMAGE_PART_PLACEHOLDER_CHARS)),
-                    );
-                    new_parts.push(Value::Object(m));
-                    changed = true;
-                } else {
-                    new_parts.push(part.clone());
-                }
-            }
-            if changed {
-                let mut clone = obj.clone();
-                clone.insert("content".to_string(), Value::Array(new_parts));
+            if let Some(clone) = content_with_image_placeholders(obj, parts) {
                 return pyjson::char_len(&Value::Object(clone));
             }
         }
     }
     pyjson::char_len(item)
+}
+
+/// 把图片 part 替换为占位符后的 item 副本；无图片时返回 None。
+fn content_with_image_placeholders(
+    obj: &Map<String, Value>,
+    parts: &[Value],
+) -> Option<Map<String, Value>> {
+    let mut changed = false;
+    let mut new_parts: Vec<Value> = Vec::with_capacity(parts.len());
+    for part in parts {
+        let is_img = part
+            .as_object()
+            .and_then(|po| po.get("type"))
+            .and_then(Value::as_str)
+            .map(|t| IMAGE_PART_TYPES.contains(&t))
+            .unwrap_or(false);
+        if !is_img {
+            new_parts.push(part.clone());
+            continue;
+        }
+        let mut m = Map::new();
+        if let Some(t) = part.as_object().and_then(|po| po.get("type")) {
+            m.insert("type".to_string(), t.clone());
+        }
+        m.insert(
+            "image".to_string(),
+            Value::String("x".repeat(IMAGE_PART_PLACEHOLDER_CHARS)),
+        );
+        new_parts.push(Value::Object(m));
+        changed = true;
+    }
+    if !changed {
+        return None;
+    }
+    let mut clone = obj.clone();
+    clone.insert("content".to_string(), Value::Array(new_parts));
+    Some(clone)
 }
 
 /// 写入 sidecar 文件，返回相对指针 `tool_sidecars/<filename>`。

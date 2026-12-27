@@ -178,64 +178,81 @@ pub fn strip_context_block(text: &str) -> (String, bool) {
     (replacement.trim().to_string(), true)
 }
 
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::excessive_nesting)]
 pub fn trim_user_context(item: &mut Value) -> bool {
-    let mut changed = false;
-    let text_types = ["text", "input_text", "output_text"];
-    if let Some(obj) = item.as_object_mut() {
-        match obj.get("content") {
-            Some(Value::Array(arr)) => {
-                let mut new_content: Vec<Value> = Vec::new();
-                for mut part in arr.clone() {
-                    if let Some(po) = part.as_object_mut() {
-                        let ptype = po
-                            .get("type")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string();
-                        if text_types.contains(&ptype.as_str()) {
-                            let orig = po
-                                .get("text")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_string();
-                            let (text, did) = strip_context_block(&orig);
-                            if did {
-                                changed = true;
-                                if text.is_empty() {
-                                    continue;
-                                }
-                                po.insert("text".to_string(), Value::String(text));
-                            }
-                        }
-                    }
-                    new_content.push(part);
-                }
-                if changed {
-                    obj.insert("content".to_string(), Value::Array(new_content));
-                }
+    let Some(obj) = item.as_object_mut() else {
+        return false;
+    };
+    let mut changed = match obj.get("content") {
+        Some(Value::Array(arr)) => {
+            let (new_content, did) = trim_content_array(arr);
+            if did {
+                obj.insert("content".to_string(), Value::Array(new_content));
             }
-            Some(Value::String(s)) => {
-                let (text, did) = strip_context_block(s);
-                if did {
-                    changed = true;
-                    obj.insert("content".to_string(), Value::String(text));
-                }
-            }
-            _ => {}
+            did
         }
-        for key in ["text", "summary"] {
-            if let Some(Value::String(s)) = obj.get(key) {
-                let (text, did) = strip_context_block(s);
-                if did {
-                    changed = true;
-                    obj.insert(key.to_string(), Value::String(text));
-                }
+        Some(Value::String(s)) => {
+            let (text, did) = strip_context_block(s);
+            if did {
+                obj.insert("content".to_string(), Value::String(text));
+            }
+            did
+        }
+        _ => false,
+    };
+    for key in ["text", "summary"] {
+        if let Some(Value::String(s)) = obj.get(key) {
+            let (text, did) = strip_context_block(s);
+            if did {
+                changed = true;
+                obj.insert(key.to_string(), Value::String(text));
             }
         }
     }
     changed
+}
+
+/// 去掉 content 数组内文本 part 的 context 块；空文本 part 直接剔除。
+fn trim_content_array(arr: &[Value]) -> (Vec<Value>, bool) {
+    let mut new_content: Vec<Value> = Vec::new();
+    let mut changed = false;
+    for mut part in arr.iter().cloned() {
+        let (did, keep) = trim_content_part(&mut part);
+        changed |= did;
+        if keep {
+            new_content.push(part);
+        }
+    }
+    (new_content, changed)
+}
+
+/// 处理单个 content part；返回 (是否改写, 是否保留)。
+fn trim_content_part(part: &mut Value) -> (bool, bool) {
+    const TEXT_TYPES: [&str; 3] = ["text", "input_text", "output_text"];
+    let Some(po) = part.as_object_mut() else {
+        return (false, true);
+    };
+    let ptype = po
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if !TEXT_TYPES.contains(&ptype.as_str()) {
+        return (false, true);
+    }
+    let orig = po
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let (text, did) = strip_context_block(&orig);
+    if !did {
+        return (false, true);
+    }
+    if text.is_empty() {
+        return (true, false);
+    }
+    po.insert("text".to_string(), Value::String(text));
+    (true, true)
 }
 
 /// `item.get('call_id') or item.get('id')` 导出。

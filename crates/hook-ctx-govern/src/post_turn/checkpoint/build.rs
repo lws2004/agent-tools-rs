@@ -6,8 +6,6 @@ use super::semantic::*;
 use crate::excerpt::*;
 use crate::http;
 use serde_json::{json, Map};
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::too_many_lines)]
 pub fn summarize_checkpoint(
     anchor: &Anchor,
     model: &str,
@@ -20,24 +18,7 @@ pub fn summarize_checkpoint(
     if base.is_empty() {
         return None;
     }
-    let recent = if !anchor.recent.is_empty() {
-        &anchor.recent
-    } else {
-        &anchor.assistant
-    };
-    let prompt = format!(
-        "你是上下文压缩检查点生成器。只根据给定的用户目标与助手最近输出，输出一个 JSON 对象，\
-禁止任何解释、分析、前后缀或代码围栏。\n\
-字段规则：\n\
-- decision：本轮已确认的结论/改动（<=60字，写结论不写过程）；若助手输出只是过程描述，就据用户目标与已做改动写最小结论。\n\
-- unresolved_error：未解决阻塞，没有就写空串 \"\"，不要写“无”。\n\
-- next_step：下一步最该做的一件事（<=40字）。\n\
-不要编造给定文本里没有的数字、文件名或结论。\n\n\
-用户目标: {}\n\
-助手最近输出（新→旧）: {}",
-        anchor.user.chars().take(400).collect::<String>(),
-        recent.chars().take(1600).collect::<String>()
-    );
+    let prompt = checkpoint_prompt(anchor);
     let mut body = Map::new();
     body.insert("model".to_string(), Value::from(model));
     body.insert(
@@ -49,52 +30,8 @@ pub fn summarize_checkpoint(
     body.insert("stream".to_string(), Value::from(false));
     body.insert("thinking".to_string(), json!({"type": "disabled"}));
     let url = format!("{base}/chat/completions");
-    let mut text = String::new();
-    let mut got = false;
-    for attempt in 0..2 {
-        let payload = serde_json::to_string(&Value::Object(body.clone())).ok()?;
-        match http::post_json(&url, &payload, timeout) {
-            Ok(resp) if resp.status < 400 => {
-                let data: Value = serde_json::from_str(&resp.body).ok()?;
-                let content = data
-                    .get("choices")
-                    .and_then(|c| c.get(0))
-                    .and_then(|c| c.get("message"))
-                    .and_then(|m| m.get("content"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                text = content.trim().to_string();
-                got = true;
-                break;
-            }
-            Ok(_) => {
-                if attempt == 0 && body.contains_key("thinking") {
-                    body.remove("thinking");
-                    continue;
-                }
-                return None;
-            }
-            Err(_) => return None,
-        }
-    }
-    if !got {
-        return None;
-    }
-    let text = text.trim_matches('`').trim().to_string();
-    let text = if text.starts_with("```") {
-        let after = if let Some(pos) = text.find('\n') {
-            text[pos + 1..].to_string()
-        } else {
-            text.clone()
-        };
-        match after.rfind("```") {
-            Some(pos) => after[..pos].to_string(),
-            None => after,
-        }
-    } else {
-        text
-    };
-    let obj = parse_json_lenient(&text)?;
+    let content = post_for_content(&url, &mut body, timeout)?;
+    let obj = parse_json_lenient(&strip_code_fence(&content))?;
     let obj_map = obj.as_object()?;
     let mut out = Map::new();
     for key in ["decision", "unresolved_error", "next_step"] {
@@ -123,6 +60,81 @@ pub fn summarize_checkpoint(
         return None;
     }
     Some(out)
+}
+
+/// 检查点生成 prompt（用户目标 + 助手最近输出）。
+fn checkpoint_prompt(anchor: &Anchor) -> String {
+    let recent = if !anchor.recent.is_empty() {
+        &anchor.recent
+    } else {
+        &anchor.assistant
+    };
+    format!(
+        "你是上下文压缩检查点生成器。只根据给定的用户目标与助手最近输出，输出一个 JSON 对象，\
+禁止任何解释、分析、前后缀或代码围栏。\n\
+字段规则：\n\
+- decision：本轮已确认的结论/改动（<=60字，写结论不写过程）；若助手输出只是过程描述，就据用户目标与已做改动写最小结论。\n\
+- unresolved_error：未解决阻塞，没有就写空串 \"\"，不要写“无”。\n\
+- next_step：下一步最该做的一件事（<=40字）。\n\
+不要编造给定文本里没有的数字、文件名或结论。\n\n\
+用户目标: {}\n\
+助手最近输出（新→旧）: {}",
+        anchor.user.chars().take(400).collect::<String>(),
+        recent.chars().take(1600).collect::<String>()
+    )
+}
+
+/// 调 chat/completions（最多 2 次，首次 4xx 时去掉 thinking 重试），返回 content。
+fn post_for_content(url: &str, body: &mut Map<String, Value>, timeout: f64) -> Option<String> {
+    let mut text = String::new();
+    let mut got = false;
+    for attempt in 0..2 {
+        let payload = serde_json::to_string(&Value::Object(body.clone())).ok()?;
+        match http::post_json(url, &payload, timeout) {
+            Ok(resp) if resp.status < 400 => {
+                let data: Value = serde_json::from_str(&resp.body).ok()?;
+                let content = data
+                    .get("choices")
+                    .and_then(|c| c.get(0))
+                    .and_then(|c| c.get("message"))
+                    .and_then(|m| m.get("content"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                text = content.trim().to_string();
+                got = true;
+                break;
+            }
+            Ok(_) => {
+                if attempt == 0 && body.contains_key("thinking") {
+                    body.remove("thinking");
+                    continue;
+                }
+                return None;
+            }
+            Err(_) => return None,
+        }
+    }
+    if !got {
+        return None;
+    }
+    Some(text)
+}
+
+/// 去掉外层 ``` 围栏（含带语言标记的首行与结尾围栏）。
+fn strip_code_fence(text: &str) -> String {
+    let text = text.trim_matches('`').trim().to_string();
+    if !text.starts_with("```") {
+        return text;
+    }
+    let after = if let Some(pos) = text.find('\n') {
+        text[pos + 1..].to_string()
+    } else {
+        text.clone()
+    };
+    match after.rfind("```") {
+        Some(pos) => after[..pos].to_string(),
+        None => after,
+    }
 }
 
 pub fn build_checkpoint(

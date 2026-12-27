@@ -241,14 +241,7 @@ fn outputs_items(n: usize, text: &str) -> Vec<Value> {
 }
 
 #[test]
-// 存量规模豁免：见 docs/adr/0019-code-size-debt.md，拆分后移除
-#[allow(clippy::too_many_lines)]
-fn threshold_edge_cases_match_python() {
-    let dir = unique_dir("edges");
-    let state = dir.join("state.json");
-    let transcript = dir.join("transcript.json");
-    let excluded = std::collections::HashSet::new();
-
+fn threshold_chars_and_sketches() {
     // 字符↔token 换算唯一常数
     assert_eq!(chars_to_tokens(32768), 9362);
     assert_eq!(tokens_to_chars(9362), 32767);
@@ -269,6 +262,14 @@ fn threshold_edge_cases_match_python() {
             .count(),
         1
     );
+}
+
+#[test]
+fn threshold_bulk_bypass_and_tier_gates() {
+    let dir = unique_dir("edges-b");
+    let state = dir.join("state.json");
+    let transcript = dir.join("transcript.json");
+    let excluded = std::collections::HashSet::new();
 
     // 条数旁路
     let a = compact_args(&state);
@@ -311,6 +312,15 @@ fn threshold_edge_cases_match_python() {
     .unwrap();
     let (reasons, tier) = should_compact(&tiny, &a2, &excluded, &transcript);
     assert!(tier.as_deref() == Some("ccr") && reasons.iter().any(|r| r.contains("窗口变小预压")));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn threshold_pressure_floor_and_small_outputs() {
+    let dir = unique_dir("edges-c");
+    let state = dir.join("state.json");
+    let transcript = dir.join("transcript.json");
+    let excluded = std::collections::HashSet::new();
 
     // 大窗口仅 token 压力不因小占比触发
     let mut pressure: Vec<Value> = vec![json!({"type":"user_message","content":"x"})];
@@ -376,6 +386,15 @@ fn threshold_edge_cases_match_python() {
     }
     let (cnt, chars) = governable_output_stats(&mixed, &excluded, 800, 0);
     assert_eq!((cnt, chars), (3, 36000));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn threshold_pressure_only_needs_volume() {
+    let dir = unique_dir("edges-d");
+    let state = dir.join("state.json");
+    let transcript = dir.join("transcript.json");
+    let excluded = std::collections::HashSet::new();
 
     // 仅 token 压力且可摘录量不足不触发；够才走无损档；预压可越过
     let mut a4 = compact_args(&state);
@@ -393,7 +412,17 @@ fn threshold_edge_cases_match_python() {
     let (r2, t2) = should_compact(&tiny_big, &a4, &excluded, &transcript);
     assert!(t2.as_deref() == Some("ccr") && r2.iter().any(|r| r.contains("预压")));
     a4.preemptive = false;
+    let _ = fs::remove_dir_all(dir);
+}
 
+#[test]
+fn threshold_min_share_and_progress_snapshot() {
+    let dir = unique_dir("edges-e");
+    let state = dir.join("state.json");
+    let transcript = dir.join("transcript.json");
+    let excluded = std::collections::HashSet::new();
+
+    fs::write(&state, r#"{"last_context_tokens":76000,"last_tier":"ccr"}"#).unwrap();
     // 相对上下文体量的最小收益
     let mut a5 = compact_args(&state);
     a5.min_context_share = 0.08;
