@@ -3,7 +3,7 @@
 //! 输入/输出均为 JSON，供 Freehand hook-lang、dsh-language-zh、pi 等按需提醒共用；
 //! 各宿主只负责读取自己的消息/journal、持久化自己的状态、注入自己的提醒消息。
 //! 统一阈值(去代码块与代码式标识符后 CJK+拉丁字母 >= 60 且 CJK 占比 < 30%)与升级节奏
-//! (首次即最强提醒；之后每步漂移立刻再提醒；连续 2 步非漂移才复位)。
+//! (首次即最强提醒；之后每步漂移立刻再提醒；连续 3 步非漂移才复位)。
 //! 路径/文件名/蛇形/驼峰/全大写缩写/含数字混合等技术标识符不计入英文占比，
 //! 避免中文技术讨论里夹带标识符被误判成英文漂移。
 
@@ -13,13 +13,15 @@ use std::sync::OnceLock;
 use unicode_script::{Script, UnicodeScript};
 
 pub const DRIFT_MIN_LETTERS: usize = 60;
+/// 已提醒且尚未恢复时(仍处于漂移状态)的敏感阈值: 短英文句也立刻再提醒。
+pub const DRIFT_MIN_LETTERS_CONTINUED: usize = 20;
 pub const DRIFT_MAX_CJK_RATIO: f64 = 0.30;
 /// 中文句占有效句比例达到此值时，视为「中文叙述夹英文引用」，不算漂移。
 pub const DRIFT_MAX_ZH_SENT_SHARE: f64 = 0.25;
 /// 句子判为英文句所需的最少拉丁字母数（过滤碎片）。
 const EN_SENTENCE_MIN_LETTERS: usize = 15;
 pub const DRIFT_ESCALATE_EVERY: i64 = 1;
-pub const DRIFT_RECOVER_STREAK: i64 = 2;
+pub const DRIFT_RECOVER_STREAK: i64 = 3;
 
 pub fn strip_code(text: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -124,9 +126,14 @@ pub fn zh_sentence_share(t: &str) -> f64 {
 }
 
 pub fn is_drifted(text: &str) -> bool {
+    is_drifted_with_min(text, DRIFT_MIN_LETTERS)
+}
+
+/// 带最小字母阈值的漂移判定: 已处于漂移状态时用更低阈值, 短英文句也立刻再提醒。
+pub fn is_drifted_with_min(text: &str, min_letters: usize) -> bool {
     let t = strip_tech_tokens(&strip_code(text));
     let (cjk, latin, ratio) = cjk_stats_of(&t);
-    if cjk + latin < DRIFT_MIN_LETTERS || ratio >= DRIFT_MAX_CJK_RATIO {
+    if cjk + latin < min_letters || ratio >= DRIFT_MAX_CJK_RATIO {
         return false;
     }
     // 中文叙述句已占一定比例: 属于「中文思考夹英文引用/术语」, 不算漂移。
@@ -142,14 +149,19 @@ pub fn reminder_text(turns: i64, _base: &str, kind: &str) -> String {
     } else {
         "思考漂移"
     };
-    let tail = if kind == "output" {
-        "回复正文用了英文，请立即改用简体中文回复。"
-    } else {
-        "思考过程必须中文。"
-    };
     if turns <= 1 {
+        let tail = if kind == "output" {
+            "你刚才的回复正文用了英文。立刻改用简体中文重写回复，从下一个字开始全程用简体中文；不要复述或解释这条提醒，直接给出中文答案。"
+        } else {
+            "你刚才的思考用了英文。立刻改用简体中文重写思考，从下一个字开始全程用简体中文；英文工具输出不改变语言，代码/命令/路径/专名照原样。不要复述或解释这条提醒，直接继续任务。"
+        };
         format!("【{what}】{tail}")
     } else {
+        let tail = if kind == "output" {
+            "你已连续多步用英文写回复。立刻停止英文，从下一个字开始必须用简体中文回复；不要复述或解释这条提醒，直接给出中文答案。"
+        } else {
+            "你已连续多步用英文思考。立刻停止英文，从下一个字开始必须用简体中文思考；不要复述或解释这条提醒，直接继续任务。"
+        };
         format!("【连续 {turns} 步{what}】{tail}")
     }
 }
@@ -191,7 +203,12 @@ pub fn evaluate(input: &Value) -> Value {
         .unwrap_or(0);
     let reminded_turn = st.get("reminded_turn").and_then(|t| t.as_i64());
     let reminders = st.get("reminders").and_then(|v| v.as_i64()).unwrap_or(0);
-    if !is_drifted(reasoning) {
+    let min_letters = if reminded_turn.is_some() {
+        DRIFT_MIN_LETTERS_CONTINUED
+    } else {
+        DRIFT_MIN_LETTERS
+    };
+    if !is_drifted_with_min(reasoning, min_letters) {
         let recover_streak = st
             .get("recover_streak")
             .and_then(|v| v.as_i64())
@@ -298,17 +315,22 @@ mod tests {
             st = r["state"].clone();
         }
         assert_eq!(injected, vec![1, 2, 3, 4]);
-        assert!(texts[0].starts_with("【思考漂移】思考过程必须中文。"));
-        assert!(texts[1].starts_with("【连续 2 步思考漂移】思考过程必须中文。"));
+        assert!(texts[0].starts_with("【思考漂移】"));
+        assert!(texts[0].contains("立刻改用简体中文重写思考"));
+        assert!(texts[1].starts_with("【连续 2 步思考漂移】"));
+        assert!(texts[1].contains("立刻停止英文"));
         let r = evaluate(&json!({"turn": 5, "reasoning": OK, "base_hint": "中文", "state": st}));
         assert_eq!(r["reset"], false, "一次非漂移不算恢复");
         assert_eq!(r["state"]["reminded_turn"], 4);
         st = r["state"].clone();
         let r = evaluate(&json!({"turn": 6, "reasoning": OK, "base_hint": "中文", "state": st}));
+        assert_eq!(r["reset"], false, "两次非漂移仍不算恢复(门槛 3)");
+        st = r["state"].clone();
+        let r = evaluate(&json!({"turn": 7, "reasoning": OK, "base_hint": "中文", "state": st}));
         assert_eq!(r["reset"], true);
         assert_eq!(r["state"]["reminded_turn"], Value::Null);
         st = r["state"].clone();
-        let r = evaluate(&json!({"turn": 7, "reasoning": DRIFT, "base_hint": "中文", "state": st}));
+        let r = evaluate(&json!({"turn": 8, "reasoning": DRIFT, "base_hint": "中文", "state": st}));
         assert_eq!(r["inject"], true);
         assert_eq!(r["state"]["reminders"], 1);
     }
@@ -327,6 +349,8 @@ mod tests {
         }
         assert_eq!(injected, vec![1, 2, 3, 4, 5, 6, 7]);
         let r = step(&json!({"reasoning": OK, "base_hint": "中文", "state": st}));
+        assert_eq!(r["reset"], false);
+        let r = step(&json!({"reasoning": OK, "base_hint": "中文", "state": r["state"].clone()}));
         assert_eq!(r["reset"], false);
         let r = step(&json!({"reasoning": OK, "base_hint": "中文", "state": r["state"].clone()}));
         assert_eq!(r["reset"], true);
@@ -392,6 +416,27 @@ Then I will run the tests and confirm the behavior before reporting back to the 
     }
 
     #[test]
+    fn continued_drift_uses_sensitive_threshold() {
+        let short_en = "Step 2: count its lines now please.";
+        // 未提醒状态下: 短英文不判漂移
+        let r =
+            evaluate(&json!({"turn": 1, "reasoning": short_en, "base_hint": "中文", "state": {}}));
+        assert_eq!(r["drifted"], false);
+        // 已提醒未恢复: 短英文立刻再提醒, 文案升级为连续步数
+        let r = evaluate(&json!({"turn": 1, "reasoning": DRIFT, "base_hint": "中文", "state": {}}));
+        assert_eq!(r["inject"], true);
+        let st = r["state"].clone();
+        let r =
+            evaluate(&json!({"turn": 2, "reasoning": short_en, "base_hint": "中文", "state": st}));
+        assert_eq!(r["drifted"], true);
+        assert_eq!(r["inject"], true);
+        assert!(r["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("【连续 2 步思考漂移】"));
+    }
+
+    #[test]
     fn tech_token_classifier() {
         for t in [
             "config.json",
@@ -416,7 +461,8 @@ Then I will run the tests and confirm the behavior before reporting back to the 
         let r =
             step(&json!({"reasoning": DRIFT, "base_hint": "中文", "state": {}, "kind": "output"}));
         let text = r["text"].as_str().unwrap();
-        assert!(text.starts_with("【结果输出漂移】回复正文用了英文，请立即改用简体中文回复。"));
+        assert!(text.starts_with("【结果输出漂移】"));
+        assert!(text.contains("立刻改用简体中文重写回复"));
         assert!(!text.contains("内部推理"));
         let r = step(&json!({"reasoning": DRIFT, "base_hint": "中文", "state": {}}));
         assert!(r["text"].as_str().unwrap().starts_with("【思考漂移】"));

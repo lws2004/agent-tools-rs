@@ -141,6 +141,34 @@ fn reasoning_rows_since(session_dir: &Path, offset: u64) -> (u64, Vec<(u64, i64,
     (next_offset, rows)
 }
 
+/// 首次游标起点: 最后一条 reasoning 行的字节偏移; 无 reasoning 时取文件长度。
+fn initial_offset(session_dir: &Path) -> u64 {
+    let path = session_dir.join("log").join("journal.jsonl");
+    let Ok(buf) = std::fs::read(&path) else {
+        return 0;
+    };
+    let mut pos = 0usize;
+    let mut last: Option<u64> = None;
+    while pos < buf.len() {
+        let end = buf[pos..]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map(|i| pos + i + 1)
+            .unwrap_or(buf.len());
+        let line = String::from_utf8_lossy(&buf[pos..end]);
+        let t = line.trim();
+        if t.starts_with('{') {
+            if let Ok(v) = serde_json::from_str::<Value>(t) {
+                if v.get("kind").and_then(|k| k.as_str()) == Some("reasoning") {
+                    last = Some(pos as u64);
+                }
+            }
+        }
+        pos = end;
+    }
+    last.unwrap_or(buf.len() as u64)
+}
+
 fn state_path(session_dir: &Path) -> PathBuf {
     session_dir.join(".state").join(STATE_NAME)
 }
@@ -155,7 +183,7 @@ fn load_state(session_dir: &Path) -> Map<String, Value> {
     }
 }
 
-fn reminder_item(items: &[Value], text: &str) -> Value {
+fn reminder_item(items: &[Value], text: &str, role: &str) -> Value {
     for it in items.iter().rev() {
         if it.get("role").and_then(|r| r.as_str()) != Some("user") {
             continue;
@@ -179,7 +207,7 @@ fn reminder_item(items: &[Value], text: &str) -> Value {
                     .cloned()
                     .unwrap_or_else(|| Value::from("message")),
             );
-            m.insert("role".to_string(), Value::from("user"));
+            m.insert("role".to_string(), Value::from(role));
             m.insert("content".to_string(), Value::Array(vec![Value::Object(nb)]));
             return Value::Object(m);
         }
@@ -189,12 +217,27 @@ fn reminder_item(items: &[Value], text: &str) -> Value {
     blk.insert("text".to_string(), Value::from(text));
     let mut m = Map::new();
     m.insert("type".to_string(), Value::from("message"));
-    m.insert("role".to_string(), Value::from("user"));
+    m.insert("role".to_string(), Value::from(role));
     m.insert(
         "content".to_string(),
         Value::Array(vec![Value::Object(blk)]),
     );
     Value::Object(m)
+}
+
+/// transcript 提醒的角色: openai-responses 接受 developer 消息(权重高于 user, 更像内部指令);
+/// 其他 provider 保持 user, 避免被接口拒绝导致 transcript 加载失败。
+fn transcript_reminder_role(session_dir: &Path) -> &'static str {
+    let Ok(raw) = std::fs::read_to_string(session_dir.join("config.json")) else {
+        return "user";
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&raw) else {
+        return "user";
+    };
+    match v.get("provider").and_then(|p| p.as_str()) {
+        Some("openai-responses") => "developer",
+        _ => "user",
+    }
 }
 
 /// Freehand 是否装了本地 `append_note` 桥补丁：有桥则写待注入文件，由 Freehand
@@ -273,7 +316,8 @@ fn inject_reminder(session_dir: &Path, hint: &str) -> bool {
         _ => return false,
     };
     let body = format!("<system-reminder>\n{}\n</system-reminder>", hint);
-    let item = reminder_item(&items, &body);
+    let role = transcript_reminder_role(session_dir);
+    let item = reminder_item(&items, &body, role);
     if let Some(last) = items.last() {
         if let Some(content) = last.get("content").and_then(|c| c.as_array()) {
             if content
@@ -319,15 +363,13 @@ fn handle_post_turn(sid: &str) {
         let _ = std::fs::remove_file(&pending_path);
     }
     let offset = st.get("offset").and_then(|v| v.as_u64()).unwrap_or(0);
-    if offset == 0 {
-        let size = std::fs::metadata(session_dir.join("log").join("journal.jsonl"))
-            .map(|m| m.len())
-            .unwrap_or(0);
-        let mut m = st.clone();
-        m.insert("offset".to_string(), serde_json::Value::from(size));
-        save_state_map(&session_dir, &m);
-        return;
-    }
+    // 首次建立游标: 从最后一条 reasoning 行起算, 让会话开头的第一轮思考也被评估;
+    // 没有 reasoning 时从文件末尾起算(不扫无关历史)。
+    let offset = if offset == 0 {
+        initial_offset(&session_dir)
+    } else {
+        offset
+    };
     let (new_offset, rows) = reasoning_rows_since(&session_dir, offset);
     if rows.is_empty() {
         if new_offset != offset {
@@ -337,7 +379,7 @@ fn handle_post_turn(sid: &str) {
         }
         return;
     }
-    let mut last_seq = st.get("seq").and_then(|v| v.as_u64()).unwrap_or(0);
+    let mut last_seq: Option<u64> = st.get("seq").and_then(|v| v.as_u64());
     let mut consecutive = st
         .get("consecutive_drift")
         .and_then(|v| v.as_i64())
@@ -350,14 +392,14 @@ fn handle_post_turn(sid: &str) {
         .unwrap_or(0);
     let mut base: Option<String> = None;
     for (seq, _turn, text) in rows {
-        if seq <= last_seq {
+        if last_seq.is_some_and(|ls| seq <= ls) {
             continue;
         }
         let base = base.get_or_insert_with(read_near_hint).clone();
         let core = serde_json::json!({
             "reminded_turn": reminded_turn,
             "consecutive_drift": consecutive,
-            "last_seen_turn": last_seq,
+            "last_seen_turn": last_seq.map_or(serde_json::Value::Null, serde_json::Value::from),
             "reminders": reminders,
             "recover_streak": recover_streak,
         });
@@ -367,7 +409,7 @@ fn handle_post_turn(sid: &str) {
             "base_hint": base,
             "state": core,
         }));
-        last_seq = seq;
+        last_seq = Some(seq);
         consecutive = res["state"]["consecutive_drift"].as_i64().unwrap_or(0);
         reminders = res["state"]["reminders"].as_i64().unwrap_or(0);
         recover_streak = res["state"]["recover_streak"].as_i64().unwrap_or(0);
@@ -396,7 +438,10 @@ fn handle_post_turn(sid: &str) {
     }
     let mut m = st.clone();
     m.insert("offset".to_string(), serde_json::Value::from(new_offset));
-    m.insert("seq".to_string(), serde_json::Value::from(last_seq));
+    m.insert(
+        "seq".to_string(),
+        serde_json::Value::from(last_seq.unwrap_or(0)),
+    );
     m.insert(
         "reminded_turn".to_string(),
         reminded_turn.map_or(serde_json::Value::Null, serde_json::Value::from),

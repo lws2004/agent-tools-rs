@@ -174,12 +174,17 @@ def test_lang():
         if len(read_transcript(s7)) != 2:
             failed += 1
             print("FAIL lang dedupe: repeated injection")
-        # 恢复(中文) -> 连续 2 步才算复位; 模拟 freehand 追加新消息
+        # 恢复(中文) -> 连续 3 步才算复位; 模拟 freehand 追加新消息
         write_journal(s7, [(2, OK_TEXT)])
         run([RUST, "hook", "lang"], env, stdin=ev)
         if '"reminded_turn":null' in state.read_text().replace(" ", ""):
             failed += 1
             print(f"FAIL lang state early reset: {state.read_text()}")
+        write_journal(s7, [(2, OK_TEXT)])
+        run([RUST, "hook", "lang"], env, stdin=ev)
+        if '"reminded_turn":null' in state.read_text().replace(" ", ""):
+            failed += 1
+            print(f"FAIL lang state reset(2 步不应复位): {state.read_text()}")
         write_journal(s7, [(2, OK_TEXT)])
         run([RUST, "hook", "lang"], env, stdin=ev)
         if '"reminded_turn":null' not in state.read_text().replace(" ", ""):
@@ -256,6 +261,32 @@ def test_lang():
                 print(f"FAIL lang bridge resume: pending={pend.is_file()} items={len(read_transcript(sb))}")
         finally:
             shutil.rmtree(bridge_home, ignore_errors=True)
+
+        # 会话首行 reasoning(偏移 0)也要被评估: 首次游标从最后一条 reasoning 起算, 且 seq=0 不算已处理
+        s11 = home / ".freehand/sessions/s11"
+        s11.mkdir(parents=True)
+        write_transcript(s11, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
+        write_journal(s11, [(1, DRIFT_TEXT)])
+        ev11 = json.dumps({"event": "post_turn", "session": "s11"})
+        run([RUST, "hook", "lang"], env, stdin=ev11)
+        if len(read_transcript(s11)) != 2:
+            failed += 1
+            print(f"FAIL lang first-line drift: items={read_transcript(s11)}")
+
+        # openai-responses 会话: transcript 提醒用 developer 角色(权重高于 user)
+        s10 = home / ".freehand/sessions/s10"
+        s10.mkdir(parents=True)
+        (s10 / "config.json").write_text(json.dumps({"provider": "openai-responses"}), encoding="utf-8")
+        write_transcript(s10, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
+        write_journal(s10, [(0, OK_TEXT)])
+        ev10 = json.dumps({"event": "post_turn", "session": "s10"})
+        run([RUST, "hook", "lang"], env, stdin=ev10)
+        write_journal(s10, [(1, DRIFT_TEXT)])
+        run([RUST, "hook", "lang"], env, stdin=ev10)
+        items = read_transcript(s10)
+        if len(items) != 2 or items[1].get("role") != "developer":
+            failed += 1
+            print(f"FAIL lang developer role: items={items[1:] if len(items) > 1 else items}")
     finally:
         shutil.rmtree(home, ignore_errors=True)
     return failed
