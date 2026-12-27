@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 变更
+- **toolchain**：Rust 工具链升级至 1.101.0（rustc/cargo 1.101.0、rustfmt 1.12.0、clippy 0.1.101），MSRV 仍为 1.90
+
 ## [0.28.2] - 2026-12-28
 ### 修复
 - **deploy**：补齐 ovm 硬链，避免部署后 ovm 停留旧版本

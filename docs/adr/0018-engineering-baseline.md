@@ -9,7 +9,7 @@
 ## 决策
 
 - 工作区 lints：`[workspace.lints.rust] unsafe_code = "forbid"`；`[workspace.lints.clippy] unwrap_used = "deny"`、`expect_used = "deny"`；`clippy.toml` 设 `allow-unwrap-in-tests = true`、`allow-expect-in-tests = true`，测试放行、生产禁止。
-- MSRV：`[workspace.package] rust-version = "1.90"`（依赖声明的最低版本上限）由各 crate 继承；工具链由 `rust-toolchain.toml` 固定 `1.100.1`（rustfmt、clippy）；CI `msrv` job 以 `RUSTUP_TOOLCHAIN=1.90.0 cargo test --workspace --locked` 验证。
+- MSRV：`[workspace.package] rust-version = "1.90"`（依赖声明的最低版本上限）由各 crate 继承；工具链由 `rust-toolchain.toml` 固定精确版本（rustfmt、clippy）；CI `msrv` job 以 `RUSTUP_TOOLCHAIN=1.90.0 cargo test --workspace --locked` 验证。
 - 发布边界：`[workspace.package] publish = false` 由各 crate 继承；补 `LICENSE`（MIT）与 Cargo 元数据对齐。
 - 依赖审计：`deny.toml` + `cargo-deny` 的 advisories / licenses / bans / sources 接入 `scripts/check.sh`。`bans.allow-wildcard-paths = true` 放行 workspace 路径依赖，registry 通配符仍拒绝；`advisories.ignore` 记录 `RUSTSEC-2026-0543`（chrono 0.4.46 被标记 unmaintained，无安全升级，当前仅用于本地时间格式化，迁移 jiff/time 待单独评估）。
 - 文档构建：`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked` 接入 `check.sh`；修掉既有坏 intra-doc link 与未转义 HTML 标签。
