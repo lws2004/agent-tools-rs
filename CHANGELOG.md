@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 测试
+- **lang**：新增 `scripts/lang-reminder-ab.py` 语言漂移提醒文案 A/B 验证脚本；ADR 0021 记录验证结论（指向元规则无增益，纯指向显著更差）
+
 ### 变更
 - **shim**：恢复 `egrep`/`fgrep` 入口与改写（`egrep`→`ugrep -E`、`fgrep`→`ugrep -F`），`hook ctx-route` 删除 egrep 同族特例与专用提示，ADR 0020（Supersedes 0013）
 
