@@ -3,7 +3,7 @@
 提交前运行 `./scripts/check.sh`，须全绿（fmt / clippy -D warnings / test / debug+release build / 差分对拍）。
 
 新增或修改 shim / hook 时，在 `scripts/diff-*.py` 补行为回归用例（原版已退役，不再依赖 Python/shell 原版基线；golden 快照存 `tests/golden/`），关键契约保持一致。
-分层契约与重构边界见 [docs/adr](docs/adr/README.md)。
+分层契约与重构边界见 [docs/adr](docs/adr/README.md)，agent 工作约定见 [AGENTS.md](AGENTS.md)。
 
 ## 入口迁移与性能判据
 

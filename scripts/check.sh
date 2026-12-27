@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 bash -n scripts/deploy.sh
 bash -n scripts/check-version.sh
 ./scripts/check-version.sh
+python3 scripts/check-docs.py
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 if [ -x "$HOME/.agents/scripts/ap-run-check" ]; then
