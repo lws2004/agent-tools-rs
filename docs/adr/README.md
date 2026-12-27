@@ -18,3 +18,4 @@
 - [0014: ovm 热脚本收敛进 atools](0014-ovm-rust.md)
 - [0015: ovm 性能收敛](0015-ovm-perf.md)
 - [0016: 移除顺手内联 Python 改道与 ctx-route 有界管道误伤](0016-drop-runtime-choice.md)
+- [0017: lang-eval 不引入通用语言识别库](0017-lang-eval-no-generic-lang-detect.md)
