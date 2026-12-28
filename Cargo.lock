@@ -39,7 +39,6 @@ dependencies = [
  "fh-hook-ctx-govern",
  "fh-hook-ctx-route",
  "fh-hook-lang",
- "fh-hook-output-ledger",
  "fh-hook-rtk-shell",
  "fh-hook-runtime-choice",
  "fh-hook-skill-autolink",
@@ -251,16 +250,6 @@ dependencies = [
  "regex",
  "serde_json",
  "unicode-script",
-]
-
-[[package]]
-name = "fh-hook-output-ledger"
-version = "0.33.1"
-dependencies = [
- "at-core",
- "fancy-regex",
- "serde_json",
- "sha1",
 ]
 
 [[package]]

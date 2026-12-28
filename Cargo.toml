@@ -8,7 +8,6 @@ members = [
     "crates/shared/lang-eval",
     "crates/freehand/fh-hook-lang",
     "crates/freehand/fh-hook-skill-autolink",
-    "crates/freehand/fh-hook-output-ledger",
     "crates/freehand/fh-hook-ctx-route",
     "crates/shared/runtime-shim",
     "crates/freehand/fh-hook-rtk-shell",
@@ -38,7 +37,6 @@ fh-link-agent-skills = { path = "crates/freehand/fh-link-agent-skills" }
 lang-eval = { path = "crates/shared/lang-eval" }
 fh-hook-lang = { path = "crates/freehand/fh-hook-lang" }
 fh-hook-skill-autolink = { path = "crates/freehand/fh-hook-skill-autolink" }
-fh-hook-output-ledger = { path = "crates/freehand/fh-hook-output-ledger" }
 fh-hook-ctx-route = { path = "crates/freehand/fh-hook-ctx-route" }
 runtime-shim = { path = "crates/shared/runtime-shim" }
 fh-hook-rtk-shell = { path = "crates/freehand/fh-hook-rtk-shell" }

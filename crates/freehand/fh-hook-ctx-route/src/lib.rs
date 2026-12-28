@@ -6,6 +6,7 @@
 //!   - 仅高置信只读、输出无界的命令才拦；写操作、精确搜索、管道/重定向、范围读取放行
 
 mod ledger;
+pub mod observe;
 mod py_verdict;
 mod scripts;
 mod ts_guard;

@@ -88,7 +88,7 @@ fn hook_dispatch(name: &str, rest: &[String]) -> Option<i32> {
     match name {
         "lang" => Some(fh_hook_lang::run(rest)),
         "skill-autolink" => Some(fh_hook_skill_autolink::run(rest)),
-        "output-ledger" => Some(fh_hook_output_ledger::run(rest)),
+        "output-ledger" => Some(fh_hook_ctx_route::observe::run(rest)),
         "ctx-route" => Some(fh_hook_ctx_route::run(rest)),
         "rtk-shell" => Some(fh_hook_rtk_shell::run(rest)),
         "ctx-govern" => Some(fh_hook_ctx_govern::run_hook(rest)),
@@ -178,7 +178,7 @@ fn hook_post_bash(rest: &[String]) -> i32 {
             fh_hook_lang::handle_event(&ev);
         }
     }
-    fh_hook_output_ledger::run(rest)
+    fh_hook_ctx_route::observe::run(rest)
 }
 
 fn print_help() {

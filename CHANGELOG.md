@@ -7,6 +7,7 @@
 ### 文档
 - **目录分组**：`crates/` 按 `shared/`（共享核心）与 `freehand/`（freehand 适配）分组，`atools` 为装配入口；ADR 0027（Supersedes 0025）
 - **归属修正**：`fhctx` 移入 `crates/freehand/`（强绑定 `freehand mcp call` 与 `~/.freehand` 路径）；`at-core` 去掉硬编码 freehand 锁路径的 `StateLock::acquire()`，只保留 `acquire_at(&Path)`；ADR 0028（Supersedes 0027 归属清单）
+- **聚焦**：`fh-hook-output-ledger` 并入 `fh-hook-ctx-route`（`observe` 模块）——台账只被 ctx-route 读取，post_bash 记录与 pre_bash 判定同属一个决策闭环；`atools hook output-ledger` 子命令与 post_bash 入口不变；ADR 0031
 - **命名**：`crates/freehand/` 下 crate 目录名与包名统一 `fh-` 前缀（`fh-hook-lang`、`fh-link-agent-skills` 等，`fhctx` 不变），`fh-hook-runtime-choice` 显式列入 workspace members；`atools` 子命令与二进制名不变；ADR 0030
 - **归属复核**：`link-agent-skills` 移入 `crates/freehand/`（硬编码 `FREEHAND_HOME`/`~/.freehand/skills`，非 freehand client 直接报错）；`at-core` 会话 id 校验注释通用化；`ovm write` 路由脚本路径改用 `home()` 拼接；ADR 0029（Supersedes 0028 归属清单）
 
