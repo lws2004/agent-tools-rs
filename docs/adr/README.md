@@ -25,11 +25,11 @@
 - [0021: 语言漂移提醒文案 A/B 验证](0021-lang-reminder-ab-validation.md)
 - [0022: lang-eval 短英文思考跨步累计](0022-lang-short-english-accumulation.md)
 - [0023: 语言漂移不做流中拦截，维持下一请求前注入](0023-lang-no-stream-interrupt.md)
-- [0024: 语言漂移经本地补丁新增 post_tool 事件提前检测](0024-lang-post-tool-patch.md)
-- [0025: 单 agent 资产按目录归属，工作区 crate 不按 agent 拆目录](0025-crate-ownership-layering.md)
+- [0024: 语言漂移经本地补丁新增 post_tool 事件提前检测](0024-lang-post-tool-patch.md)（Superseded by [0026](0026-no-post-tool-patch.md)）
+- [0025: 单 agent 资产按目录归属，工作区 crate 不按 agent 拆目录](0025-crate-ownership-layering.md)（Superseded by [0027](0027-crates-agent-grouping.md)）
 - [0026: Freehand 只有 bash 工具，不引入 post_tool 补丁](0026-no-post-tool-patch.md)
-- [0027: crates 按共享核心 / freehand 适配分组目录](0027-crates-agent-grouping.md)
-- [0028: fhctx 归 freehand 适配，共享核心不硬编码 freehand 路径](0028-fhctx-belongs-to-freehand.md)
+- [0027: crates 按共享核心 / freehand 适配分组目录](0027-crates-agent-grouping.md)（Superseded by [0028](0028-fhctx-belongs-to-freehand.md)）
+- [0028: fhctx 归 freehand 适配，共享核心不硬编码 freehand 路径](0028-fhctx-belongs-to-freehand.md)（Superseded by [0029](0029-link-agent-skills-belongs-to-freehand.md)）
 - [0029: link-agent-skills 归 freehand 适配，shared 判据严格执行](0029-link-agent-skills-belongs-to-freehand.md)
 - [0030: freehand 适配 crate 统一 fh- 前缀](0030-fh-prefix-naming.md)
 - [0031: output-ledger 并入 ctx-route，按决策闭环聚焦 crate](0031-merge-output-ledger-into-ctx-route.md)
