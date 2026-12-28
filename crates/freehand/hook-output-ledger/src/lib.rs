@@ -50,6 +50,11 @@ fn home() -> PathBuf {
     PathBuf::from(at_core::pathutil::home())
 }
 
+/// 与 ctx-route 台账共用的状态锁。
+fn state_lock_path() -> PathBuf {
+    home().join(".freehand/state/ctx-route/.state.lock")
+}
+
 fn env_path(key: &str, default: PathBuf) -> PathBuf {
     match std::env::var(key) {
         Ok(v) if !v.is_empty() => PathBuf::from(v),
@@ -404,7 +409,7 @@ fn record_failure(event: &Value) {
     row.insert("ap_check_id".to_string(), Value::from(ap_check_id(&cwd)));
     row.insert("ap_sieve_id".to_string(), Value::from(ap_sieve_id(&cwd)));
     let path = failure_log_path();
-    let _lock = match StateLock::acquire() {
+    let _lock = match StateLock::acquire_at(&state_lock_path()) {
         Ok(l) => l,
         Err(_) => return,
     };
@@ -535,7 +540,7 @@ pub fn run(args: &[String]) -> i32 {
         Some(s) => s,
         None => return 0,
     };
-    let _lock = match StateLock::acquire() {
+    let _lock = match StateLock::acquire_at(&state_lock_path()) {
         Ok(l) => l,
         Err(_) => return 0,
     };

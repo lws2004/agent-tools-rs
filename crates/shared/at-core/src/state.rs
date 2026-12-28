@@ -10,13 +10,7 @@ pub struct StateLock {
 }
 
 impl StateLock {
-    /// 获取独占锁（阻塞直到拿到）。与 Python state_lock() 同语义：
-    /// 锁文件固定在 ~/.freehand/state/ctx-route/.state.lock。
-    pub fn acquire() -> io::Result<StateLock> {
-        let lock_path = crate::pathutil::home_dir().join(".freehand/state/ctx-route/.state.lock");
-        Self::acquire_at(&lock_path)
-    }
-
+    /// 在指定路径获取独占锁（阻塞直到拿到）；路径由调用方按所属 agent 的状态目录传入。
     pub fn acquire_at(lock_path: &Path) -> io::Result<StateLock> {
         if let Some(parent) = lock_path.parent() {
             std::fs::create_dir_all(parent)?;

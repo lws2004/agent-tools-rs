@@ -6,6 +6,7 @@
 
 ### 文档
 - **目录分组**：`crates/` 按 `shared/`（共享核心）与 `freehand/`（freehand 适配）分组，`atools` 为装配入口；ADR 0027（Supersedes 0025）
+- **归属修正**：`fhctx` 移入 `crates/freehand/`（强绑定 `freehand mcp call` 与 `~/.freehand` 路径）；`at-core` 去掉硬编码 freehand 锁路径的 `StateLock::acquire()`，只保留 `acquire_at(&Path)`；ADR 0028（Supersedes 0027 归属清单）
 
 ### 变更
 - **hook lang**：事件名不再白名单枚举（仅排除 `on_session_start`，其余带合法 `session` 的事件触发幂等增量检测）；Freehand 只有 bash 工具、不做 post_tool 补丁，ADR 0026（Supersedes 0024）

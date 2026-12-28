@@ -13,7 +13,7 @@ members = [
     "crates/shared/runtime-shim",
     "crates/freehand/hook-rtk-shell",
     "crates/freehand/hook-ctx-govern",
-    "crates/shared/fhctx",
+    "crates/freehand/fhctx",
     "crates/atools",
     "crates/shared/ovm",
 ]
@@ -43,7 +43,7 @@ runtime-shim = { path = "crates/shared/runtime-shim" }
 hook-rtk-shell = { path = "crates/freehand/hook-rtk-shell" }
 hook-ctx-govern = { path = "crates/freehand/hook-ctx-govern" }
 hook-runtime-choice = { path = "crates/freehand/hook-runtime-choice" }
-fhctx = { path = "crates/shared/fhctx" }
+fhctx = { path = "crates/freehand/fhctx" }
 fancy-regex = "0.22"
 glob = "0.3"
 serde_json = { version = "1", features = ["preserve_order"] }

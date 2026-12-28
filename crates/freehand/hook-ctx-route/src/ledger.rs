@@ -22,6 +22,11 @@ fn home() -> PathBuf {
     PathBuf::from(at_core::pathutil::home())
 }
 
+/// ctx-route 台账状态锁（与 output-ledger 共用）。
+fn state_lock_path() -> PathBuf {
+    home().join(".freehand/state/ctx-route/.state.lock")
+}
+
 fn env_path(key: &str, default: PathBuf) -> PathBuf {
     match std::env::var(key) {
         Ok(v) if !v.is_empty() => PathBuf::from(v),
@@ -167,7 +172,7 @@ pub fn load_state() -> Map<String, Value> {
 
 fn with_state_lock<T>(f: impl FnOnce() -> T) -> T {
     // 锁不可用时仍执行判定，仅退化为无锁（与原版 observational 语义一致）。
-    let _lock = StateLock::acquire().ok();
+    let _lock = StateLock::acquire_at(&state_lock_path()).ok();
     f()
 }
 

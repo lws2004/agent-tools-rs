@@ -29,3 +29,4 @@
 - [0025: 单 agent 资产按目录归属，工作区 crate 不按 agent 拆目录](0025-crate-ownership-layering.md)
 - [0026: Freehand 只有 bash 工具，不引入 post_tool 补丁](0026-no-post-tool-patch.md)
 - [0027: crates 按共享核心 / freehand 适配分组目录](0027-crates-agent-grouping.md)
+- [0028: fhctx 归 freehand 适配，共享核心不硬编码 freehand 路径](0028-fhctx-belongs-to-freehand.md)
