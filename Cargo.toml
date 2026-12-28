@@ -4,7 +4,7 @@ members = [
     "crates/shared/shell-compat",
     "crates/shared/find-to-bfs",
     "crates/shared/grep-to-ugrep",
-    "crates/shared/link-agent-skills",
+    "crates/freehand/link-agent-skills",
     "crates/shared/lang-eval",
     "crates/freehand/hook-lang",
     "crates/freehand/hook-skill-autolink",
@@ -33,7 +33,7 @@ ovm = { path = "crates/shared/ovm" }
 shell-compat = { path = "crates/shared/shell-compat" }
 find-to-bfs = { path = "crates/shared/find-to-bfs" }
 grep-to-ugrep = { path = "crates/shared/grep-to-ugrep" }
-link-agent-skills = { path = "crates/shared/link-agent-skills" }
+link-agent-skills = { path = "crates/freehand/link-agent-skills" }
 lang-eval = { path = "crates/shared/lang-eval" }
 hook-lang = { path = "crates/freehand/hook-lang" }
 hook-skill-autolink = { path = "crates/freehand/hook-skill-autolink" }

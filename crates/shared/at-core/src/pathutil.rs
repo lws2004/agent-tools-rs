@@ -227,7 +227,7 @@ mod tests {
     }
 }
 
-/// 校验 Freehand session id 可作单一路径分量（防路径穿越）。
+/// 校验会话 id 可作单一路径分量（防路径穿越）。
 pub fn valid_session_id(sid: &str) -> bool {
     !sid.is_empty()
         && sid != "."

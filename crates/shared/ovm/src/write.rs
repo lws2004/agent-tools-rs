@@ -5,7 +5,13 @@ use serde_json::Value;
 use std::fs;
 use std::process::Command;
 
-const ROUTE: &str = "/Users/lanws/.agents/skills/typed-decide/scripts/memory_route.py";
+/// 记忆路由脚本（跨 agent 共享技能目录）。
+fn route_script() -> String {
+    format!(
+        "{}/.agents/skills/typed-decide/scripts/memory_route.py",
+        at_core::pathutil::home()
+    )
+}
 const USAGE: &str = "用法: ovm write --file <正文.md> --title <标题> [--kind events] [--scope user|repo] [--repo <名>] [--candidate '<uri>|<摘要>'] [--dry-run] [--wait]";
 
 struct Opt {
@@ -146,7 +152,7 @@ fn route_verdict(opt: &Opt, body: String) -> Result<Value, i32> {
         route_args.push(c.clone());
     }
     let route_out = Command::new("python3")
-        .arg(ROUTE)
+        .arg(route_script())
         .args(&route_args)
         .output();
     match route_out {
