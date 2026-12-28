@@ -23,3 +23,5 @@
 - [0019: 代码规模与复杂度门禁](0019-code-size-debt.md)
 - [0020: 恢复 egrep / fgrep shim 入口](0020-restore-egrep-fgrep-entries.md)
 - [0021: 语言漂移提醒文案 A/B 验证](0021-lang-reminder-ab-validation.md)
+- [0022: lang-eval 短英文思考跨步累计](0022-lang-short-english-accumulation.md)
+- [0023: 语言漂移不做流中拦截，维持下一请求前注入](0023-lang-no-stream-interrupt.md)

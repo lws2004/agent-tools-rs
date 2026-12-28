@@ -287,6 +287,34 @@ def test_lang():
         if len(items) != 2 or items[1].get("role") != "developer":
             failed += 1
             print(f"FAIL lang developer role: items={items[1:] if len(items) > 1 else items}")
+
+        # 连续短英文思考跨步累计达标后触发提醒（单条短英文不触发）
+        s12 = home / ".freehand/sessions/s12"
+        s12.mkdir(parents=True)
+        write_transcript(s12, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
+        write_journal(s12, [(0, OK_TEXT)])
+        ev12 = json.dumps({"event": "post_turn", "session": "s12"})
+        run([RUST, "hook", "lang"], env, stdin=ev12)
+        short_en = "Let me check the hook now."
+        write_journal(s12, [(1, short_en)])
+        run([RUST, "hook", "lang"], env, stdin=ev12)
+        if len(read_transcript(s12)) != 1:
+            failed += 1
+            print(f"FAIL lang short-en single step should not inject: items={len(read_transcript(s12))}")
+        write_journal(s12, [(2, short_en)])
+        run([RUST, "hook", "lang"], env, stdin=ev12)
+        if len(read_transcript(s12)) != 1:
+            failed += 1
+            print(f"FAIL lang short-en two steps should not inject: items={len(read_transcript(s12))}")
+        write_journal(s12, [(3, short_en)])
+        run([RUST, "hook", "lang"], env, stdin=ev12)
+        if len(read_transcript(s12)) != 2:
+            failed += 1
+            print(f"FAIL lang short-en cumulative inject: items={len(read_transcript(s12))}")
+        state12 = s12 / ".state/lang_drift.json"
+        if not state12.is_file() or '"short_en":0' not in state12.read_text().replace(" ", ""):
+            failed += 1
+            print(f"FAIL lang short-en state: {state12.read_text() if state12.is_file() else 'MISSING'}")
     finally:
         shutil.rmtree(home, ignore_errors=True)
     return failed

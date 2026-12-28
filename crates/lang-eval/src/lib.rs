@@ -15,6 +15,10 @@ use unicode_script::{Script, UnicodeScript};
 pub const DRIFT_MIN_LETTERS: usize = 60;
 /// 已提醒且尚未恢复时(仍处于漂移状态)的敏感阈值: 短英文句也立刻再提醒。
 pub const DRIFT_MIN_LETTERS_CONTINUED: usize = 20;
+/// 单条短英文思考至少这么多拉丁字母才计入跨步累计（过滤 OK/Now 之类碎片）。
+pub const DRIFT_SHORT_MIN_LETTERS: usize = 8;
+/// 短英文累计至少跨这么多步才判漂移（单条碎片不累计成漂移）。
+pub const DRIFT_SHORT_MIN_STEPS: i64 = 2;
 pub const DRIFT_MAX_CJK_RATIO: f64 = 0.30;
 /// 中文句占有效句比例达到此值时，视为「中文叙述夹英文引用」，不算漂移。
 pub const DRIFT_MAX_ZH_SENT_SHARE: f64 = 0.25;
@@ -173,9 +177,62 @@ pub fn should_inject(reminded_before: bool, consecutive_drift: i64) -> bool {
         || (after_first >= DRIFT_ESCALATE_EVERY && after_first % DRIFT_ESCALATE_EVERY == 0)
 }
 
+/// 单步 reasoning 的分类：中文侧（含中文夹英文引用）、空/纯代码与碎片、
+/// 达到字母阈值的英文漂移、待跨步累计的短英文。
+enum StepKind {
+    Chinese,
+    Empty,
+    Drifted,
+    Short(usize),
+}
+
+fn classify_reasoning(text: &str, min_letters: usize) -> StepKind {
+    let t = strip_tech_tokens(&strip_code(text));
+    let (cjk, latin, ratio) = cjk_stats_of(&t);
+    let total = cjk + latin;
+    if total == 0 {
+        return StepKind::Empty;
+    }
+    if ratio >= DRIFT_MAX_CJK_RATIO || zh_sentence_share(&t) >= DRIFT_MAX_ZH_SENT_SHARE {
+        return StepKind::Chinese;
+    }
+    if total >= min_letters {
+        return StepKind::Drifted;
+    }
+    if latin >= DRIFT_SHORT_MIN_LETTERS {
+        return StepKind::Short(latin);
+    }
+    StepKind::Empty
+}
+
+fn make_state(
+    reminded_turn: Option<i64>,
+    consec: i64,
+    turn: i64,
+    reminders: i64,
+    recover_streak: i64,
+    short_en: i64,
+    short_steps: i64,
+) -> Value {
+    json!({
+        "reminded_turn": reminded_turn,
+        "consecutive_drift": consec,
+        "last_seen_turn": turn,
+        "reminders": reminders,
+        "recover_streak": recover_streak,
+        "short_en": short_en,
+        "short_en_steps": short_steps,
+    })
+}
+
+fn no_inject(state: Value, reset: bool) -> Value {
+    json!({"inject": false, "drifted": false, "text": "", "state": state, "reset": reset})
+}
+
 /// 统一策略入口。
 ///
-/// state: `{"reminded_turn": int|null, "consecutive_drift": int, "last_seen_turn": int|null, "reminders": int}`
+/// state: `{"reminded_turn": int|null, "consecutive_drift": int, "last_seen_turn": int|null,
+/// "reminders": int, "recover_streak": int, "short_en": int, "short_en_steps": int}`
 /// input: `{"turn": int, "reasoning": str, "state": state}`
 /// 输出: `{"inject": bool, "drifted": bool, "text": str, "state": new_state, "reset": bool}`
 pub fn evaluate(input: &Value) -> Value {
@@ -191,7 +248,7 @@ pub fn evaluate(input: &Value) -> Value {
     let st = input.get("state").cloned().unwrap_or_else(|| json!({}));
     let last_seen = st.get("last_seen_turn").and_then(|t| t.as_i64());
     if last_seen == Some(turn) {
-        return json!({"inject": false, "drifted": false, "text": "", "state": st, "reset": false});
+        return no_inject(st, false);
     }
     let mut consec = st
         .get("consecutive_drift")
@@ -199,52 +256,79 @@ pub fn evaluate(input: &Value) -> Value {
         .unwrap_or(0);
     let reminded_turn = st.get("reminded_turn").and_then(|t| t.as_i64());
     let reminders = st.get("reminders").and_then(|v| v.as_i64()).unwrap_or(0);
+    let recover_streak = st
+        .get("recover_streak")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    let mut short_en = st.get("short_en").and_then(|v| v.as_i64()).unwrap_or(0);
+    let mut short_steps = st
+        .get("short_en_steps")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
     let min_letters = if reminded_turn.is_some() {
         DRIFT_MIN_LETTERS_CONTINUED
     } else {
         DRIFT_MIN_LETTERS
     };
-    if !is_drifted_with_min(reasoning, min_letters) {
-        let recover_streak = st
-            .get("recover_streak")
-            .and_then(|v| v.as_i64())
-            .unwrap_or(0)
-            + 1;
-        if recover_streak < DRIFT_RECOVER_STREAK {
-            let new_state = json!({
-                "reminded_turn": reminded_turn,
-                "consecutive_drift": consec,
-                "last_seen_turn": turn,
-                "reminders": reminders,
-                "recover_streak": recover_streak,
-            });
-            return json!({"inject": false, "drifted": false, "text": "", "state": new_state, "reset": false});
+    let drifted = match classify_reasoning(reasoning, min_letters) {
+        StepKind::Empty => {
+            return no_inject(
+                make_state(
+                    reminded_turn,
+                    consec,
+                    turn,
+                    reminders,
+                    recover_streak,
+                    short_en,
+                    short_steps,
+                ),
+                false,
+            );
+        }
+        StepKind::Chinese => false,
+        StepKind::Drifted => true,
+        StepKind::Short(latin) => {
+            short_en += latin as i64;
+            short_steps += 1;
+            if short_en >= min_letters as i64 && short_steps >= DRIFT_SHORT_MIN_STEPS {
+                true
+            } else {
+                // 仍在累计短英文：不推进恢复、不复位提醒状态。
+                return no_inject(
+                    make_state(
+                        reminded_turn,
+                        consec,
+                        turn,
+                        reminders,
+                        0,
+                        short_en,
+                        short_steps,
+                    ),
+                    false,
+                );
+            }
+        }
+    };
+    if !drifted {
+        let streak = recover_streak + 1;
+        if streak < DRIFT_RECOVER_STREAK {
+            return no_inject(
+                make_state(reminded_turn, consec, turn, reminders, streak, 0, 0),
+                false,
+            );
         }
         let had = reminded_turn.is_some() || consec > 0;
-        let new_state = json!({"reminded_turn": null, "consecutive_drift": 0, "last_seen_turn": turn, "reminders": 0, "recover_streak": 0});
-        return json!({"inject": false, "drifted": false, "text": "", "state": new_state, "reset": had});
+        return no_inject(make_state(None, 0, turn, 0, 0, 0, 0), had);
     }
     // 每步只处理一次（last_seen==turn 已早退），漂移就累计；不要求 turn 连续
     // （hook-lang 的 turn 传的是字节偏移 seq，不是步号）。
     consec += 1;
     if should_inject(reminded_turn.is_some(), consec) {
         let text = reminder_text(consec, kind);
-        let new_state = json!({
-            "reminded_turn": turn,
-            "consecutive_drift": consec,
-            "last_seen_turn": turn,
-            "reminders": reminders + 1,
-            "recover_streak": 0,
-        });
+        let new_state = make_state(Some(turn), consec, turn, reminders + 1, 0, 0, 0);
         json!({"inject": true, "drifted": true, "text": text, "state": new_state, "reset": false})
     } else {
-        let new_state = json!({
-            "reminded_turn": reminded_turn,
-            "consecutive_drift": consec,
-            "last_seen_turn": turn,
-            "reminders": reminders,
-            "recover_streak": 0,
-        });
+        let new_state = make_state(reminded_turn, consec, turn, reminders, 0, 0, 0);
         json!({"inject": false, "drifted": true, "text": "", "state": new_state, "reset": false})
     }
 }
@@ -275,6 +359,8 @@ pub fn step(input: &Value) -> Value {
         "last_seen_turn": turn,
         "reminders": out["state"].get("reminders").cloned().unwrap_or(json!(0)),
         "recover_streak": out["state"].get("recover_streak").cloned().unwrap_or(json!(0)),
+        "short_en": out["state"].get("short_en").cloned().unwrap_or(json!(0)),
+        "short_en_steps": out["state"].get("short_en_steps").cloned().unwrap_or(json!(0)),
     });
     out
 }
@@ -396,6 +482,66 @@ drops trailing tokens, and I need to verify how the caller handles the fallback 
 Then I will run the tests and confirm the behavior before reporting back to the user.";
         assert!(is_drifted(english));
         assert!(zh_sentence_share(&strip_tech_tokens(&strip_code(english))) < 0.25);
+    }
+
+    #[test]
+    fn short_english_accumulates_across_steps() {
+        let short_en = "Let me check the hook now.";
+        // 单条短英文不判漂移，但累计进状态
+        let r = evaluate(&json!({"turn": 1, "reasoning": short_en, "state": {}}));
+        assert_eq!(r["drifted"], false);
+        assert_eq!(r["inject"], false);
+        assert!(r["state"]["short_en"].as_i64().unwrap_or(0) > 0);
+        let st = r["state"].clone();
+        // 连续两条累计不足 60 仍不触发
+        let r = evaluate(&json!({"turn": 2, "reasoning": short_en, "state": st}));
+        assert_eq!(r["drifted"], false);
+        let st = r["state"].clone();
+        // 第三条累计 >= 60 且跨 >= 2 步 -> 触发首次提醒
+        let r = evaluate(&json!({"turn": 3, "reasoning": short_en, "state": st}));
+        assert_eq!(r["drifted"], true);
+        assert_eq!(r["inject"], true);
+        assert_eq!(r["state"]["short_en"], 0);
+    }
+
+    #[test]
+    fn short_english_resets_on_chinese_and_ignores_fragments() {
+        let short_en = "Let me check the hook now.";
+        let mut st = json!({});
+        for turn in 1..=2 {
+            let r = evaluate(&json!({"turn": turn, "reasoning": short_en, "state": st}));
+            st = r["state"].clone();
+        }
+        // 中文行清零累计，短英文重新从零累计
+        let r = evaluate(&json!({"turn": 3, "reasoning": OK, "state": st}));
+        assert_eq!(r["state"]["short_en"], 0);
+        st = r["state"].clone();
+        let r = evaluate(&json!({"turn": 4, "reasoning": "OK.", "state": st}));
+        assert_eq!(r["state"]["short_en"], 0);
+        st = r["state"].clone();
+        let r = evaluate(&json!({"turn": 5, "reasoning": short_en, "state": st}));
+        assert_eq!(r["drifted"], false, "碎片不累计也不触发");
+        assert!(r["state"]["short_en"].as_i64().unwrap_or(0) > 0);
+    }
+
+    #[test]
+    fn continued_drift_catches_short_english_across_steps() {
+        let short_en = "Now run tests.";
+        let r = evaluate(&json!({"turn": 1, "reasoning": DRIFT, "state": {}}));
+        assert_eq!(r["inject"], true);
+        let st = r["state"].clone();
+        // 已提醒状态下阈值 20：第一条短英文累计但不足两步不触发
+        let r = evaluate(&json!({"turn": 2, "reasoning": short_en, "state": st}));
+        assert_eq!(r["drifted"], false);
+        let st = r["state"].clone();
+        // 第二条累计 >= 20 且跨两步 -> 连续漂移提醒
+        let r = evaluate(&json!({"turn": 3, "reasoning": short_en, "state": st}));
+        assert_eq!(r["drifted"], true);
+        assert_eq!(r["inject"], true);
+        assert!(r["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("【连续 2 步思考漂移】"));
     }
 
     #[test]

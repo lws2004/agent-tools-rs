@@ -2,7 +2,7 @@
 //!
 //! freehand 的静态语言约束由 ~/.freehand/AGENTS.md 的语言纪律条款承担;
 //! 本 hook 只做静态层做不到的事: 检测本轮 reasoning 是否漂成英文
-//! (去代码块与代码式标识符后 CJK 占比 < 30% 且字母数 >= 60), 漂移且最近一次提醒后未恢复过时,
+//! (去代码块与代码式标识符后 CJK 占比 < 30% 且字母数 >= 60, 或连续多步短英文累计达标), 漂移且最近一次提醒后未恢复过时,
 //! 走 append_note 桥写 `.state/lang_reminder.pending` 由 freehand 下轮作为 developer note 注入;
 //! 桥不可用或上次 pending 滞留未消费时, 回退为往 transcript.json 末尾追加一条 user 中文提醒,
 //! 保证提醒真实送达。恢复出中文思考后状态复位, 下次再漂会重新提醒。
@@ -309,6 +309,82 @@ fn inject_reminder(session_dir: &Path, hint: &str) -> bool {
     std::fs::write(&p, text).is_ok()
 }
 
+/// 增量检测的持久状态（游标 + 共享判定状态机的字段）。
+struct DriftState {
+    last_seq: Option<u64>,
+    consecutive: i64,
+    reminded_turn: Option<i64>,
+    reminders: i64,
+    recover_streak: i64,
+    short_en: i64,
+    short_en_steps: i64,
+}
+
+impl DriftState {
+    fn from_map(st: &Map<String, Value>) -> Self {
+        Self {
+            last_seq: st.get("seq").and_then(|v| v.as_u64()),
+            consecutive: st
+                .get("consecutive_drift")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0),
+            reminded_turn: st.get("reminded_turn").and_then(|v| v.as_i64()),
+            reminders: st.get("reminders").and_then(|v| v.as_i64()).unwrap_or(0),
+            recover_streak: st
+                .get("recover_streak")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0),
+            short_en: st.get("short_en").and_then(|v| v.as_i64()).unwrap_or(0),
+            short_en_steps: st
+                .get("short_en_steps")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0),
+        }
+    }
+
+    fn core(&self) -> Value {
+        serde_json::json!({
+            "reminded_turn": self.reminded_turn,
+            "consecutive_drift": self.consecutive,
+            "last_seen_turn": self.last_seq.map_or(Value::Null, Value::from),
+            "reminders": self.reminders,
+            "recover_streak": self.recover_streak,
+            "short_en": self.short_en,
+            "short_en_steps": self.short_en_steps,
+        })
+    }
+
+    fn absorb(&mut self, res: &Value) {
+        self.consecutive = res["state"]["consecutive_drift"].as_i64().unwrap_or(0);
+        self.reminders = res["state"]["reminders"].as_i64().unwrap_or(0);
+        self.recover_streak = res["state"]["recover_streak"].as_i64().unwrap_or(0);
+        self.short_en = res["state"]["short_en"].as_i64().unwrap_or(0);
+        self.short_en_steps = res["state"]["short_en_steps"].as_i64().unwrap_or(0);
+    }
+
+    fn write_into(&self, m: &mut Map<String, Value>) {
+        m.insert("seq".to_string(), Value::from(self.last_seq.unwrap_or(0)));
+        m.insert(
+            "reminded_turn".to_string(),
+            self.reminded_turn.map_or(Value::Null, Value::from),
+        );
+        m.insert(
+            "consecutive_drift".to_string(),
+            Value::from(self.consecutive),
+        );
+        m.insert("reminders".to_string(), Value::from(self.reminders));
+        m.insert(
+            "recover_streak".to_string(),
+            Value::from(self.recover_streak),
+        );
+        m.insert("short_en".to_string(), Value::from(self.short_en));
+        m.insert(
+            "short_en_steps".to_string(),
+            Value::from(self.short_en_steps),
+        );
+    }
+}
+
 /// 逐步漂移检测：post_bash 每次执行时扫描 journal 中所有未处理的 reasoning 行，
 /// 逐条喂给共享核心；发现漂移就在本步之前/之后注入提醒，不等 turn 结束。
 fn handle_post_turn(sid: &str) {
@@ -334,42 +410,23 @@ fn handle_post_turn(sid: &str) {
     if rows.is_empty() {
         if new_offset != offset {
             let mut m = st.clone();
-            m.insert("offset".to_string(), serde_json::Value::from(new_offset));
+            m.insert("offset".to_string(), Value::from(new_offset));
             save_state_map(&session_dir, &m);
         }
         return;
     }
-    let mut last_seq: Option<u64> = st.get("seq").and_then(|v| v.as_u64());
-    let mut consecutive = st
-        .get("consecutive_drift")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0);
-    let mut reminded_turn = st.get("reminded_turn").and_then(|v| v.as_i64());
-    let mut reminders = st.get("reminders").and_then(|v| v.as_i64()).unwrap_or(0);
-    let mut recover_streak = st
-        .get("recover_streak")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0);
+    let mut state = DriftState::from_map(&st);
     for (seq, _turn, text) in rows {
-        if last_seq.is_some_and(|ls| seq <= ls) {
+        if state.last_seq.is_some_and(|ls| seq <= ls) {
             continue;
         }
-        let core = serde_json::json!({
-            "reminded_turn": reminded_turn,
-            "consecutive_drift": consecutive,
-            "last_seen_turn": last_seq.map_or(serde_json::Value::Null, serde_json::Value::from),
-            "reminders": reminders,
-            "recover_streak": recover_streak,
-        });
         let res = lang_eval::evaluate(&serde_json::json!({
             "turn": seq,
             "reasoning": text,
-            "state": core,
+            "state": state.core(),
         }));
-        last_seq = Some(seq);
-        consecutive = res["state"]["consecutive_drift"].as_i64().unwrap_or(0);
-        reminders = res["state"]["reminders"].as_i64().unwrap_or(0);
-        recover_streak = res["state"]["recover_streak"].as_i64().unwrap_or(0);
+        state.last_seq = Some(seq);
+        state.absorb(&res);
         if res["inject"].as_bool() == Some(true) {
             let hint = res["text"].as_str().unwrap_or("");
             if hint.is_empty() {
@@ -384,37 +441,16 @@ fn handle_post_turn(sid: &str) {
                 inject_reminder(&session_dir, hint)
             };
             if injected {
-                reminded_turn = Some(seq as i64);
-                consecutive = res["state"]["consecutive_drift"].as_i64().unwrap_or(0);
-                reminders = res["state"]["reminders"].as_i64().unwrap_or(0);
+                state.reminded_turn = Some(seq as i64);
             }
         } else if res["reset"].as_bool() == Some(true) {
             let _ = std::fs::remove_file(&pending_path);
-            reminded_turn = None;
-            consecutive = 0;
-            reminders = 0;
-            recover_streak = 0;
+            state.reminded_turn = None;
         }
     }
     let mut m = st.clone();
-    m.insert("offset".to_string(), serde_json::Value::from(new_offset));
-    m.insert(
-        "seq".to_string(),
-        serde_json::Value::from(last_seq.unwrap_or(0)),
-    );
-    m.insert(
-        "reminded_turn".to_string(),
-        reminded_turn.map_or(serde_json::Value::Null, serde_json::Value::from),
-    );
-    m.insert(
-        "consecutive_drift".to_string(),
-        serde_json::Value::from(consecutive),
-    );
-    m.insert("reminders".to_string(), serde_json::Value::from(reminders));
-    m.insert(
-        "recover_streak".to_string(),
-        serde_json::Value::from(recover_streak),
-    );
+    m.insert("offset".to_string(), Value::from(new_offset));
+    state.write_into(&mut m);
     save_state_map(&session_dir, &m);
 }
 
