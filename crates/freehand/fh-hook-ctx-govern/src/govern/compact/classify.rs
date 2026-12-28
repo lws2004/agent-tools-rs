@@ -29,7 +29,7 @@ pub fn classify(
     plan: &Plan,
     doc_cache: &mut HashMap<String, bool>,
 ) -> Classification {
-    let recent_tool_ids = &plan.recent_tool_ids;
+    let recent_tool_ids = &plan.smart_recent_ids;
     let keep_small = plan.keep_small;
     let doc_ex = plan.doc_ex;
     let discard_only = plan.tier.as_deref() == Some("discard");

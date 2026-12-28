@@ -102,6 +102,9 @@ pub struct CompactResult {
     pub obs_min_context_share: f64,
     pub obs_shape_counts: Vec<(String, i64)>,
     pub obs_action_counts: Vec<(String, i64)>,
+    pub obs_prefix_break_index: usize,
+    pub obs_items_before: usize,
+    pub compacted_data: Option<Value>,
 }
 pub fn compact_data(
     data: &mut Value,
@@ -139,6 +142,7 @@ pub fn compact_data(
         &mut doc_cache,
     );
     let tail_protected = protect_tail(&mut plan, &original_items);
+    let original_snapshot = original_items.clone();
     let rw = rewrite::rewrite(original_items, args, transcript_path, &plan, &classify);
     check_removed_pairing(&rw)?;
     if !args.force
@@ -164,7 +168,7 @@ pub fn compact_data(
         0
     };
     let items_after = rw.kept.len();
-    let result = build_compact_result(
+    let mut result = build_compact_result(
         &plan,
         &classify,
         &rw,
@@ -175,6 +179,14 @@ pub fn compact_data(
         content_chars_before,
         args.min_context_share,
     );
+    let first_changed = original_snapshot
+        .iter()
+        .zip(rw.kept.iter())
+        .position(|(before, after)| before != after)
+        .unwrap_or_else(|| rw.kept.len().min(original_snapshot.len()));
+    result.obs_prefix_break_index = first_changed;
+    result.obs_items_before = item_chars.len();
+    result.compacted_data = Some(data.clone());
     restore_items(data, rw.kept);
     Ok((Some(result), None))
 }
@@ -291,6 +303,9 @@ fn build_compact_result(
         obs_min_context_share: min_context_share,
         obs_shape_counts: classify.obs_shape_counts.clone(),
         obs_action_counts: classify.obs_action_counts.clone(),
+        obs_prefix_break_index: 0,
+        obs_items_before: items_before,
+        compacted_data: None,
     }
 }
 

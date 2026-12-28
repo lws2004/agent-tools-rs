@@ -422,6 +422,58 @@ pub fn staged_summary_body(items: &[Value], body: &str) -> String {
     lines.join("\n")
 }
 
+/// 在已加载的 transcript 数据上追加检查点，供 post_turn 与压缩写回合并为一次落盘。
+pub fn append_summary_to_data(
+    data: &mut Value,
+    args: &GovArgs,
+    body_in: &str,
+    io: &mut Io,
+) -> i32 {
+    let mut body = body_in.to_string();
+    if normalize_title(&args.section_title) == "自动检查点" {
+        let items = data
+            .get("items")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        body = staged_summary_body(&items, &body);
+    }
+    let (idx, state, new_text, skip) = plan_summary(data, args, &body);
+    if let Some(skip) = skip {
+        io.o(&format!("summary: {skip}"));
+        return 0;
+    }
+    let Some(new_text) = new_text else {
+        return 0;
+    };
+    io.o(&format!(
+        "summary: target index={idx} state={state} section={}",
+        section_marker(&args.section_title)
+    ));
+    io.o(&format!("summary: body chars={}", char_len(&body)));
+    if !args.apply {
+        io.o("dry-run：未写回；加 --apply 生效");
+        return 0;
+    }
+    if state == "new" || state == "append" {
+        let item = make_summary_item(&args.section_title, &new_text);
+        if let Some(items) = data.get_mut("items").and_then(Value::as_array_mut) {
+            items.push(item);
+        }
+    } else if let Some(items) = data.get_mut("items").and_then(Value::as_array_mut) {
+        if let Some(item) = items.get_mut(idx) {
+            set_item_text(item, &new_text);
+        }
+    }
+    if state == "append" {
+        let pruned = prune_old_checkpoints(data, &args.section_title, args.max_sections);
+        if pruned > 0 {
+            io.o(&format!("summary: 已清理旧检查点 {pruned} 个"));
+        }
+    }
+    0
+}
+
 pub fn do_summary(path: &Path, args: &GovArgs, body_in: &str, io: &mut Io) -> i32 {
     let signature = transcript_signature(path);
     let mut data = match load_transcript(path) {

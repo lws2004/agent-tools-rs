@@ -98,6 +98,8 @@ pub fn record_governance_observation(
         "base_min_reduction_ratio".to_string(),
         Value::from(round6(args.min_reduction_ratio)),
     );
+    rec.insert("prefix_break_index".to_string(), Value::from(result.obs_prefix_break_index as i64));
+    rec.insert("items_before".to_string(), Value::from(result.obs_items_before as i64));
     rec.insert("apply".to_string(), Value::from(args.apply));
     rec.insert("decision".to_string(), Value::from(decision));
     let line = format!("{}\n", pyjson::dumps(&Value::Object(rec)));
@@ -109,6 +111,42 @@ pub fn record_governance_observation(
         use std::io::Write;
         let _ = f.write_all(line.as_bytes());
     }
+}
+
+/// 在内存里执行压缩并返回结果，供 post_turn 与检查点合并为一次落盘。
+pub fn compact_in_memory(
+    path: &Path,
+    args: &GovArgs,
+    io: &mut Io,
+) -> (Option<super::compact::CompactResult>, Option<String>, Value) {
+    let mut data = match load_transcript(path) {
+        Ok(d) => d,
+        Err(e) => {
+            for m in e.stderr { io.e(&m); }
+            return (None, Some(format!("load failed: {}", e.code)), Value::Null);
+        }
+    };
+    let (result, skip) = match super::compact::compact_data(&mut data, args, Some(path)) {
+        Ok(v) => v,
+        Err(e) => {
+            for m in e.stderr { io.e(&m); }
+            return (None, Some(format!("compact failed: {}", e.code)), Value::Null);
+        }
+    };
+    (result, skip, data)
+}
+
+/// 将内存中的压缩结果与检查点合并为一次落盘（保持原有并发签名、观测与回读）。
+pub fn apply_merged_compact(
+    path: &Path,
+    args: &GovArgs,
+    data: &Value,
+    result: &super::compact::CompactResult,
+    signature: Option<(u64, i64)>,
+    before_bytes: u64,
+    io: &mut Io,
+) -> i32 {
+    apply_compact(path, args, data, result, signature, before_bytes, io)
 }
 
 pub fn do_compact(path: &Path, args: &GovArgs, standalone: bool, io: &mut Io) -> i32 {
@@ -185,7 +223,7 @@ pub fn do_compact(path: &Path, args: &GovArgs, standalone: bool, io: &mut Io) ->
 }
 
 /// 打印压缩结果的固定摘要行。
-fn report_compact(result: &CompactResult, args: &GovArgs, io: &mut Io) {
+pub fn report_compact(result: &CompactResult, args: &GovArgs, io: &mut Io) {
     io.o(&format!("compact: 原因: {}", result.reasons.join(", ")));
     io.o(&format!("compact: 档位: {}", result.tier));
     io.o(&format!(

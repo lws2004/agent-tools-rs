@@ -137,15 +137,14 @@ fn strip_code_fence(text: &str) -> String {
     }
 }
 
-pub fn build_checkpoint(
-    transcript: &Path,
+pub fn build_checkpoint_with_anchor(
+    anchor: &Anchor,
     event: &Value,
     context_tokens: Option<i64>,
     compact_reason: &str,
     compact_stdout: &str,
     semantic: Option<&Map<String, Value>>,
 ) -> String {
-    let anchor = extract_anchor_with_recent(transcript);
     let mut stats: Vec<Value> = Vec::new();
     for line in compact_stdout.lines() {
         if line.starts_with("compact: items:")
@@ -212,7 +211,7 @@ pub fn build_checkpoint(
             "decision": decision,
             "unresolved_error": unresolved_error,
             "next_step": next_step,
-            "retrieval": "需要回读被压缩的历史时，先查本会话 digests/ 归档，再按 full output 或 tool_sidecars 指针回读；不要把完整日志重新带入上下文。"
+            "retrieval": "本轮已由 ctx-govern 生成 tool_sidecars 摘录与指针（见 governance.stats）；需要回读被压缩的历史时，先查本会话 digests/ 归档，再按 full output 或 tool_sidecars 指针回读，不要把完整日志重新带入上下文。"
         },
         "governance": {
             "reason": if compact_reason.is_empty() { "threshold reached" } else { compact_reason },
@@ -285,4 +284,23 @@ pub fn maps_equal(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
         return false;
     }
     a.iter().all(|(k, v)| b.get(k) == Some(v))
+}
+
+pub fn build_checkpoint(
+    transcript: &Path,
+    event: &Value,
+    context_tokens: Option<i64>,
+    compact_reason: &str,
+    compact_stdout: &str,
+    semantic: Option<&Map<String, Value>>,
+) -> String {
+    let anchor = extract_anchor_with_recent(transcript);
+    build_checkpoint_with_anchor(
+        &anchor,
+        event,
+        context_tokens,
+        compact_reason,
+        compact_stdout,
+        semantic,
+    )
 }

@@ -13,6 +13,7 @@ pub struct Plan {
     pub keep_ids: HashSet<usize>,
     pub tail_start: Option<usize>,
     pub recent_tool_ids: HashSet<String>,
+    pub smart_recent_ids: HashSet<String>,
     pub protected_ids: HashSet<String>,
     pub excluded_ids: HashSet<String>,
     pub keep_small: i64,
@@ -51,6 +52,32 @@ pub fn scan(
     } else {
         HashSet::new()
     };
+    // 动态保留：固定最近 N 对之外，再保留字符量大的近期输出对（避免刚产生的大日志立刻被折叠）。
+    let mut smart_recent_ids = recent_tool_ids.clone();
+    let smart_cap = std::cmp::max(keep_recent, 8);
+    if paired_call_ids.len() > smart_cap {
+        let mut sized: Vec<(i64, usize, String)> = Vec::new();
+        for (pos, cid) in paired_call_ids.iter().enumerate() {
+            if smart_recent_ids.contains(cid) {
+                continue;
+            }
+            let mut chars = 0i64;
+            for item in items {
+                if item.get("call_id").and_then(Value::as_str) == Some(cid.as_str())
+                    && item.get("type").and_then(Value::as_str) == Some("function_call_output")
+                {
+                    chars = item_context_chars(item);
+                }
+            }
+            if chars > args.keep_small_tokens * 4 {
+                sized.push((chars, pos, cid.clone()));
+            }
+        }
+        sized.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+        for (_, _, cid) in sized.into_iter().take(3) {
+            smart_recent_ids.insert(cid);
+        }
+    }
     let protected = protected_tool_names(&args.protected_tools);
     let protected_ids: HashSet<String> = ix
         .call_names
@@ -96,6 +123,7 @@ pub fn scan(
         keep_ids: ix.keep_ids,
         tail_start: ix.tail_start,
         recent_tool_ids,
+        smart_recent_ids,
         protected_ids,
         excluded_ids,
         keep_small,
