@@ -27,3 +27,5 @@
 - [0023: 语言漂移不做流中拦截，维持下一请求前注入](0023-lang-no-stream-interrupt.md)
 - [0024: 语言漂移经本地补丁新增 post_tool 事件提前检测](0024-lang-post-tool-patch.md)
 - [0025: 单 agent 资产按目录归属，工作区 crate 不按 agent 拆目录](0025-crate-ownership-layering.md)
+- [0026: Freehand 只有 bash 工具，不引入 post_tool 补丁](0026-no-post-tool-patch.md)
+- [0027: crates 按共享核心 / freehand 适配分组目录](0027-crates-agent-grouping.md)

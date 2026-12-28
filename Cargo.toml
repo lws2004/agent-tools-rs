@@ -1,21 +1,21 @@
 [workspace]
 members = [
-    "crates/at-core",
-    "crates/shell-compat",
-    "crates/find-to-bfs",
-    "crates/grep-to-ugrep",
-    "crates/link-agent-skills",
-    "crates/lang-eval",
-    "crates/hook-lang",
-    "crates/hook-skill-autolink",
-    "crates/hook-output-ledger",
-    "crates/hook-ctx-route",
-    "crates/runtime-shim",
-    "crates/hook-rtk-shell",
-    "crates/hook-ctx-govern",
-    "crates/fhctx",
+    "crates/shared/at-core",
+    "crates/shared/shell-compat",
+    "crates/shared/find-to-bfs",
+    "crates/shared/grep-to-ugrep",
+    "crates/shared/link-agent-skills",
+    "crates/shared/lang-eval",
+    "crates/freehand/hook-lang",
+    "crates/freehand/hook-skill-autolink",
+    "crates/freehand/hook-output-ledger",
+    "crates/freehand/hook-ctx-route",
+    "crates/shared/runtime-shim",
+    "crates/freehand/hook-rtk-shell",
+    "crates/freehand/hook-ctx-govern",
+    "crates/shared/fhctx",
     "crates/atools",
-    "crates/ovm",
+    "crates/shared/ovm",
 ]
 resolver = "2"
 
@@ -28,22 +28,22 @@ license = "MIT"
 repository = "https://github.com/lws2004/agent-tools-rs"
 
 [workspace.dependencies]
-at-core = { path = "crates/at-core" }
-ovm = { path = "crates/ovm" }
-shell-compat = { path = "crates/shell-compat" }
-find-to-bfs = { path = "crates/find-to-bfs" }
-grep-to-ugrep = { path = "crates/grep-to-ugrep" }
-link-agent-skills = { path = "crates/link-agent-skills" }
-lang-eval = { path = "crates/lang-eval" }
-hook-lang = { path = "crates/hook-lang" }
-hook-skill-autolink = { path = "crates/hook-skill-autolink" }
-hook-output-ledger = { path = "crates/hook-output-ledger" }
-hook-ctx-route = { path = "crates/hook-ctx-route" }
-runtime-shim = { path = "crates/runtime-shim" }
-hook-rtk-shell = { path = "crates/hook-rtk-shell" }
-hook-ctx-govern = { path = "crates/hook-ctx-govern" }
-hook-runtime-choice = { path = "crates/hook-runtime-choice" }
-fhctx = { path = "crates/fhctx" }
+at-core = { path = "crates/shared/at-core" }
+ovm = { path = "crates/shared/ovm" }
+shell-compat = { path = "crates/shared/shell-compat" }
+find-to-bfs = { path = "crates/shared/find-to-bfs" }
+grep-to-ugrep = { path = "crates/shared/grep-to-ugrep" }
+link-agent-skills = { path = "crates/shared/link-agent-skills" }
+lang-eval = { path = "crates/shared/lang-eval" }
+hook-lang = { path = "crates/freehand/hook-lang" }
+hook-skill-autolink = { path = "crates/freehand/hook-skill-autolink" }
+hook-output-ledger = { path = "crates/freehand/hook-output-ledger" }
+hook-ctx-route = { path = "crates/freehand/hook-ctx-route" }
+runtime-shim = { path = "crates/shared/runtime-shim" }
+hook-rtk-shell = { path = "crates/freehand/hook-rtk-shell" }
+hook-ctx-govern = { path = "crates/freehand/hook-ctx-govern" }
+hook-runtime-choice = { path = "crates/freehand/hook-runtime-choice" }
+fhctx = { path = "crates/shared/fhctx" }
 fancy-regex = "0.22"
 glob = "0.3"
 serde_json = { version = "1", features = ["preserve_order"] }

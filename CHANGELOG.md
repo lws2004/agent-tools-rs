@@ -5,10 +5,10 @@
 ## [Unreleased]
 
 ### 文档
-- **README / ADR 0025**：登记 crate 归属表（共享核心 vs freehand 适配）；单 agent 资产留在各自目录，工作区 crate 不按 agent 拆目录
+- **目录分组**：`crates/` 按 `shared/`（共享核心）与 `freehand/`（freehand 适配）分组，`atools` 为装配入口；ADR 0027（Supersedes 0025）
 
 ### 变更
-- **hook lang**：事件名不再白名单枚举（仅排除 `on_session_start`，其余带合法 `session` 的事件触发幂等增量检测），配合非 bash 工具批次后的 `post_tool` 事件提前注入提醒；配套 freehand 本地补丁 `lang-post-tool`，ADR 0024
+- **hook lang**：事件名不再白名单枚举（仅排除 `on_session_start`，其余带合法 `session` 的事件触发幂等增量检测）；Freehand 只有 bash 工具、不做 post_tool 补丁，ADR 0026（Supersedes 0024）
 
 ### 测试
 - **lang**：新增 `scripts/lang-reminder-ab.py` 语言漂移提醒文案 A/B 验证脚本；ADR 0021 记录验证结论（指向元规则无增益，纯指向显著更差）

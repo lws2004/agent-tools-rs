@@ -45,10 +45,13 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 `unsafe`�
 
 本机资产按 agent 分目录：freehand 专属在 `~/.freehand/`（config / hooks / patches / AGENTS.md / sessions），pi 专属在 `~/.pi/`，dsh 专属在 `~/.dsh/`，跨 agent 共享在 `~/.agents/`。
 
-工作区 `crates/` 按能力分层，不按 agent 建目录（见 [ADR 0025](docs/adr/0025-crate-ownership-layering.md)）：
+工作区 `crates/` 按归属分组，目录即边界（见 [ADR 0027](docs/adr/0027-crates-agent-grouping.md)）：
 
-- 共享核心：`at-core`、`lang-eval`、`shell-compat`、`find-to-bfs`、`grep-to-ugrep`、`runtime-shim`、`link-agent-skills`、`ovm`、`fhctx`、`atools`
-- freehand 适配（读 `~/.freehand` 会话与配置）：`hook-lang`、`hook-ctx-route`、`hook-ctx-govern`、`hook-output-ledger`、`hook-rtk-shell`、`hook-runtime-choice`、`hook-skill-autolink`
+- `crates/shared/`（跨 agent 共享核心）：`at-core`、`lang-eval`、`shell-compat`、`find-to-bfs`、`grep-to-ugrep`、`runtime-shim`、`link-agent-skills`、`fhctx`、`ovm`
+- `crates/freehand/`（freehand 适配，读 `~/.freehand` 会话与配置）：`hook-lang`、`hook-skill-autolink`、`hook-output-ledger`、`hook-ctx-route`、`hook-rtk-shell`、`hook-ctx-govern`、`hook-runtime-choice`
+- `crates/atools/`：装配入口，依赖两侧，不归任一侧
+
+依赖方向：`freehand/*` 可依赖 `shared/*`，`shared/*` 不得依赖 `freehand/*`。
 
 ## 覆盖范围与已知边界
 

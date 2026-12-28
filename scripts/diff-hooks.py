@@ -273,7 +273,7 @@ def test_lang():
             failed += 1
             print(f"FAIL lang first-line drift: items={read_transcript(s11)}")
 
-        # post_tool 事件（非 bash 工具批次后由本地补丁触发）与 post_turn/post_bash 同判定
+        # 步内事件（post_tool 等，任意事件名带合法 session）与 post_turn/post_bash 同判定
         s13 = home / ".freehand/sessions/s13"
         s13.mkdir(parents=True)
         write_transcript(s13, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
