@@ -345,7 +345,7 @@ def test_lang():
 
 
 def test_combined_entries():
-    """合并入口：pre-bash = ctx-route，post-turn = lang→ctx-govern（一次进程）。"""
+    """合并入口：pre-bash = ctx-route，post-bash = ctx-route 观测台账；ctx-govern = post_turn 治理。"""
     failed = 0
     home = Path(tempfile.mkdtemp(prefix="fh-combined-"))
     try:
@@ -378,7 +378,7 @@ def test_combined_entries():
             failed += 1
             print(f"FAIL pre-bash --help: rc={rc} out={out!r}")
 
-        # 2) post-turn：ctx-govern 入口，语言漂移不再经此注入（freehand 请求前补丁负责）
+        # 2) ctx-govern：post_turn 治理入口，语言漂移不再经此注入（freehand 请求前补丁负责）
         s1 = home / ".freehand/sessions/s1"
         s1.mkdir(parents=True)
         write_transcript(s1, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
@@ -386,35 +386,35 @@ def test_combined_entries():
         (home / ".freehand/config.json").write_text("{}")
         ev = json.dumps({"event": "post_turn", "session": "s1"})
         turn_env = base_env(home, {"ATOOLS_LANG_NO_BRIDGE": "1"})
-        run([RUST, "hook", "post-turn", "--apply"], turn_env, stdin=ev)
+        run([RUST, "hook", "ctx-govern", "--apply"], turn_env, stdin=ev)
         write_journal(s1, [(1, DRIFT_TEXT)])
-        rc, out, err = run([RUST, "hook", "post-turn", "--apply"], turn_env, stdin=ev)
+        rc, out, err = run([RUST, "hook", "ctx-govern", "--apply"], turn_env, stdin=ev)
         items = read_transcript(s1)
         if rc != 0 or out or err or len(items) != 1:
             failed += 1
-            print(f"FAIL post-turn drift: rc={rc} out={out!r} err={err!r} items={len(items)}")
+            print(f"FAIL ctx-govern drift: rc={rc} out={out!r} err={err!r} items={len(items)}")
         if (s1 / ".state/lang_drift.json").exists():
             failed += 1
-            print("FAIL post-turn should not touch lang state")
+            print("FAIL ctx-govern should not touch lang state")
         # 非 post_turn 事件不动作
         s2 = home / ".freehand/sessions/s2"
         s2.mkdir(parents=True)
         write_transcript(s2, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]}])
         write_journal(s2, [(1, DRIFT_TEXT)])
-        rc, out, err = run([RUST, "hook", "post-turn", "--apply"], base_env(home),
+        rc, out, err = run([RUST, "hook", "ctx-govern", "--apply"], base_env(home),
                            stdin=json.dumps({"event": "on_session_start", "session": "s2"}))
         if rc != 0 or len(read_transcript(s2)) != 1:
             failed += 1
-            print(f"FAIL post-turn on_session_start: rc={rc} items={len(read_transcript(s2))}")
+            print(f"FAIL ctx-govern on_session_start: rc={rc} items={len(read_transcript(s2))}")
         for payload in ("not-json", "{}"):
-            rc, out, err = run([RUST, "hook", "post-turn", "--apply"], base_env(home), stdin=payload)
+            rc, out, err = run([RUST, "hook", "ctx-govern", "--apply"], base_env(home), stdin=payload)
             if rc != 0 or out or err:
                 failed += 1
-                print(f"FAIL post-turn stdin {payload!r}: rc={rc} out={out!r} err={err!r}")
-        rc, out, _ = run([RUST, "hook", "post-turn", "--help"], base_env(home))
+                print(f"FAIL ctx-govern stdin {payload!r}: rc={rc} out={out!r} err={err!r}")
+        rc, out, _ = run([RUST, "hook", "ctx-govern", "--help"], base_env(home))
         if rc != 0 or "用法" not in out:
             failed += 1
-            print(f"FAIL post-turn --help: rc={rc} out={out!r}")
+            print(f"FAIL ctx-govern --help: rc={rc} out={out!r}")
     finally:
         shutil.rmtree(home, ignore_errors=True)
     return failed
@@ -632,7 +632,7 @@ def test_help_contract():
             ["shim", "find", "--help"],
             ["shim", "grep", "--help"],
             ["hook", "pre-bash", "--help"],
-            ["hook", "post-turn", "--help"],
+            ["hook", "ctx-govern", "--help"],
             ["hook", "post-bash", "--help"],
             ["hook", "lang", "--help"],
             ["hook", "skill-autolink", "--help"],

@@ -2,7 +2,7 @@
 //!
 //! 用法:
 //!   atools shim <find|grep|egrep|fgrep> [--command CMD | --args ... | --exec ...] [args...]
-//!   atools hook pre-bash|post-turn|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell [args...]
+//!   atools hook pre-bash|post-bash|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell [args...]
 //!   atools hook post-bash [args...]
 //!   atools govern <summary|compact|cycle|digest|verify> [args...]
 //!   atools runtime <bun|native> add|remove|list|check [args...]
@@ -93,7 +93,6 @@ fn hook_dispatch(name: &str, rest: &[String]) -> Option<i32> {
         "rtk-shell" => Some(fh_hook_rtk_shell::run(rest)),
         "ctx-govern" => Some(fh_hook_ctx_govern::run_hook(rest)),
         "pre-bash" => Some(hook_pre_bash(rest)),
-        "post-turn" => Some(hook_post_turn(rest)),
         _ => None,
     }
 }
@@ -137,37 +136,6 @@ fn hook_pre_bash(rest: &[String]) -> i32 {
     0
 }
 
-/// `atools hook post-turn`：ctx-govern post_turn 处理（语言漂移已改 freehand 请求前补丁，不再经此入口）。
-fn hook_post_turn(rest: &[String]) -> i32 {
-    if matches!(rest.first().map(|s| s.as_str()), Some("-h" | "--help")) {
-        println!("用法: atools hook post-turn [--apply]");
-        println!("Freehand post_turn 入口：ctx-govern（语言漂移由 freehand 请求前补丁处理）。");
-        println!("从 stdin 读 JSON 事件；观察式，始终 exit 0。");
-        return 0;
-    }
-    let args = match fh_hook_ctx_govern::args::parse_post_turn(rest) {
-        Ok((_, true)) => {
-            print!("{}", fh_hook_ctx_govern::help_text());
-            return 0;
-        }
-        Ok((args, false)) => args,
-        Err(msg) => {
-            eprintln!("{msg}");
-            return 2;
-        }
-    };
-    let mut raw = String::new();
-    if std::io::Read::read_to_string(&mut std::io::stdin(), &mut raw).is_err() {
-        return 0;
-    }
-    let ev: serde_json::Value = match serde_json::from_str::<serde_json::Value>(&raw) {
-        Ok(v) if v.is_object() => v,
-        _ => serde_json::json!({}),
-    };
-    let _ = fh_hook_ctx_govern::post_turn::run_event(args, &ev);
-    0
-}
-
 /// `atools hook post-bash`：合并入口（ctx-route 观测台账）。观察式，始终 exit 0。
 fn hook_post_bash(rest: &[String]) -> i32 {
     let mut raw = String::new();
@@ -192,7 +160,6 @@ shim  PATH 兼容层（find/grep 家族等价改写为 bfs/ugrep）:
 
 hook  freehand 会话 hook（配置入口在前，单段为底层/诊断）:
   hook pre-bash             pre_bash 入口（ctx-route，一次进程）
-  hook post-turn [--apply]  post_turn 合并入口（ctx-govern，一次进程）
   hook post-bash            post_bash 合并入口（ctx-route 观测台账，一次进程）
   hook lang|skill-autolink|output-ledger|ctx-route|rtk-shell|ctx-govern
                             单段底层入口（诊断与回归用）

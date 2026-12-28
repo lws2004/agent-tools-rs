@@ -27,3 +27,7 @@
   `~/.agents/scripts/{verify-find-bfs,verify-grep-ugrep}`、
   `~/workspace/deepseek-harness-plugins/dsh-rtk-proxy/{lib/rewrite.js,test/rewrite.test.js,SKILL.md}`。
 - 旧名不保留别名（单一入口），历史引用仅留 ADR。
+
+## 2026-12-28 补记：`hook post-turn` 退役
+
+`atools hook post-turn` 与 `atools hook ctx-govern` 曾共用同一实现，语义不明；已删除 `post-turn` 别名与 `hook_post_turn()`，唯一入口为 `atools hook ctx-govern`（`hooks.post_turn` 配置默认观察模式，不带 `--apply`，不自动改写 transcript）。`scripts/diff-hooks.py` 同步改用 `ctx-govern` 验证。
