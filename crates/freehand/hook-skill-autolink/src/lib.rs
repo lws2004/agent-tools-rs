@@ -110,7 +110,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut out_buf: Vec<u8> = Vec::new();
     let mut err_buf: Vec<u8> = Vec::new();
     let args: Vec<String> = vec!["--client".to_string(), "freehand".to_string()];
-    let _ = link_agent_skills::run_with(&args, &mut out_buf, &mut err_buf);
+    let _ = fh_link_agent_skills::run_with(&args, &mut out_buf, &mut err_buf);
     if let Ok(new_sig) = sig() {
         if let Some(parent) = state_path().parent() {
             let _ = std::fs::create_dir_all(parent);

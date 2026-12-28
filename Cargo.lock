@@ -36,18 +36,18 @@ name = "atools"
 version = "0.32.3"
 dependencies = [
  "at-core",
+ "fh-hook-ctx-govern",
+ "fh-hook-ctx-route",
+ "fh-hook-lang",
+ "fh-hook-output-ledger",
+ "fh-hook-rtk-shell",
+ "fh-hook-runtime-choice",
+ "fh-hook-skill-autolink",
+ "fh-link-agent-skills",
  "fhctx",
  "find-to-bfs",
  "grep-to-ugrep",
- "hook-ctx-govern",
- "hook-ctx-route",
- "hook-lang",
- "hook-output-ledger",
- "hook-rtk-shell",
- "hook-runtime-choice",
- "hook-skill-autolink",
  "lang-eval",
- "link-agent-skills",
  "ovm",
  "runtime-shim",
  "serde_json",
@@ -211,6 +211,89 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "fh-hook-ctx-govern"
+version = "0.32.3"
+dependencies = [
+ "aho-corasick",
+ "at-core",
+ "regex",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
+name = "fh-hook-ctx-route"
+version = "0.32.3"
+dependencies = [
+ "at-core",
+ "fancy-regex",
+ "find-to-bfs",
+ "grep-to-ugrep",
+ "regex",
+ "serde_json",
+ "sha1",
+ "shell-compat",
+ "tree-sitter",
+ "tree-sitter-bash",
+ "tree-sitter-javascript",
+ "tree-sitter-python",
+]
+
+[[package]]
+name = "fh-hook-lang"
+version = "0.32.3"
+dependencies = [
+ "at-core",
+ "lang-eval",
+ "regex",
+ "serde_json",
+ "unicode-script",
+]
+
+[[package]]
+name = "fh-hook-output-ledger"
+version = "0.32.3"
+dependencies = [
+ "at-core",
+ "fancy-regex",
+ "serde_json",
+ "sha1",
+]
+
+[[package]]
+name = "fh-hook-rtk-shell"
+version = "0.32.3"
+
+[[package]]
+name = "fh-hook-runtime-choice"
+version = "0.32.3"
+dependencies = [
+ "at-core",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "fh-hook-skill-autolink"
+version = "0.32.3"
+dependencies = [
+ "at-core",
+ "fh-link-agent-skills",
+ "sha2",
+]
+
+[[package]]
+name = "fh-link-agent-skills"
+version = "0.32.3"
+dependencies = [
+ "at-core",
+ "glob",
+]
+
+[[package]]
 name = "fhctx"
 version = "0.32.3"
 dependencies = [
@@ -309,81 +392,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
-name = "hook-ctx-govern"
-version = "0.32.3"
-dependencies = [
- "aho-corasick",
- "at-core",
- "regex",
- "serde_json",
- "sha1",
- "sha2",
- "tempfile",
- "ureq",
-]
-
-[[package]]
-name = "hook-ctx-route"
-version = "0.32.3"
-dependencies = [
- "at-core",
- "fancy-regex",
- "find-to-bfs",
- "grep-to-ugrep",
- "regex",
- "serde_json",
- "sha1",
- "shell-compat",
- "tree-sitter",
- "tree-sitter-bash",
- "tree-sitter-javascript",
- "tree-sitter-python",
-]
-
-[[package]]
-name = "hook-lang"
-version = "0.32.3"
-dependencies = [
- "at-core",
- "lang-eval",
- "regex",
- "serde_json",
- "unicode-script",
-]
-
-[[package]]
-name = "hook-output-ledger"
-version = "0.32.3"
-dependencies = [
- "at-core",
- "fancy-regex",
- "serde_json",
- "sha1",
-]
-
-[[package]]
-name = "hook-rtk-shell"
-version = "0.32.3"
-
-[[package]]
-name = "hook-runtime-choice"
-version = "0.32.3"
-dependencies = [
- "at-core",
- "regex",
- "serde_json",
-]
-
-[[package]]
-name = "hook-skill-autolink"
-version = "0.32.3"
-dependencies = [
- "at-core",
- "link-agent-skills",
- "sha2",
-]
-
-[[package]]
 name = "http"
 version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -474,14 +482,6 @@ name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
-
-[[package]]
-name = "link-agent-skills"
-version = "0.32.3"
-dependencies = [
- "at-core",
- "glob",
-]
 
 [[package]]
 name = "linux-raw-sys"

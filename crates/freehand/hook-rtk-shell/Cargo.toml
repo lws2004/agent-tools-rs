@@ -1,5 +1,5 @@
 [package]
-name = "hook-rtk-shell"
+name = "fh-hook-rtk-shell"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

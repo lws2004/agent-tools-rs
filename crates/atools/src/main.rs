@@ -86,13 +86,13 @@ fn dispatch_ovm(rest: &[String]) -> i32 {
 
 fn hook_dispatch(name: &str, rest: &[String]) -> Option<i32> {
     match name {
-        "lang" => Some(hook_lang::run(rest)),
-        "skill-autolink" => Some(hook_skill_autolink::run(rest)),
-        "output-ledger" => Some(hook_output_ledger::run(rest)),
-        "ctx-route" => Some(hook_ctx_route::run(rest)),
-        "rtk-shell" => Some(hook_rtk_shell::run(rest)),
-        "ctx-govern" => Some(hook_ctx_govern::run_hook(rest)),
-        "runtime-choice" => Some(hook_runtime_choice::run(rest)),
+        "lang" => Some(fh_hook_lang::run(rest)),
+        "skill-autolink" => Some(fh_hook_skill_autolink::run(rest)),
+        "output-ledger" => Some(fh_hook_output_ledger::run(rest)),
+        "ctx-route" => Some(fh_hook_ctx_route::run(rest)),
+        "rtk-shell" => Some(fh_hook_rtk_shell::run(rest)),
+        "ctx-govern" => Some(fh_hook_ctx_govern::run_hook(rest)),
+        "runtime-choice" => Some(fh_hook_runtime_choice::run(rest)),
         "pre-bash" => Some(hook_pre_bash(rest)),
         "post-turn" => Some(hook_post_turn(rest)),
         _ => None,
@@ -131,7 +131,7 @@ fn hook_pre_bash(rest: &[String]) -> i32 {
         .get("session")
         .and_then(|v| v.as_str())
         .filter(|s| at_core::pathutil::valid_session_id(s));
-    if let Some(reason) = hook_ctx_route::verdict(command, session) {
+    if let Some(reason) = fh_hook_ctx_route::verdict(command, session) {
         eprintln!("{reason}");
         return 2;
     }
@@ -146,9 +146,9 @@ fn hook_post_turn(rest: &[String]) -> i32 {
         println!("从 stdin 读 JSON 事件；观察式，始终 exit 0。");
         return 0;
     }
-    let args = match hook_ctx_govern::args::parse_post_turn(rest) {
+    let args = match fh_hook_ctx_govern::args::parse_post_turn(rest) {
         Ok((_, true)) => {
-            print!("{}", hook_ctx_govern::help_text());
+            print!("{}", fh_hook_ctx_govern::help_text());
             return 0;
         }
         Ok((args, false)) => args,
@@ -165,8 +165,8 @@ fn hook_post_turn(rest: &[String]) -> i32 {
         Ok(v) if v.is_object() => v,
         _ => serde_json::json!({}),
     };
-    hook_lang::handle_event(&ev);
-    let _ = hook_ctx_govern::post_turn::run_event(args, &ev);
+    fh_hook_lang::handle_event(&ev);
+    let _ = fh_hook_ctx_govern::post_turn::run_event(args, &ev);
     0
 }
 
@@ -175,10 +175,10 @@ fn hook_post_bash(rest: &[String]) -> i32 {
     let mut raw = String::new();
     if std::io::Read::read_to_string(&mut std::io::stdin(), &mut raw).is_ok() {
         if let Ok(ev) = serde_json::from_str::<serde_json::Value>(&raw) {
-            hook_lang::handle_event(&ev);
+            fh_hook_lang::handle_event(&ev);
         }
     }
-    hook_output_ledger::run(rest)
+    fh_hook_output_ledger::run(rest)
 }
 
 fn print_help() {
@@ -266,7 +266,7 @@ fn dispatch(rest: &[String]) -> i32 {
         Some("skills") => dispatch_skills(rest),
         Some("runtime") => runtime_shim::run(&rest[1..]),
         Some("lang") => dispatch_lang(rest),
-        Some("govern") => hook_ctx_govern::run_govern(&rest[1..]),
+        Some("govern") => fh_hook_ctx_govern::run_govern(&rest[1..]),
         Some("fhctx") => fhctx::run(&rest[1..]),
         Some("ovm") => dispatch_ovm(&rest[1..]),
         Some("hook") => dispatch_hook(rest),
@@ -295,9 +295,9 @@ fn dispatch_shim(rest: &[String]) -> i32 {
 
 fn dispatch_skills(rest: &[String]) -> i32 {
     match rest.get(1).map(|s| s.as_str()) {
-        Some("link") => link_agent_skills::run(&rest[2..]),
+        Some("link") => fh_link_agent_skills::run(&rest[2..]),
         None | Some("-h") | Some("--help") | Some("help") => {
-            print!("{}", link_agent_skills::USAGE);
+            print!("{}", fh_link_agent_skills::USAGE);
             0
         }
         Some(other) => {

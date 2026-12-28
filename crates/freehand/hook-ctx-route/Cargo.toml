@@ -1,5 +1,5 @@
 [package]
-name = "hook-ctx-route"
+name = "fh-hook-ctx-route"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

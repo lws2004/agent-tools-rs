@@ -1,5 +1,5 @@
 [package]
-name = "hook-runtime-choice"
+name = "fh-hook-runtime-choice"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
