@@ -25,3 +25,4 @@
 - [0021: 语言漂移提醒文案 A/B 验证](0021-lang-reminder-ab-validation.md)
 - [0022: lang-eval 短英文思考跨步累计](0022-lang-short-english-accumulation.md)
 - [0023: 语言漂移不做流中拦截，维持下一请求前注入](0023-lang-no-stream-interrupt.md)
+- [0024: 语言漂移经本地补丁新增 post_tool 事件提前检测](0024-lang-post-tool-patch.md)

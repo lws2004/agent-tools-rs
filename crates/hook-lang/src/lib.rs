@@ -617,11 +617,13 @@ pub fn run_with(args: &[String], out: &mut dyn Write, _err: &mut dyn Write) -> i
     0
 }
 
-/// hook 判定：给定已解析事件执行 post_turn 漂移兜底（合并入口与 `run()` 共用）。
+/// hook 判定：给定已解析事件执行增量漂移兜底（合并入口与 `run()` 共用）。
+/// 只排除会话启动事件（on_session_start）；其余携带合法 `session` 的事件都触发一次幂等增量扫描
+/// （journal 游标去重），便于宿主或本地补丁用任意步内事件名（post_tool / tool_end 等）提前触发。
 pub fn handle_event(ev: &Value) {
-    if !matches!(
+    if matches!(
         ev.get("event").and_then(|v| v.as_str()),
-        Some("post_turn" | "post_bash")
+        Some("on_session_start")
     ) {
         return;
     }

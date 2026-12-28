@@ -273,6 +273,28 @@ def test_lang():
             failed += 1
             print(f"FAIL lang first-line drift: items={read_transcript(s11)}")
 
+        # post_tool 事件（非 bash 工具批次后由本地补丁触发）与 post_turn/post_bash 同判定
+        s13 = home / ".freehand/sessions/s13"
+        s13.mkdir(parents=True)
+        write_transcript(s13, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
+        write_journal(s13, [(1, DRIFT_TEXT)])
+        ev13 = json.dumps({"event": "post_tool", "session": "s13", "tool": "read"})
+        run([RUST, "hook", "lang"], env, stdin=ev13)
+        if len(read_transcript(s13)) != 2:
+            failed += 1
+            print(f"FAIL lang post_tool drift: items={read_transcript(s13)}")
+
+        # 事件名不绑定：任意携带 session 的事件名（如宿主自定义 tool_end）同样触发增量检测
+        s14 = home / ".freehand/sessions/s14"
+        s14.mkdir(parents=True)
+        write_transcript(s14, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
+        write_journal(s14, [(1, DRIFT_TEXT)])
+        ev14 = json.dumps({"event": "tool_end", "session": "s14", "tool": "edit"})
+        run([RUST, "hook", "lang"], env, stdin=ev14)
+        if len(read_transcript(s14)) != 2:
+            failed += 1
+            print(f"FAIL lang custom-event drift: items={read_transcript(s14)}")
+
         # openai-responses 会话: transcript 提醒用 developer 角色(权重高于 user)
         s10 = home / ".freehand/sessions/s10"
         s10.mkdir(parents=True)
