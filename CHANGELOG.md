@@ -13,6 +13,7 @@
 - **归属复核**：`link-agent-skills` 移入 `crates/freehand/`（硬编码 `FREEHAND_HOME`/`~/.freehand/skills`，非 freehand client 直接报错）；`at-core` 会话 id 校验注释通用化；`ovm write` 路由脚本路径改用 `home()` 拼接；ADR 0029（Supersedes 0028 归属清单）
 
 ### 变更
+- **hook lang / freehand**：freehand 语言漂移改由本地 `lang-pre-request` 补丁在每次模型调用前检测（`atools lang step`，状态内存），漂移时临时注入 developer note、发送后移除，不写 transcript/状态；退役 `lang-append-note` 与 `lang-silent` 补丁；`atools hook post-bash`/`post-turn` 移除 lang 段（保留 ctx-route/ctx-govern）；ADR 0035（Supersedes 0005 触发点部分）
 - **语言纪律**：SSOT 语言条款收紧自检句（改为落笔与工具调用前核上一段思考、成段英文立即中文重述）并合并冗余表述；`lang-eval` 漂移提醒文案收紧（首次思考提醒保留工具输出例外与代码专名照原样锚点，连续性提醒最短化）；dsh-language-zh 同步断言与文档
 - **清理**：去掉已合并/删除入口的修改过程注释；README 未纳入条目改为 `~/.freehand/patches/` 现状，移除已不存在的 freehand-parallel 路径
 - **hook lang**：事件名不再白名单枚举（仅排除 `on_session_start`，其余带合法 `session` 的事件触发幂等增量检测）；Freehand 只有 bash 工具、不做 post_tool 补丁，ADR 0026（Supersedes 0024）

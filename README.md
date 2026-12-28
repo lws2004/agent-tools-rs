@@ -58,7 +58,7 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 `unsafe`�
 已由本工作区承接并生效的入口：
 
 - `~/.local/bin/fhctx`（与 `atools` 硬链、argv0 直分发，替代原 404 行 bash 脚本；见 ADR 0006）
-- `~/.freehand/config.json` 的 hook：`on_session_start`（skill-autolink + 本地补丁 apply）、`pre_bash`（ctx-route）、`post_bash`（lang + ctx-route 观测台账）、`post_turn --apply`（lang + ctx-govern），均一次进程完成
+- `~/.freehand/config.json` 的 hook：`on_session_start`（skill-autolink + 本地补丁 apply）、`pre_bash`（ctx-route）、`post_bash`（ctx-route 观测台账）、`post_turn --apply`（ctx-govern），均一次进程完成；语言漂移由本地 `lang-pre-request` 补丁在每次请求前检测并临时注入
 - PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep`
 - `~/.local/bin/atools` 与 `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools skills link`）
 - `~/.local/bin/ovm`（与 `atools` 硬链，argv0 `ovm` 分发；见 ADR 0014；`check` 仍委托 `ov-check.sh`）
@@ -68,7 +68,7 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 `unsafe`�
 
 未纳入本工作区、仍保留原实现的入口：
 
-- freehand 本地补丁：`~/.freehand/patches/`（`apply.py` 统一调度，含 parallel-bash / truncation-hint / lang-append-note / lang-silent），由 `on_session_start` 自动重打，不纳入本工作区。
+- freehand 本地补丁：`~/.freehand/patches/`（`apply.py` 统一调度，含 parallel-bash / truncation-hint / lang-pre-request），由 `on_session_start` 自动重打，不纳入本工作区。
 - `~/.agents/skills/typed-decide/scripts/memory_route.py` 等判定脚本：低频、依赖 `gateway_client.py` / `state_frame.py` / `calibration.json` 单一真源，仅由 `ovm write` 调用，不单独迁移。
 
 迁移收尾：原版 Python/shell 实现已删除（仓库内 `tests/baseline/`、本机 `~/.freehand/hooks/*.py`、`~/.freehand/context-mode/{route,ts_guard}.py`、`~/.agents/scripts/{find-to-bfs,grep-to-ugrep,find-delete-run,shell_compat.py,link-agent-skills.sh}`），避免误用；Rust 实现是唯一实体，后续优化都在新版进行（见 ADR 0008）。`scripts/diff-*.py` 已改为不依赖原版的行为回归，ctx-govern / hooks 的 golden 快照存于 `tests/golden/`。

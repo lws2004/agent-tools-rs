@@ -378,7 +378,7 @@ def test_combined_entries():
             failed += 1
             print(f"FAIL pre-bash --help: rc={rc} out={out!r}")
 
-        # 2) post-turn：lang 漂移注入 + ctx-govern（观察式，始终 0）
+        # 2) post-turn：ctx-govern 入口，语言漂移不再经此注入（freehand 请求前补丁负责）
         s1 = home / ".freehand/sessions/s1"
         s1.mkdir(parents=True)
         write_transcript(s1, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
@@ -386,17 +386,16 @@ def test_combined_entries():
         (home / ".freehand/config.json").write_text("{}")
         ev = json.dumps({"event": "post_turn", "session": "s1"})
         turn_env = base_env(home, {"ATOOLS_LANG_NO_BRIDGE": "1"})
-        # 首次调用只记 journal 游标基线（不扫历史）
         run([RUST, "hook", "post-turn", "--apply"], turn_env, stdin=ev)
         write_journal(s1, [(1, DRIFT_TEXT)])
         rc, out, err = run([RUST, "hook", "post-turn", "--apply"], turn_env, stdin=ev)
         items = read_transcript(s1)
-        if rc != 0 or out or err or len(items) != 2:
+        if rc != 0 or out or err or len(items) != 1:
             failed += 1
             print(f"FAIL post-turn drift: rc={rc} out={out!r} err={err!r} items={len(items)}")
-        if not (s1 / ".state/lang_drift.json").is_file():
+        if (s1 / ".state/lang_drift.json").exists():
             failed += 1
-            print("FAIL post-turn lang state missing")
+            print("FAIL post-turn should not touch lang state")
         # 非 post_turn 事件不动作
         s2 = home / ".freehand/sessions/s2"
         s2.mkdir(parents=True)
@@ -602,7 +601,7 @@ def test_output_ledger():
         if got[0] != 0 or got != g["result"]:
             failed += 1
             print(f"FAIL ledger stdin not-json:\n  got ={got}\n  want={g['result']}")
-        # 合并入口 hook post-bash：一次 stdin 读取，lang 与台账都要生效（防二次读 stdin 致台账失效）
+        # 合并入口 hook post-bash：一次 stdin 读取，台账生效（lang 已移除，不再写语言状态）
         merge_home = Path(tempfile.mkdtemp(prefix="fh-ledger-merge-"))
         try:
             setup_ledger_fixture(merge_home)
@@ -612,6 +611,9 @@ def test_output_ledger():
             if got[0] != 0 or not ledger or "exact:" not in json.dumps(ledger):
                 failed += 1
                 print(f"FAIL ledger post-bash merge: got={got} ledger={ledger}")
+            if (merge_home / ".freehand/sessions/s1/.state/lang_drift.json").exists():
+                failed += 1
+                print("FAIL post-bash should not touch lang state")
         finally:
             shutil.rmtree(merge_home, ignore_errors=True)
     finally:

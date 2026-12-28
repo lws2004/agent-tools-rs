@@ -36,4 +36,4 @@
 - [0032: skill-autolink 并入 link-agent-skills](0032-merge-skill-autolink.md)
 - [0033: 删除遗留 runtime-choice 单入口](0033-remove-legacy-runtime-choice.md)
 - [0034: post-bash 合并入口共用一次 stdin 读取](0034-post-bash-merge-single-stdin.md)
-- [0034: post-bash 合并入口共用一次 stdin 读取](0034-post-bash-merge-single-stdin.md)
+- [0035: freehand 语言漂移改请求前检测（临时注入不落盘）](0035-freehand-pre-request-lang-guard.md)（Supersedes 0005 触发点部分）
