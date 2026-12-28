@@ -508,17 +508,25 @@ pub const HELP: &str = "用法: atools hook output-ledger
   0  成功（异常亦不阻断会话）
 ";
 
-pub fn run(args: &[String]) -> i32 {
+/// 校验单入口参数：Some(退出码) 表示已处理（帮助/错误），None 继续处理事件。
+fn check_args(args: &[String]) -> Option<i32> {
     match args.first().map(|s| s.as_str()) {
-        None => {}
+        None => None,
         Some("-h") | Some("--help") | Some("help") => {
             print!("{HELP}");
-            return 0;
+            Some(0)
         }
         Some(other) => {
             eprintln!("atools hook output-ledger: unknown argument {other:?} (try --help)");
-            return 2;
+            Some(2)
         }
+    }
+}
+
+/// 单入口：从 stdin 读事件后记录。
+pub fn run(args: &[String]) -> i32 {
+    if let Some(rc) = check_args(args) {
+        return rc;
     }
     let mut raw = String::new();
     if std::io::Read::read_to_string(&mut std::io::stdin(), &mut raw).is_err() {
@@ -528,21 +536,35 @@ pub fn run(args: &[String]) -> i32 {
         Ok(v) => v,
         Err(_) => return 0,
     };
+    handle_event(&event);
+    0
+}
+
+/// 合并入口复用：对已解析的事件记录（不读 stdin，避免与 lang 争抢同一 stdin）。
+pub fn run_event(args: &[String], event: &Value) -> i32 {
+    if let Some(rc) = check_args(args) {
+        return rc;
+    }
+    handle_event(event);
+    0
+}
+
+fn handle_event(event: &Value) {
     if !event.is_object() {
-        return 0;
+        return;
     }
-    let command = str_field(&event, "command");
+    let command = str_field(event, "command");
     if command.trim().is_empty() {
-        return 0;
+        return;
     }
-    record_failure(&event);
-    let size = match output_size(&event) {
+    record_failure(event);
+    let size = match output_size(event) {
         Some(s) => s,
-        None => return 0,
+        None => return,
     };
     let _lock = match StateLock::acquire_at(&state_lock_path()) {
         Ok(l) => l,
-        Err(_) => return 0,
+        Err(_) => return,
     };
     let path = ledger_path();
     let mut ledger: Map<String, Value> = std::fs::read_to_string(&path)
@@ -571,7 +593,7 @@ pub fn run(args: &[String]) -> i32 {
             size,
         );
     }
-    let sid = str_field(&event, "session");
+    let sid = str_field(event, "session");
     if !sid.is_empty() {
         update_session_state(&sid, size);
     }
@@ -588,5 +610,4 @@ pub fn run(args: &[String]) -> i32 {
     if let Ok(text) = serde_json::to_string(&Value::Object(ledger)) {
         let _ = at_core::tmpfile::atomic_write(&path, text.as_bytes());
     }
-    0
 }

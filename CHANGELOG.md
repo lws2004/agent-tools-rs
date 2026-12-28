@@ -22,6 +22,7 @@
 - **shim**：恢复 `egrep`/`fgrep` 入口与改写（`egrep`→`ugrep -E`、`fgrep`→`ugrep -F`），`hook ctx-route` 删除 egrep 同族特例与专用提示，ADR 0020（Supersedes 0013）
 
 ### 修复
+- **hook post-bash**：修复合并入口二次读 stdin 导致 post_bash 观测台账从未写入；`observe` 拆出 `run_event` 复用已解析事件，补合并入口回归；ADR 0034
 - **lang**：短英文思考（单条低于 60/20 字母阈值）连续多步时跨步累计，达标触发漂移提醒；中文行清零累计、碎片与纯代码行不计（ADR 0022）；ADR 0023 记录不做流中拦截的评估结论
 - **rtk-shell**：零参数命令不再经 `printf '%q '` 拼出空串参数（无参 `ls` 报 `ls: : No such file or directory`）；无参 `ls` 仍等价改写为 `rtk ls`，无参 `rg` 交由 `rtk rewrite` 判定回落原生
 

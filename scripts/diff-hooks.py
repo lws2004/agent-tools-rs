@@ -602,6 +602,18 @@ def test_output_ledger():
         if got[0] != 0 or got != g["result"]:
             failed += 1
             print(f"FAIL ledger stdin not-json:\n  got ={got}\n  want={g['result']}")
+        # 合并入口 hook post-bash：一次 stdin 读取，lang 与台账都要生效（防二次读 stdin 致台账失效）
+        merge_home = Path(tempfile.mkdtemp(prefix="fh-ledger-merge-"))
+        try:
+            setup_ledger_fixture(merge_home)
+            ev = {"session": "s1", "cwd": "/tmp", "command": "cat f", "exit_code": 0}
+            got = list(run([RUST, "hook", "post-bash"], base_env(merge_home), stdin=json.dumps(ev)))
+            ledger = read_json(merge_home / ".freehand/state/ctx-route/output-ledger.json")
+            if got[0] != 0 or not ledger or "exact:" not in json.dumps(ledger):
+                failed += 1
+                print(f"FAIL ledger post-bash merge: got={got} ledger={ledger}")
+        finally:
+            shutil.rmtree(merge_home, ignore_errors=True)
     finally:
         shutil.rmtree(rs_home, ignore_errors=True)
     return failed
