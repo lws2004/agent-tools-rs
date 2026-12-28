@@ -153,21 +153,18 @@ pub fn reminder_text(turns: i64, kind: &str) -> String {
     } else {
         "思考漂移"
     };
-    if turns <= 1 {
-        let tail = if kind == "output" {
-            "你刚才的回复正文用了英文。立刻改用简体中文重写回复，从下一个字开始全程用简体中文；不要复述或解释这条提醒，直接给出中文答案。"
-        } else {
-            "你刚才的思考用了英文。立刻改用简体中文重写思考，从下一个字开始全程用简体中文；英文工具输出不改变语言，代码/命令/路径/专名照原样。不要复述或解释这条提醒，直接继续任务。"
-        };
-        format!("【{what}】{tail}")
+    let body = match (turns <= 1, kind == "output") {
+        (true, true) => "上一段回复正文用了英文。从下一个字起改用简体中文重写；不复述、不解释，直接给出答案。",
+        (true, false) => "上一段思考用了英文。从下一个字起改用简体中文思考，英文工具输出不改变语言，代码/专名照原样；不复述、不解释，直接继续任务。",
+        (false, true) => "已连续多步用英文写回复。从下一个字起必须用简体中文；不复述、不解释，直接给出答案。",
+        (false, false) => "已连续多步用英文思考。从下一个字起必须用简体中文思考；不复述、不解释，直接继续任务。",
+    };
+    let head = if turns <= 1 {
+        format!("【{what}】")
     } else {
-        let tail = if kind == "output" {
-            "你已连续多步用英文写回复。立刻停止英文，从下一个字开始必须用简体中文回复；不要复述或解释这条提醒，直接给出中文答案。"
-        } else {
-            "你已连续多步用英文思考。立刻停止英文，从下一个字开始必须用简体中文思考；不要复述或解释这条提醒，直接继续任务。"
-        };
-        format!("【连续 {turns} 步{what}】{tail}")
-    }
+        format!("【连续 {turns} 步{what}】")
+    };
+    format!("{head}{body}")
 }
 
 /// 是否应注入提醒：reminded_before 指此前是否已提醒过且尚未恢复。
@@ -391,9 +388,9 @@ mod tests {
         }
         assert_eq!(injected, vec![1, 2, 3, 4]);
         assert!(texts[0].starts_with("【思考漂移】"));
-        assert!(texts[0].contains("立刻改用简体中文重写思考"));
+        assert!(texts[0].contains("从下一个字起改用简体中文思考"));
         assert!(texts[1].starts_with("【连续 2 步思考漂移】"));
-        assert!(texts[1].contains("立刻停止英文"));
+        assert!(texts[1].contains("从下一个字起必须用简体中文"));
         let r = evaluate(&json!({"turn": 5, "reasoning": OK, "state": st}));
         assert_eq!(r["reset"], false, "一次非漂移不算恢复");
         assert_eq!(r["state"]["reminded_turn"], 4);
@@ -594,7 +591,7 @@ Then I will run the tests and confirm the behavior before reporting back to the 
         let r = step(&json!({"reasoning": DRIFT, "state": {}, "kind": "output"}));
         let text = r["text"].as_str().unwrap();
         assert!(text.starts_with("【结果输出漂移】"));
-        assert!(text.contains("立刻改用简体中文重写回复"));
+        assert!(text.contains("从下一个字起改用简体中文重写"));
         assert!(!text.contains("内部推理"));
         let r = step(&json!({"reasoning": DRIFT, "state": {}}));
         assert!(r["text"].as_str().unwrap().starts_with("【思考漂移】"));
