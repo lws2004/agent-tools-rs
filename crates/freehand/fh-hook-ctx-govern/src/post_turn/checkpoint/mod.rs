@@ -4,6 +4,5 @@ pub mod anchor;
 pub mod build;
 pub mod semantic;
 
-pub use anchor::*;
 pub use build::*;
 pub use semantic::*;
