@@ -1,4 +1,4 @@
-//! on_session_start 自动投影入口（原 fh-hook-skill-autolink，并入 link-agent-skills）：自动同步 ~/.agents/skills 新技能。
+//! on_session_start 自动投影入口：自动同步 ~/.agents/skills 新技能。
 //!
 //! 复用 link-agent-skills（SSOT）；快速路径：源技能集合与目标软链集合都不变则跳过。
 //! 用集合签名而非 mtime（秒级粒度在同秒增删时会漏）。幂等、静默、异常不阻断会话。

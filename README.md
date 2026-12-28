@@ -68,7 +68,7 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 `unsafe`�
 
 未纳入本工作区、仍保留原实现的入口：
 
-- 一次性本地并发补丁：`~/.agents/scripts/freehand-parallel/patch.py` 维护 freehand-ai 的并发与 ACP 工具 ID 锚点，由 `on_session_start` 直接调用，不纳入本工作区。
+- freehand 本地补丁：`~/.freehand/patches/`（`apply.py` 统一调度，含 parallel-bash / truncation-hint / lang-append-note / lang-silent），由 `on_session_start` 自动重打，不纳入本工作区。
 - `~/.agents/skills/typed-decide/scripts/memory_route.py` 等判定脚本：低频、依赖 `gateway_client.py` / `state_frame.py` / `calibration.json` 单一真源，仅由 `ovm write` 调用，不单独迁移。
 
 迁移收尾：原版 Python/shell 实现已删除（仓库内 `tests/baseline/`、本机 `~/.freehand/hooks/*.py`、`~/.freehand/context-mode/{route,ts_guard}.py`、`~/.agents/scripts/{find-to-bfs,grep-to-ugrep,find-delete-run,shell_compat.py,link-agent-skills.sh}`），避免误用；Rust 实现是唯一实体，后续优化都在新版进行（见 ADR 0008）。`scripts/diff-*.py` 已改为不依赖原版的行为回归，ctx-govern / hooks 的 golden 快照存于 `tests/golden/`。

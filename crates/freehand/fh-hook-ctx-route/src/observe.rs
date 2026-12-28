@@ -1,4 +1,4 @@
-//! post_bash 观测台账（原 fh-hook-output-ledger，并入 ctx-route）：记录每条命令的实际输出字节数，供 pre_bash 对同类命令放宽判定。
+//! post_bash 观测台账：记录每条命令的实际输出字节数，供 pre_bash 对同类命令放宽判定。
 //!
 //! 替代已退役的 output-ledger.py（ADR 0008）：契约：
 //!   事件字段: session / cwd / command / exit_code / duration_s

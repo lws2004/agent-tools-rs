@@ -13,6 +13,7 @@
 - **归属复核**：`link-agent-skills` 移入 `crates/freehand/`（硬编码 `FREEHAND_HOME`/`~/.freehand/skills`，非 freehand client 直接报错）；`at-core` 会话 id 校验注释通用化；`ovm write` 路由脚本路径改用 `home()` 拼接；ADR 0029（Supersedes 0028 归属清单）
 
 ### 变更
+- **清理**：去掉已合并/删除入口的修改过程注释；README 未纳入条目改为 `~/.freehand/patches/` 现状，移除已不存在的 freehand-parallel 路径
 - **hook lang**：事件名不再白名单枚举（仅排除 `on_session_start`，其余带合法 `session` 的事件触发幂等增量检测）；Freehand 只有 bash 工具、不做 post_tool 补丁，ADR 0026（Supersedes 0024）
 
 ### 测试
