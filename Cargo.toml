@@ -4,15 +4,16 @@ members = [
     "crates/shared/shell-compat",
     "crates/shared/find-to-bfs",
     "crates/shared/grep-to-ugrep",
-    "crates/freehand/link-agent-skills",
+    "crates/freehand/fh-link-agent-skills",
     "crates/shared/lang-eval",
-    "crates/freehand/hook-lang",
-    "crates/freehand/hook-skill-autolink",
-    "crates/freehand/hook-output-ledger",
-    "crates/freehand/hook-ctx-route",
+    "crates/freehand/fh-hook-lang",
+    "crates/freehand/fh-hook-skill-autolink",
+    "crates/freehand/fh-hook-output-ledger",
+    "crates/freehand/fh-hook-ctx-route",
     "crates/shared/runtime-shim",
-    "crates/freehand/hook-rtk-shell",
-    "crates/freehand/hook-ctx-govern",
+    "crates/freehand/fh-hook-rtk-shell",
+    "crates/freehand/fh-hook-ctx-govern",
+    "crates/freehand/fh-hook-runtime-choice",
     "crates/freehand/fhctx",
     "crates/atools",
     "crates/shared/ovm",
@@ -33,16 +34,16 @@ ovm = { path = "crates/shared/ovm" }
 shell-compat = { path = "crates/shared/shell-compat" }
 find-to-bfs = { path = "crates/shared/find-to-bfs" }
 grep-to-ugrep = { path = "crates/shared/grep-to-ugrep" }
-fh-link-agent-skills = { path = "crates/freehand/link-agent-skills" }
+fh-link-agent-skills = { path = "crates/freehand/fh-link-agent-skills" }
 lang-eval = { path = "crates/shared/lang-eval" }
-fh-hook-lang = { path = "crates/freehand/hook-lang" }
-fh-hook-skill-autolink = { path = "crates/freehand/hook-skill-autolink" }
-fh-hook-output-ledger = { path = "crates/freehand/hook-output-ledger" }
-fh-hook-ctx-route = { path = "crates/freehand/hook-ctx-route" }
+fh-hook-lang = { path = "crates/freehand/fh-hook-lang" }
+fh-hook-skill-autolink = { path = "crates/freehand/fh-hook-skill-autolink" }
+fh-hook-output-ledger = { path = "crates/freehand/fh-hook-output-ledger" }
+fh-hook-ctx-route = { path = "crates/freehand/fh-hook-ctx-route" }
 runtime-shim = { path = "crates/shared/runtime-shim" }
-fh-hook-rtk-shell = { path = "crates/freehand/hook-rtk-shell" }
-fh-hook-ctx-govern = { path = "crates/freehand/hook-ctx-govern" }
-fh-hook-runtime-choice = { path = "crates/freehand/hook-runtime-choice" }
+fh-hook-rtk-shell = { path = "crates/freehand/fh-hook-rtk-shell" }
+fh-hook-ctx-govern = { path = "crates/freehand/fh-hook-ctx-govern" }
+fh-hook-runtime-choice = { path = "crates/freehand/fh-hook-runtime-choice" }
 fhctx = { path = "crates/freehand/fhctx" }
 fancy-regex = "0.22"
 glob = "0.3"
