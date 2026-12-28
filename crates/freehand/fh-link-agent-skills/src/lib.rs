@@ -5,6 +5,8 @@
 //!   - 目标指向其它位置的软链 → 默认跳过，--force 才改
 //!   - 每个 client 有各自默认排除表（freehand: lark-*）
 
+pub mod autolink;
+
 use at_core::pathutil;
 use std::io::Write;
 use std::path::{Path, PathBuf};

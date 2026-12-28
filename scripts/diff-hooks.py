@@ -626,7 +626,6 @@ def test_help_contract():
             ["hook", "ctx-route", "--help"],
             ["hook", "ctx-govern", "--help"],
             ["hook", "rtk-shell", "--help"],
-            ["hook", "runtime-choice", "--help"],
             ["govern", "--help"],
             ["runtime", "--help"],
             ["skills", "link", "--help"],

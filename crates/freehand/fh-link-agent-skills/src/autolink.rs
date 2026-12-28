@@ -1,4 +1,4 @@
-//! hook-skill-autolink — Freehand on_session_start hook: 自动投影 ~/.agents/skills 新技能。
+//! on_session_start 自动投影入口（原 fh-hook-skill-autolink，并入 link-agent-skills）：自动同步 ~/.agents/skills 新技能。
 //!
 //! 复用 link-agent-skills（SSOT）；快速路径：源技能集合与目标软链集合都不变则跳过。
 //! 用集合签名而非 mtime（秒级粒度在同秒增删时会漏）。幂等、静默、异常不阻断会话。
@@ -110,7 +110,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut out_buf: Vec<u8> = Vec::new();
     let mut err_buf: Vec<u8> = Vec::new();
     let args: Vec<String> = vec!["--client".to_string(), "freehand".to_string()];
-    let _ = fh_link_agent_skills::run_with(&args, &mut out_buf, &mut err_buf);
+    let _ = crate::run_with(&args, &mut out_buf, &mut err_buf);
     if let Ok(new_sig) = sig() {
         if let Some(parent) = state_path().parent() {
             let _ = std::fs::create_dir_all(parent);

@@ -33,3 +33,5 @@
 - [0029: link-agent-skills 归 freehand 适配，shared 判据严格执行](0029-link-agent-skills-belongs-to-freehand.md)
 - [0030: freehand 适配 crate 统一 fh- 前缀](0030-fh-prefix-naming.md)
 - [0031: output-ledger 并入 ctx-route，按决策闭环聚焦 crate](0031-merge-output-ledger-into-ctx-route.md)
+- [0032: skill-autolink 并入 link-agent-skills](0032-merge-skill-autolink.md)
+- [0033: 删除遗留 runtime-choice 单入口](0033-remove-legacy-runtime-choice.md)

@@ -7,12 +7,10 @@ members = [
     "crates/freehand/fh-link-agent-skills",
     "crates/shared/lang-eval",
     "crates/freehand/fh-hook-lang",
-    "crates/freehand/fh-hook-skill-autolink",
     "crates/freehand/fh-hook-ctx-route",
     "crates/shared/runtime-shim",
     "crates/freehand/fh-hook-rtk-shell",
     "crates/freehand/fh-hook-ctx-govern",
-    "crates/freehand/fh-hook-runtime-choice",
     "crates/freehand/fhctx",
     "crates/atools",
     "crates/shared/ovm",
@@ -36,12 +34,10 @@ grep-to-ugrep = { path = "crates/shared/grep-to-ugrep" }
 fh-link-agent-skills = { path = "crates/freehand/fh-link-agent-skills" }
 lang-eval = { path = "crates/shared/lang-eval" }
 fh-hook-lang = { path = "crates/freehand/fh-hook-lang" }
-fh-hook-skill-autolink = { path = "crates/freehand/fh-hook-skill-autolink" }
 fh-hook-ctx-route = { path = "crates/freehand/fh-hook-ctx-route" }
 runtime-shim = { path = "crates/shared/runtime-shim" }
 fh-hook-rtk-shell = { path = "crates/freehand/fh-hook-rtk-shell" }
 fh-hook-ctx-govern = { path = "crates/freehand/fh-hook-ctx-govern" }
-fh-hook-runtime-choice = { path = "crates/freehand/fh-hook-runtime-choice" }
 fhctx = { path = "crates/freehand/fhctx" }
 fancy-regex = "0.22"
 glob = "0.3"

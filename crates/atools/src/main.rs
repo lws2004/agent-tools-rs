@@ -2,7 +2,7 @@
 //!
 //! 用法:
 //!   atools shim <find|grep|egrep|fgrep> [--command CMD | --args ... | --exec ...] [args...]
-//!   atools hook pre-bash|post-turn|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell|runtime-choice [args...]
+//!   atools hook pre-bash|post-turn|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell [args...]
 //!   atools hook post-bash [args...]
 //!   atools govern <summary|compact|cycle|digest|verify> [args...]
 //!   atools runtime <bun|native> add|remove|list|check [args...]
@@ -87,12 +87,11 @@ fn dispatch_ovm(rest: &[String]) -> i32 {
 fn hook_dispatch(name: &str, rest: &[String]) -> Option<i32> {
     match name {
         "lang" => Some(fh_hook_lang::run(rest)),
-        "skill-autolink" => Some(fh_hook_skill_autolink::run(rest)),
+        "skill-autolink" => Some(fh_link_agent_skills::autolink::run(rest)),
         "output-ledger" => Some(fh_hook_ctx_route::observe::run(rest)),
         "ctx-route" => Some(fh_hook_ctx_route::run(rest)),
         "rtk-shell" => Some(fh_hook_rtk_shell::run(rest)),
         "ctx-govern" => Some(fh_hook_ctx_govern::run_hook(rest)),
-        "runtime-choice" => Some(fh_hook_runtime_choice::run(rest)),
         "pre-bash" => Some(hook_pre_bash(rest)),
         "post-turn" => Some(hook_post_turn(rest)),
         _ => None,
@@ -196,7 +195,7 @@ hook  freehand 会话 hook（配置入口在前，单段为底层/诊断）:
   hook pre-bash             pre_bash 入口（ctx-route，一次进程）
   hook post-turn [--apply]  post_turn 合并入口（lang + ctx-govern，一次进程）
   hook post-bash            post_bash 合并入口（lang + output-ledger，一次进程）
-  hook lang|skill-autolink|output-ledger|ctx-route|runtime-choice|rtk-shell|ctx-govern
+  hook lang|skill-autolink|output-ledger|ctx-route|rtk-shell|ctx-govern
                             单段底层入口（诊断与回归用）
 
 govern 上下文治理（手动）:
