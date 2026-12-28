@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 文档
+- **README / ADR 0025**：登记 crate 归属表（共享核心 vs freehand 适配）；单 agent 资产留在各自目录，工作区 crate 不按 agent 拆目录
+
 ### 变更
 - **hook lang**：事件名不再白名单枚举（仅排除 `on_session_start`，其余带合法 `session` 的事件触发幂等增量检测），配合非 bash 工具批次后的 `post_tool` 事件提前注入提醒；配套 freehand 本地补丁 `lang-post-tool`，ADR 0024
 

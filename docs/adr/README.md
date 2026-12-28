@@ -26,3 +26,4 @@
 - [0022: lang-eval 短英文思考跨步累计](0022-lang-short-english-accumulation.md)
 - [0023: 语言漂移不做流中拦截，维持下一请求前注入](0023-lang-no-stream-interrupt.md)
 - [0024: 语言漂移经本地补丁新增 post_tool 事件提前检测](0024-lang-post-tool-patch.md)
+- [0025: 单 agent 资产按目录归属，工作区 crate 不按 agent 拆目录](0025-crate-ownership-layering.md)
