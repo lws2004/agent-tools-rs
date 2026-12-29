@@ -24,7 +24,7 @@ pub const DRIFT_MAX_CJK_RATIO: f64 = 0.30;
 pub const DRIFT_MAX_ZH_SENT_SHARE: f64 = 0.25;
 /// 句子判为英文句所需的最少拉丁字母数（过滤碎片）。
 const EN_SENTENCE_MIN_LETTERS: usize = 15;
-pub const DRIFT_ESCALATE_EVERY: i64 = 1;
+pub const DRIFT_ESCALATE_EVERY: i64 = 3;
 pub const DRIFT_RECOVER_STREAK: i64 = 3;
 
 pub fn strip_code(text: &str) -> String {
@@ -325,7 +325,16 @@ pub fn evaluate(input: &Value) -> Value {
         let new_state = make_state(Some(turn), consec, turn, reminders + 1, 0, 0, 0);
         json!({"inject": true, "drifted": true, "text": text, "state": new_state, "reset": false})
     } else {
-        let new_state = make_state(reminded_turn, consec, turn, reminders, 0, 0, 0);
+        // 冷却期内不注入，但保留短英文累计，避免下一句短英文因被清零而漏检。
+        let new_state = make_state(
+            reminded_turn,
+            consec,
+            turn,
+            reminders,
+            0,
+            short_en,
+            short_steps,
+        );
         json!({"inject": false, "drifted": true, "text": "", "state": new_state, "reset": false})
     }
 }
@@ -386,10 +395,10 @@ mod tests {
             }
             st = r["state"].clone();
         }
-        assert_eq!(injected, vec![1, 2, 3, 4]);
+        assert_eq!(injected, vec![1, 4]);
         assert!(texts[0].starts_with("【思考漂移】"));
         assert!(texts[0].contains("从下一个字起改用简体中文思考"));
-        assert!(texts[1].starts_with("【连续 2 步思考漂移】"));
+        assert!(texts[1].starts_with("【连续 4 步思考漂移】"));
         assert!(texts[1].contains("从下一个字起必须用简体中文"));
         let r = evaluate(&json!({"turn": 5, "reasoning": OK, "state": st}));
         assert_eq!(r["reset"], false, "一次非漂移不算恢复");
@@ -419,7 +428,7 @@ mod tests {
             }
             st = r["state"].clone();
         }
-        assert_eq!(injected, vec![1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(injected, vec![1, 4, 7]);
         let r = step(&json!({"reasoning": OK, "state": st}));
         assert_eq!(r["reset"], false);
         let r = step(&json!({"reasoning": OK, "state": r["state"].clone()}));
@@ -531,14 +540,21 @@ Then I will run the tests and confirm the behavior before reporting back to the 
         let r = evaluate(&json!({"turn": 2, "reasoning": short_en, "state": st}));
         assert_eq!(r["drifted"], false);
         let st = r["state"].clone();
-        // 第二条累计 >= 20 且跨两步 -> 连续漂移提醒
+        // 第二条累计 >= 20 且跨两步 -> 判漂移，但处于 3 步冷却内不注入
         let r = evaluate(&json!({"turn": 3, "reasoning": short_en, "state": st}));
         assert_eq!(r["drifted"], true);
+        assert_eq!(r["inject"], false);
+        let st = r["state"].clone();
+        // 第 4 步仍在冷却（consec=3）；第 5 步 consec=4 才重新提醒
+        let r = evaluate(&json!({"turn": 4, "reasoning": short_en, "state": st}));
+        assert_eq!(r["inject"], false);
+        let st = r["state"].clone();
+        let r = evaluate(&json!({"turn": 5, "reasoning": short_en, "state": st}));
         assert_eq!(r["inject"], true);
         assert!(r["text"]
             .as_str()
             .unwrap()
-            .starts_with("【连续 2 步思考漂移】"));
+            .starts_with("【连续 4 步思考漂移】"));
     }
 
     #[test]
@@ -553,17 +569,23 @@ Then I will run the tests and confirm the behavior before reporting back to the 
         // 未提醒状态下: 短英文不判漂移
         let r = evaluate(&json!({"turn": 1, "reasoning": short_en, "state": {}}));
         assert_eq!(r["drifted"], false);
-        // 已提醒未恢复: 短英文立刻再提醒, 文案升级为连续步数
+        // 首次提醒后 3 步冷却内：短英文仍判漂移但不重复注入
         let r = evaluate(&json!({"turn": 1, "reasoning": DRIFT, "state": {}}));
         assert_eq!(r["inject"], true);
         let st = r["state"].clone();
         let r = evaluate(&json!({"turn": 2, "reasoning": short_en, "state": st}));
         assert_eq!(r["drifted"], true);
+        assert_eq!(r["inject"], false);
+        let st = r["state"].clone();
+        let r = evaluate(&json!({"turn": 3, "reasoning": short_en, "state": st}));
+        assert_eq!(r["inject"], false);
+        let st = r["state"].clone();
+        let r = evaluate(&json!({"turn": 4, "reasoning": short_en, "state": st}));
         assert_eq!(r["inject"], true);
         assert!(r["text"]
             .as_str()
             .unwrap()
-            .starts_with("【连续 2 步思考漂移】"));
+            .starts_with("【连续 4 步思考漂移】"));
     }
 
     #[test]

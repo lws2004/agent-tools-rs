@@ -241,20 +241,22 @@ def test_lang():
             if not pend.is_file() or len(items) != 1:
                 failed += 1
                 print(f"FAIL lang bridge queue: rc={rc} pending={pend.is_file()} items={len(items)}")
-            # 模拟 running 进程没消费: pending 滞留(超过宽限期), 下一步漂移应回退 transcript 并清 pending
+            # 冷却期内(3 步)即使 pending 滞留也不再生成提醒；第 4 步漂移才回退 transcript 并清 pending
             if pend.is_file():
                 old = time.time() - 120
                 os.utime(pend, (old, old))
-            write_journal(sb, [(2, DRIFT_TEXT)])
-            run([RUST, "fh", "hook", "lang"], benv, stdin=ev)
+            for seq in (2, 3, 4):
+                write_journal(sb, [(seq, DRIFT_TEXT)])
+                run([RUST, "fh", "hook", "lang"], benv, stdin=ev)
             items = read_transcript(sb)
             if pend.is_file() or len(items) != 2:
                 failed += 1
                 print(f"FAIL lang bridge fallback: pending={pend.is_file()} items={len(items)}")
-            # 桥正常消费(删 pending)后, 下一步继续走静默桥
-            if pend.is_file():
-                pend.unlink()
-            write_journal(sb, [(3, DRIFT_TEXT)])
+            # 3 步中文恢复后, 冷却结束后继续走静默桥
+            for seq in (5, 6, 7):
+                write_journal(sb, [(seq, OK_TEXT)])
+                run([RUST, "fh", "hook", "lang"], benv, stdin=ev)
+            write_journal(sb, [(8, DRIFT_TEXT)])
             run([RUST, "fh", "hook", "lang"], benv, stdin=ev)
             if not pend.is_file() or len(read_transcript(sb)) != 2:
                 failed += 1

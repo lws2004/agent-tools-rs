@@ -23,3 +23,7 @@ Supersedes [0005](0005-hook-lang-drift-guard.md) 的触发点与注入通道部�
 - freehand 覆盖每次 LLM 请求前（含无工具调用的连续思考步），提醒不落盘、不触发 transcript 外部编辑提示，与 pi 形态一致。
 - 补丁需随 freehand 升级维护锚点（`apply.py --ensure` 自动重打，失配报错）；每次请求多一次约 10ms 的 `atools` 子进程检测。
 - 状态在进程内存，重启重置（与 pi 一致）；存量 `.state/lang_drift.json` 不再被读取。
+
+## 后续：提醒降频（2026-12-29，ADR 0037）
+
+实测 `lang-pre-request` 在长技术任务中提醒偏密（本会话 40 条 reasoning 触发 15 次，约每 2.7 步一次），且提醒后 3 步内仍有 36%–52% 英文 reasoning。共享核心 `lang-eval` 将连续漂移提醒间隔 `DRIFT_ESCALATE_EVERY` 从 1 调整为 3：首次漂移仍立即最强文案，冷却期内继续判 `drifted=true` 并保留短英文累计，但不重复注入；3 步中文恢复后复位。近因/持久提醒按 ADR 0005 与 0021 的结论不恢复（持久近因无效、纯指向显著更差）。

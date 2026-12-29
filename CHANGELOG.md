@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 ### 变更
+- **lang**：连续漂移提醒从每步改为每 3 步（`DRIFT_ESCALATE_EVERY = 3`），保留首次最强文案与 3 步中文恢复复位；冷却期内仍判漂移并保留短英文累计，避免漏检；单测与 `scripts/diff-hooks.py` 同步冷却节奏
+
+### 变更
 - **CLI 归属**：Freehand 专用入口收敛到 `atools fh <...>`（`fh hook|govern|skills|ctx`），顶层只留共享 `shim|runtime|lang|ovm`；`~/.freehand/config.json` 活跃 hook、`~/.bash_profile` rtk-shim、`scripts/deploy.sh` 预检、帮助文本与 `scripts/diff-*.py` 同步切换；`atools fhctx` 顶层子命令退役（保留 `fhctx` argv0 硬链）；ADR 0036
 
 
