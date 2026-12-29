@@ -241,7 +241,7 @@ def test_lang():
             if not pend.is_file() or len(items) != 1:
                 failed += 1
                 print(f"FAIL lang bridge queue: rc={rc} pending={pend.is_file()} items={len(items)}")
-            # 冷却期内(3 步)即使 pending 滞留也不再生成提醒；第 4 步漂移才回退 transcript 并清 pending
+            # 冷却期内(2 步)即使 pending 滞留也不再生成提醒；第 3 步漂移才回退 transcript 并清 pending
             if pend.is_file():
                 old = time.time() - 120
                 os.utime(pend, (old, old))

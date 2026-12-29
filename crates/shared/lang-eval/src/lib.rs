@@ -24,7 +24,7 @@ pub const DRIFT_MAX_CJK_RATIO: f64 = 0.30;
 pub const DRIFT_MAX_ZH_SENT_SHARE: f64 = 0.25;
 /// 句子判为英文句所需的最少拉丁字母数（过滤碎片）。
 const EN_SENTENCE_MIN_LETTERS: usize = 15;
-pub const DRIFT_ESCALATE_EVERY: i64 = 3;
+pub const DRIFT_ESCALATE_EVERY: i64 = 2;
 pub const DRIFT_RECOVER_STREAK: i64 = 3;
 
 pub fn strip_code(text: &str) -> String {
@@ -395,14 +395,14 @@ mod tests {
             }
             st = r["state"].clone();
         }
-        assert_eq!(injected, vec![1, 4]);
+        assert_eq!(injected, vec![1, 3]);
         assert!(texts[0].starts_with("【思考漂移】"));
         assert!(texts[0].contains("从下一个字起改用简体中文思考"));
-        assert!(texts[1].starts_with("【连续 4 步思考漂移】"));
+        assert!(texts[1].starts_with("【连续 3 步思考漂移】"));
         assert!(texts[1].contains("从下一个字起必须用简体中文"));
         let r = evaluate(&json!({"turn": 5, "reasoning": OK, "state": st}));
         assert_eq!(r["reset"], false, "一次非漂移不算恢复");
-        assert_eq!(r["state"]["reminded_turn"], 4);
+        assert_eq!(r["state"]["reminded_turn"], 3);
         st = r["state"].clone();
         let r = evaluate(&json!({"turn": 6, "reasoning": OK, "state": st}));
         assert_eq!(r["reset"], false, "两次非漂移仍不算恢复(门槛 3)");
@@ -428,7 +428,7 @@ mod tests {
             }
             st = r["state"].clone();
         }
-        assert_eq!(injected, vec![1, 4, 7]);
+        assert_eq!(injected, vec![1, 3, 5, 7]);
         let r = step(&json!({"reasoning": OK, "state": st}));
         assert_eq!(r["reset"], false);
         let r = step(&json!({"reasoning": OK, "state": r["state"].clone()}));
@@ -540,21 +540,17 @@ Then I will run the tests and confirm the behavior before reporting back to the 
         let r = evaluate(&json!({"turn": 2, "reasoning": short_en, "state": st}));
         assert_eq!(r["drifted"], false);
         let st = r["state"].clone();
-        // 第二条累计 >= 20 且跨两步 -> 判漂移，但处于 3 步冷却内不注入
+        // 第二条累计 >= 20 且跨两步 -> 判漂移，2 步冷却后重新提醒
         let r = evaluate(&json!({"turn": 3, "reasoning": short_en, "state": st}));
         assert_eq!(r["drifted"], true);
         assert_eq!(r["inject"], false);
         let st = r["state"].clone();
-        // 第 4 步仍在冷却（consec=3）；第 5 步 consec=4 才重新提醒
         let r = evaluate(&json!({"turn": 4, "reasoning": short_en, "state": st}));
-        assert_eq!(r["inject"], false);
-        let st = r["state"].clone();
-        let r = evaluate(&json!({"turn": 5, "reasoning": short_en, "state": st}));
         assert_eq!(r["inject"], true);
         assert!(r["text"]
             .as_str()
             .unwrap()
-            .starts_with("【连续 4 步思考漂移】"));
+            .starts_with("【连续 3 步思考漂移】"));
     }
 
     #[test]
@@ -569,7 +565,7 @@ Then I will run the tests and confirm the behavior before reporting back to the 
         // 未提醒状态下: 短英文不判漂移
         let r = evaluate(&json!({"turn": 1, "reasoning": short_en, "state": {}}));
         assert_eq!(r["drifted"], false);
-        // 首次提醒后 3 步冷却内：短英文仍判漂移但不重复注入
+        // 首次提醒后 2 步冷却内：短英文仍判漂移但不重复注入
         let r = evaluate(&json!({"turn": 1, "reasoning": DRIFT, "state": {}}));
         assert_eq!(r["inject"], true);
         let st = r["state"].clone();
@@ -578,14 +574,11 @@ Then I will run the tests and confirm the behavior before reporting back to the 
         assert_eq!(r["inject"], false);
         let st = r["state"].clone();
         let r = evaluate(&json!({"turn": 3, "reasoning": short_en, "state": st}));
-        assert_eq!(r["inject"], false);
-        let st = r["state"].clone();
-        let r = evaluate(&json!({"turn": 4, "reasoning": short_en, "state": st}));
         assert_eq!(r["inject"], true);
         assert!(r["text"]
             .as_str()
             .unwrap()
-            .starts_with("【连续 4 步思考漂移】"));
+            .starts_with("【连续 3 步思考漂移】"));
     }
 
     #[test]
