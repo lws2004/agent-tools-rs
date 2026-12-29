@@ -1,0 +1,37 @@
+name: release
+
+on:
+  push:
+    branches: [master, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tag-check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Verify version tag matches Cargo.toml
+        run: |
+          ver="$(awk '
+            /^\[workspace\.package\]/ { in_ws = 1; next }
+            in_ws && /^\[/ { exit }
+            in_ws && /^version = "/ { gsub(/^version = "|"$/, ""); print; exit }
+          ' Cargo.toml)"
+          tag="atools-v${ver}"
+          git rev-parse --verify "refs/tags/$tag" >/dev/null || {
+            echo "release: 缺少版本 tag $tag，请执行 scripts/release.sh 并提交 chore(release): $ver 与 tag" >&2
+            exit 1
+          }
+          tag_sha="$(git rev-list -n 1 "$tag")"
+          [ "$tag_sha" = "$GITHUB_SHA" ] || {
+            echo "release: tag $tag 指向 $tag_sha，而非当前 HEAD $GITHUB_SHA" >&2
+            exit 1
+          }

@@ -1,0 +1,19 @@
+# release-plz 配置：以 conventional commits 自动计算工作区统一版本，不发布到 crates.io。
+# 本地版本由 scripts/release.sh 调用 `release-plz update` 生成，再由 scripts/deploy.sh 部署。
+
+[workspace]
+# 无 crates.io 发布；版本以 git 提交与 tag 为准（基线 tag 模板 atools-v{{ version }}）。
+git_only = true
+publish = false
+semver_check = false
+git_release_enable = false
+git_tag_enable = false
+# 0.x 阶段 feat 也升 minor，与项目既有 semver 约定一致（纯修复 patch、破坏性 major）。
+features_always_increment_minor = true
+# 仅 conventional commits 中会改变产物的类型触发版本更新（排除 docs/chore/style/test/ci）。
+release_commits = '^(feat|fix|perf|refactor|build)(\(.+\))?(!)?: '
+# CHANGELOG 由项目手工维护，禁止 release-plz 自动改写。
+changelog_update = false
+# 工作区统一版本，所有 crate 以同一 tag 为基线。
+git_tag_name = "atools-v{{ version }}"
+

@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
-# semver 门禁：自最近一次版本提交以来 crates/ 有变更时，工作区版本必须已升级且与 Cargo.lock 一致。
+# 版本门禁：工作区版本与 Cargo.lock 一致，且自最近一次版本提交以来的常规提交
+# 已反映到当前版本号（由 release-plz 按 conventional commits 计算）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 USAGE='用法: scripts/check-version.sh
 
-semver 门禁：自最近一次 chore(release) 提交以来 crates/ 有变更时，工作区版本必须已升级，且 Cargo.toml 与 Cargo.lock 一致。
+版本门禁：Cargo.toml 与 Cargo.lock(atools) 版本一致；自最近一次 chore(release)
+提交以来，若存在会触发发版的常规提交（feat|fix|perf|refactor|build，含破坏性
+标记），则当前版本必须高于基线版本（由 release-plz update 计算）。
+docs/chore/style/test/ci 与纯注释改动不要求升版。
 
 参数:
   -h, --help  显示本用法并退出 0
 
 退出码:
   0  版本一致且满足门禁（或无需升版）
-  1  版本未升、锁文件不一致或无法读取版本
+  1  版本不一致或存在未升版的行为提交
   2  参数错误'
 case "${1:-}" in
   -h|--help)
@@ -47,19 +51,23 @@ if [ "$lock_ver" != "$cur" ]; then
   exit 1
 fi
 
-# 以最近一次单独的版本提交为基线：其之后的任何 crates/ 改动都必须伴随下一次升版。
 base="$(git --no-pager log --format=%H --grep='^chore(release)' -1 || true)"
 if [ -z "$base" ]; then
   echo "check-version: 未找到版本基线提交，跳过" >&2
   exit 0
 fi
 base_ver="$(git show "$base:Cargo.toml" | workspace_version /dev/stdin)"
-code_changed=0
-if ! git diff --quiet "$base" -- crates; then code_changed=1; fi
-if [ -n "$(git ls-files --others --exclude-standard -- crates)" ]; then code_changed=1; fi
-if [ "$code_changed" -eq 1 ] && [ "$cur" = "$base_ver" ]; then
-  echo "check-version: 自 $base ($base_ver) 以来 crates/ 有代码变更，但版本仍为 $cur" >&2
-  echo "  请按 semver 单独提交版本更新（行为变更升 minor，纯修复升 patch）" >&2
-  git --no-pager log --oneline "$base..HEAD" -- crates >&2 || true
-  exit 1
+# 与 release-plz.toml 的 release_commits + 路径 diff 语义对齐：
+# 需要同时存在会触发发版的常规提交，且 crates/ 自基线有改动。
+# 纯注释/文档/测试若以 docs/chore/style/test/ci 提交则不触发升版。
+if git --no-pager log --format=%s "$base..HEAD" \
+  | grep -Eq '^(feat|fix|perf|refactor|build)(\(.+\))?(!)?: ' \
+  && ! git diff --quiet "$base" -- crates ':!*.md' ':!*/doc.rs'; then
+  if [ "$cur" = "$base_ver" ]; then
+    echo "check-version: 自 $base ($base_ver) 以来存在行为/API 变更提交，但版本仍为 $cur" >&2
+    echo "  请运行 scripts/release.sh（release-plz update）生成版本与单独提交" >&2
+    git --no-pager log --oneline "$base..HEAD" --format='  %h %s' \
+      --grep='^(feat|fix|perf|refactor|build)(\(.+\))?(!)?: ' >&2 || true
+    exit 1
+  fi
 fi

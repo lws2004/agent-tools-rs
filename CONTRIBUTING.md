@@ -14,8 +14,9 @@
 ## 提交与版本
 
 - 提交用 conventional commits（`feat|fix|refactor|perf|docs|chore(scope): …`）；版本提交单独为 `chore(release): X.Y.Z`，不与功能/修复混提。
-- 按 semver 管理工作区统一版本：纯修复升 patch、行为/能力变更升 minor、破坏性变更升 major；每次提交或部署前先对照最近变更确认是否需要升版本。
-- `scripts/check-version.sh` 为自动 semver 门禁（已接入 `check.sh` 与 `deploy.sh`）：自最近一次 `chore(release)` 提交以来 `crates/` 有代码/新增 crate 变更时，工作区版本必须已单独升级，且 `Cargo.toml` 与 `Cargo.lock` 一致；否则直接拒绝检查或部署。
+- 按 semver 管理工作区统一版本：纯修复升 patch、行为/能力变更升 minor、破坏性变更升 major；版本由 `release-plz` 依据 conventional commits 计算，详见 `release-plz.toml`（0.x 阶段 `feat` 也升 minor；`docs/chore/style/test/ci` 与纯注释改动不触发升版）。
+- 准备发版时运行 `scripts/release.sh`（`release-plz update`）生成新工作区版本与 `Cargo.lock`，确认后单独提交 `chore(release): X.Y.Z`；主分支推送由 `.github/workflows/release.yml` 校验版本 tag 与 `Cargo.toml` 一致；不发布到 crates.io，也不由 CI 自动建 tag。
+- `scripts/check-version.sh` 为自动版本门禁（已接入 `check.sh` 与 `deploy.sh`）：校验 `Cargo.toml` 与 `Cargo.lock(atools)` 一致，且自最近一次 `chore(release)` 以来若有 `feat|fix|perf|refactor|build` 常规提交则当前版本必须已升级；纯注释、文档、测试与杂务改动不要求升版；纯注释改动建议用 `docs(scope):` 提交，以便与 `release-plz` 语义一致。
 - 活跃入口更新后执行 `scripts/deploy.sh`（会原子替换 `~/.local/bin/atools`、硬链 `fhctx` / `ovm` 并预检全部活跃 hook 子命令），再核对 `atools --version` 与已部署二进制哈希。
 - 每个版本在 [CHANGELOG.md](CHANGELOG.md) 的 `Unreleased` 下按类型记录显著变更。
 
