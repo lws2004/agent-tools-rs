@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""行为回归：atools hook ctx-route 的台账/试探/状态与 hook 模式。
+"""行为回归：atools fh hook ctx-route 的台账/试探/状态与 hook 模式。
 
 原版 route.py 已退役（差分对拍基线已删）；本脚本用隔离 HOME 下的临时状态，
 直接断言 Rust 实现的 probed/台账/试探规则、--check 只读、非法 session 拒绝、
@@ -72,7 +72,7 @@ class Runner:
         self.state.write_text(json.dumps(data))
 
     def check(self, command, session=None):
-        cmd = [RUST, "hook", "ctx-route", "--check", command]
+        cmd = [RUST, "fh", "hook", "ctx-route", "--check", command]
         if session:
             cmd += ["--session", session]
         r = subprocess.run(cmd, capture_output=True, text=True, env=self.env())
@@ -80,7 +80,7 @@ class Runner:
 
     def hook(self, event):
         payload = json.dumps(event)
-        r = subprocess.run([RUST, "hook", "ctx-route"], input=payload,
+        r = subprocess.run([RUST, "fh", "hook", "ctx-route"], input=payload,
                            capture_output=True, text=True, env=self.env())
         return r.returncode, r.stdout, r.stderr
 

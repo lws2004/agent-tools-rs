@@ -1,8 +1,8 @@
 //! hook-ctx-govern — Freehand post_turn 上下文治理 hook 与手动治理工具。
 //!
 //! 入口（atools 分发）:
-//!   atools hook ctx-govern [args...]     post_turn hook（等价 post_turn.py）
-//!   atools govern <子命令> [args...] 手动治理（等价 govern.py）
+//!   atools fh hook ctx-govern [args...]     post_turn hook（等价 post_turn.py）
+//!   atools fh govern <子命令> [args...] 手动治理（等价 govern.py）
 //!
 //! 源码分层:
 //!   args        参数解析与帮助文本
@@ -24,7 +24,7 @@ mod tests;
 
 use args::{GOV_HELP, GOV_USAGE, POST_TURN_HELP};
 
-/// `atools govern <子命令> ...` 入口（替代 govern.py）。
+/// `atools fh govern <子命令> ...` 入口（替代 govern.py）。
 pub fn run_govern(argv: &[String]) -> i32 {
     if matches!(
         argv.first().map(|s| s.as_str()),
@@ -65,7 +65,7 @@ pub fn run_govern(argv: &[String]) -> i32 {
     }
 }
 
-/// `atools hook ctx-govern ...` 入口（替代 post_turn.py --apply）。
+/// `atools fh hook ctx-govern ...` 入口（替代 post_turn.py --apply）。
 pub fn run_hook(argv: &[String]) -> i32 {
     match args::parse_post_turn(argv) {
         Ok((_args, true)) => {
@@ -81,7 +81,7 @@ pub fn run_hook(argv: &[String]) -> i32 {
     }
 }
 
-/// 顶层 `atools govern` 与 `atools hook ctx-govern` 共用帮助。
+/// 顶层 `atools fh govern` 与 `atools fh hook ctx-govern` 共用帮助。
 pub fn help_text() -> &'static str {
     GOV_HELP
 }

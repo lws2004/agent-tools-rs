@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""行为回归：atools govern / hook ctx-govern 的治理契约。
+"""行为回归：atools fh govern / hook ctx-govern 的治理契约。
 
 原版 govern.py / post_turn.py 已退役（tests/baseline 已删）；本脚本以退役前
 逐条对拍锁定的 golden（tests/golden/ctx-govern.json.gz）为准，直接断言 Rust 输出
@@ -25,6 +25,8 @@ RUST = str(ROOT / "target/debug/atools")
 if "--rust-bin" in sys.argv:
     RUST = sys.argv[sys.argv.index("--rust-bin") + 1]
 GOLDEN = json.loads(gzip.decompress((ROOT / "tests/golden/ctx-govern.json.gz").read_bytes()).decode("utf-8"))
+if "--record" in sys.argv:
+    GOLDEN = {"govern": {}, "post_turn": {}, "meta": {"semantic_request_count": 0}}
 
 FAILED = 0
 TOTAL = 0
@@ -132,10 +134,14 @@ def compare_govern_case(label, argv_builder):
         setup_query_file(Path(tb), "rs")
         env = base_env(tb)
         pb = Path(tb) / "transcript.json"
-        rb = run([RUST, "govern"] + [x.replace("{TRANSCRIPT}", str(pb)) for x in argv_builder("rs")], env, cwd=tb)
+        rb = run([RUST, "fh", "govern"] + [x.replace("{TRANSCRIPT}", str(pb)) for x in argv_builder("rs")], env, cwd=tb)
         ob = (rb[0], normalize(rb[1], tb), normalize(rb[2], tb))
         tb_tree = tree(tb)
-        want = GOLDEN["govern"][label]
+        want = GOLDEN["govern"].setdefault(label, {})
+        if "--record" in sys.argv:
+            want["result"] = list(ob)
+            want["tree"] = tb_tree
+            return
         oa = tuple(want["result"])
         ta_tree = want["tree"]
         detail = ""
@@ -223,7 +229,7 @@ def compare_post_turn_case(label, event, transcript=None, model="m1", window=200
         args = list(extra_args or [])
         if apply:
             args = ["--apply"] + args
-        cmd = [RUST, "hook", "ctx-govern"] + args + (["--debug-log", str(Path(home) / f".freehand/sessions/{sid}/debug.log")] if sid else [])
+        cmd = [RUST, "fh", "hook", "ctx-govern"] + args + (["--debug-log", str(Path(home) / f".freehand/sessions/{sid}/debug.log")] if sid else [])
         rb = run(cmd, env, stdin=stdin)
         ob = (rb[0], normalize(rb[1], tb), normalize(rb[2], tb))
         tb_tree = tree(tb)
@@ -234,7 +240,11 @@ def compare_post_turn_case(label, event, transcript=None, model="m1", window=200
                 text = re.sub(r"sid=(None|'[^']*')", "sid=SID", text)
                 text = re.sub(r"govern\.\d+\.json", "govern.TS.json", text)
                 tb_tree[k] = text
-        want = GOLDEN["post_turn"][label]
+        want = GOLDEN["post_turn"].setdefault(label, {})
+        if "--record" in sys.argv:
+            want["result"] = list(ob)
+            want["tree"] = tb_tree
+            return
         oa = tuple(want["result"])
         ta_tree = want["tree"]
         detail = ""
@@ -322,9 +332,12 @@ def post_turn_cases():
             {"status": "replied", "session": "20261225-000000-sem", "context_tokens": 120000, "elapsed_s": 2},
             transcript=semantic_transcript(), gateway=gw.base,
         )
-        check("post_turn semantic request count",
-              len(gw.requests) == GOLDEN["meta"]["semantic_request_count"],
-              f"expected {GOLDEN['meta']['semantic_request_count']} requests, got {len(gw.requests)}")
+        if "--record" in sys.argv:
+            GOLDEN["meta"]["semantic_request_count"] = len(gw.requests)
+        else:
+            check("post_turn semantic request count",
+                  len(gw.requests) == GOLDEN["meta"]["semantic_request_count"],
+                  f"expected {GOLDEN['meta']['semantic_request_count']} requests, got {len(gw.requests)}")
         check("post_turn semantic retry dropped thinking",
               all('"thinking"' not in r for r in gw.requests[1::2]),
               "second request of each run should omit thinking")
@@ -370,6 +383,11 @@ def post_turn_cases():
 def main():
     govern_cases()
     post_turn_cases()
+    if "--record" in sys.argv:
+        out = ROOT / "tests/golden/ctx-govern.json.gz"
+        out.write_bytes(gzip.compress(json.dumps(GOLDEN, ensure_ascii=False, indent=1).encode("utf-8")))
+        print(f"recorded {out}")
+        return 0
     if FAILED:
         print(f"diff-ctx-govern: {FAILED}/{TOTAL} cases failed")
         return 1

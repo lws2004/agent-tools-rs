@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""行为回归：atools hook lang / skills link / hook skill-autolink / hook output-ledger。
+"""行为回归：atools fh hook lang / skills link / hook skill-autolink / hook output-ledger。
 
 原版 Python 脚本（output-ledger.py / skill-autolink.py / link-agent-skills.sh）已退役，
 本脚本以退役前逐条对拍锁定的 golden（tests/golden/hooks-other.json）为准直接断言
@@ -117,12 +117,12 @@ def test_lang():
         env = base_env(home, {"ATOOLS_LANG_NO_BRIDGE": "1"})
         rels = [f".freehand/sessions/{s}/prompt.md" for s in ("s1", "s2", "s4", "s5")] + [".freehand/AGENTS.md"]
 
-        rc, out, _ = run([RUST, "hook", "lang", "--check"], env)
+        rc, out, _ = run([RUST, "fh", "hook", "lang", "--check"], env)
         if rc != 1 or "残留旧语言注入: prompt.md 3 个 | AGENTS.md 1 个" not in out:
             failed += 1
             print(f"FAIL lang --check: rc={rc} out={out!r}")
 
-        rc, out, _ = run([RUST, "hook", "lang", "--clean"], env)
+        rc, out, _ = run([RUST, "fh", "hook", "lang", "--clean"], env)
         if rc != 0 or "已清理旧语言注入: prompt.md 3 个 | AGENTS.md 1 个" not in out:
             failed += 1
             print(f"FAIL lang --clean: rc={rc} out={out!r}")
@@ -138,7 +138,7 @@ def test_lang():
             failed += 1
             print(f"FAIL lang --clean snapshot:\n  got   ={snap}\n  expect={expect}")
 
-        rc, out, _ = run([RUST, "hook", "lang", "--check"], env)
+        rc, out, _ = run([RUST, "fh", "hook", "lang", "--check"], env)
         if rc != 0 or "残留旧语言注入: prompt.md 0 个 | AGENTS.md 0 个" not in out:
             failed += 1
             print(f"FAIL lang --check(2): rc={rc} out={out!r}")
@@ -150,10 +150,10 @@ def test_lang():
         write_journal(s7, [(0, OK_TEXT)])
         ev = json.dumps({"event": "post_turn", "session": "s7"})
         # 首次调用只记 journal 游标基线（不扫历史）
-        run([RUST, "hook", "lang"], env, stdin=ev)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev)
         baseline = (s7 / "log" / "journal.jsonl").stat().st_size
         write_journal(s7, [(1, DRIFT_TEXT)])
-        rc, out, err = run([RUST, "hook", "lang"], env, stdin=ev)
+        rc, out, err = run([RUST, "fh", "hook", "lang"], env, stdin=ev)
         items = read_transcript(s7)
         if rc != 0 or out or err or len(items) != 2:
             failed += 1
@@ -170,23 +170,23 @@ def test_lang():
             print(f"FAIL lang state: {state.read_text() if state.is_file() else 'MISSING'}")
 
         # 同一漂移未恢复: 不重复
-        run([RUST, "hook", "lang"], env, stdin=ev)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev)
         if len(read_transcript(s7)) != 2:
             failed += 1
             print("FAIL lang dedupe: repeated injection")
         # 恢复(中文) -> 连续 3 步才算复位; 模拟 freehand 追加新消息
         write_journal(s7, [(2, OK_TEXT)])
-        run([RUST, "hook", "lang"], env, stdin=ev)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev)
         if '"reminded_turn":null' in state.read_text().replace(" ", ""):
             failed += 1
             print(f"FAIL lang state early reset: {state.read_text()}")
         write_journal(s7, [(2, OK_TEXT)])
-        run([RUST, "hook", "lang"], env, stdin=ev)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev)
         if '"reminded_turn":null' in state.read_text().replace(" ", ""):
             failed += 1
             print(f"FAIL lang state reset(2 步不应复位): {state.read_text()}")
         write_journal(s7, [(2, OK_TEXT)])
-        run([RUST, "hook", "lang"], env, stdin=ev)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev)
         if '"reminded_turn":null' not in state.read_text().replace(" ", ""):
             failed += 1
             print(f"FAIL lang state reset: {state.read_text()}")
@@ -195,7 +195,7 @@ def test_lang():
         write_transcript(s7, items)
         # 再次漂移: 重新提醒
         write_journal(s7, [(3, DRIFT_TEXT)])
-        run([RUST, "hook", "lang"], env, stdin=ev)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev)
         if len(read_transcript(s7)) != 4:
             failed += 1
             print(f"FAIL lang re-remind: items={len(read_transcript(s7))}")
@@ -205,17 +205,17 @@ def test_lang():
         s8.mkdir(parents=True)
         write_transcript(s8, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]}])
         write_journal(s8, [(1, DRIFT_TEXT)])
-        run([RUST, "hook", "lang"], env, stdin=json.dumps({"event": "on_session_start", "session": "s8"}))
+        run([RUST, "fh", "hook", "lang"], env, stdin=json.dumps({"event": "on_session_start", "session": "s8"}))
         if len(read_transcript(s8)) != 1:
             failed += 1
             print("FAIL lang on_session_start should not inject")
         for payload in ("not-json", "{}", json.dumps({"event": "post_turn", "session": "missing"})):
-            rc, out, err = run([RUST, "hook", "lang"], env, stdin=payload)
+            rc, out, err = run([RUST, "fh", "hook", "lang"], env, stdin=payload)
             if rc != 0 or out or err:
                 failed += 1
                 print(f"FAIL lang stdin {payload!r}: rc={rc} out={out!r} err={err!r}")
         # --help 返回 0
-        rc, out, _ = run([RUST, "hook", "lang", "--help"], env)
+        rc, out, _ = run([RUST, "fh", "hook", "lang", "--help"], env)
         if rc != 0 or "用法" not in out:
             failed += 1
             print(f"FAIL lang --help: rc={rc} out={out!r}")
@@ -233,9 +233,9 @@ def test_lang():
             write_transcript(sb, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
             write_journal(sb, [(0, OK_TEXT)])
             ev = json.dumps({"event": "post_turn", "session": "s9"})
-            run([RUST, "hook", "lang"], benv, stdin=ev)  # 游标基线
+            run([RUST, "fh", "hook", "lang"], benv, stdin=ev)  # 游标基线
             write_journal(sb, [(1, DRIFT_TEXT)])
-            rc, out, err = run([RUST, "hook", "lang"], benv, stdin=ev)
+            rc, out, err = run([RUST, "fh", "hook", "lang"], benv, stdin=ev)
             pend = sb / ".state/lang_reminder.pending"
             items = read_transcript(sb)
             if not pend.is_file() or len(items) != 1:
@@ -246,7 +246,7 @@ def test_lang():
                 old = time.time() - 120
                 os.utime(pend, (old, old))
             write_journal(sb, [(2, DRIFT_TEXT)])
-            run([RUST, "hook", "lang"], benv, stdin=ev)
+            run([RUST, "fh", "hook", "lang"], benv, stdin=ev)
             items = read_transcript(sb)
             if pend.is_file() or len(items) != 2:
                 failed += 1
@@ -255,7 +255,7 @@ def test_lang():
             if pend.is_file():
                 pend.unlink()
             write_journal(sb, [(3, DRIFT_TEXT)])
-            run([RUST, "hook", "lang"], benv, stdin=ev)
+            run([RUST, "fh", "hook", "lang"], benv, stdin=ev)
             if not pend.is_file() or len(read_transcript(sb)) != 2:
                 failed += 1
                 print(f"FAIL lang bridge resume: pending={pend.is_file()} items={len(read_transcript(sb))}")
@@ -268,7 +268,7 @@ def test_lang():
         write_transcript(s11, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
         write_journal(s11, [(1, DRIFT_TEXT)])
         ev11 = json.dumps({"event": "post_turn", "session": "s11"})
-        run([RUST, "hook", "lang"], env, stdin=ev11)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev11)
         if len(read_transcript(s11)) != 2:
             failed += 1
             print(f"FAIL lang first-line drift: items={read_transcript(s11)}")
@@ -279,7 +279,7 @@ def test_lang():
         write_transcript(s13, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
         write_journal(s13, [(1, DRIFT_TEXT)])
         ev13 = json.dumps({"event": "post_tool", "session": "s13", "tool": "read"})
-        run([RUST, "hook", "lang"], env, stdin=ev13)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev13)
         if len(read_transcript(s13)) != 2:
             failed += 1
             print(f"FAIL lang post_tool drift: items={read_transcript(s13)}")
@@ -290,7 +290,7 @@ def test_lang():
         write_transcript(s14, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
         write_journal(s14, [(1, DRIFT_TEXT)])
         ev14 = json.dumps({"event": "tool_end", "session": "s14", "tool": "edit"})
-        run([RUST, "hook", "lang"], env, stdin=ev14)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev14)
         if len(read_transcript(s14)) != 2:
             failed += 1
             print(f"FAIL lang custom-event drift: items={read_transcript(s14)}")
@@ -302,9 +302,9 @@ def test_lang():
         write_transcript(s10, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
         write_journal(s10, [(0, OK_TEXT)])
         ev10 = json.dumps({"event": "post_turn", "session": "s10"})
-        run([RUST, "hook", "lang"], env, stdin=ev10)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev10)
         write_journal(s10, [(1, DRIFT_TEXT)])
-        run([RUST, "hook", "lang"], env, stdin=ev10)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev10)
         items = read_transcript(s10)
         if len(items) != 2 or items[1].get("role") != "developer":
             failed += 1
@@ -316,20 +316,20 @@ def test_lang():
         write_transcript(s12, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}])
         write_journal(s12, [(0, OK_TEXT)])
         ev12 = json.dumps({"event": "post_turn", "session": "s12"})
-        run([RUST, "hook", "lang"], env, stdin=ev12)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev12)
         short_en = "Let me check the hook now."
         write_journal(s12, [(1, short_en)])
-        run([RUST, "hook", "lang"], env, stdin=ev12)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev12)
         if len(read_transcript(s12)) != 1:
             failed += 1
             print(f"FAIL lang short-en single step should not inject: items={len(read_transcript(s12))}")
         write_journal(s12, [(2, short_en)])
-        run([RUST, "hook", "lang"], env, stdin=ev12)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev12)
         if len(read_transcript(s12)) != 1:
             failed += 1
             print(f"FAIL lang short-en two steps should not inject: items={len(read_transcript(s12))}")
         write_journal(s12, [(3, short_en)])
-        run([RUST, "hook", "lang"], env, stdin=ev12)
+        run([RUST, "fh", "hook", "lang"], env, stdin=ev12)
         if len(read_transcript(s12)) != 2:
             failed += 1
             print(f"FAIL lang short-en cumulative inject: items={len(read_transcript(s12))}")
@@ -359,21 +359,21 @@ def test_combined_entries():
         ):
             env = base_env(home)
             payload = json.dumps(ev)
-            rc, out, err = run([RUST, "hook", "pre-bash"], env, stdin=payload)
+            rc, out, err = run([RUST, "fh", "hook", "pre-bash"], env, stdin=payload)
             if rc != want_rc:
                 failed += 1
                 print(f"FAIL pre-bash {label}: rc={rc} want={want_rc} err={err!r}")
         # 非法 stdin 容错退出 0
-        rc, out, err = run([RUST, "hook", "pre-bash"], base_env(home), stdin="not-json")
+        rc, out, err = run([RUST, "fh", "hook", "pre-bash"], base_env(home), stdin="not-json")
         if rc != 0 or out or err:
             failed += 1
             print(f"FAIL pre-bash not-json: rc={rc} out={out!r} err={err!r}")
         # 多余参数报错
-        rc, _, err = run([RUST, "hook", "pre-bash", "--check", "x"], base_env(home))
+        rc, _, err = run([RUST, "fh", "hook", "pre-bash", "--check", "x"], base_env(home))
         if rc != 2 or "unrecognized" not in err:
             failed += 1
             print(f"FAIL pre-bash extra args: rc={rc} err={err!r}")
-        rc, out, _ = run([RUST, "hook", "pre-bash", "--help"], base_env(home))
+        rc, out, _ = run([RUST, "fh", "hook", "pre-bash", "--help"], base_env(home))
         if rc != 0 or "用法" not in out:
             failed += 1
             print(f"FAIL pre-bash --help: rc={rc} out={out!r}")
@@ -386,9 +386,9 @@ def test_combined_entries():
         (home / ".freehand/config.json").write_text("{}")
         ev = json.dumps({"event": "post_turn", "session": "s1"})
         turn_env = base_env(home, {"ATOOLS_LANG_NO_BRIDGE": "1"})
-        run([RUST, "hook", "ctx-govern", "--apply"], turn_env, stdin=ev)
+        run([RUST, "fh", "hook", "ctx-govern", "--apply"], turn_env, stdin=ev)
         write_journal(s1, [(1, DRIFT_TEXT)])
-        rc, out, err = run([RUST, "hook", "ctx-govern", "--apply"], turn_env, stdin=ev)
+        rc, out, err = run([RUST, "fh", "hook", "ctx-govern", "--apply"], turn_env, stdin=ev)
         items = read_transcript(s1)
         if rc != 0 or out or err or len(items) != 1:
             failed += 1
@@ -401,17 +401,17 @@ def test_combined_entries():
         s2.mkdir(parents=True)
         write_transcript(s2, [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]}])
         write_journal(s2, [(1, DRIFT_TEXT)])
-        rc, out, err = run([RUST, "hook", "ctx-govern", "--apply"], base_env(home),
+        rc, out, err = run([RUST, "fh", "hook", "ctx-govern", "--apply"], base_env(home),
                            stdin=json.dumps({"event": "on_session_start", "session": "s2"}))
         if rc != 0 or len(read_transcript(s2)) != 1:
             failed += 1
             print(f"FAIL ctx-govern on_session_start: rc={rc} items={len(read_transcript(s2))}")
         for payload in ("not-json", "{}"):
-            rc, out, err = run([RUST, "hook", "ctx-govern", "--apply"], base_env(home), stdin=payload)
+            rc, out, err = run([RUST, "fh", "hook", "ctx-govern", "--apply"], base_env(home), stdin=payload)
             if rc != 0 or out or err:
                 failed += 1
                 print(f"FAIL ctx-govern stdin {payload!r}: rc={rc} out={out!r} err={err!r}")
-        rc, out, _ = run([RUST, "hook", "ctx-govern", "--help"], base_env(home))
+        rc, out, _ = run([RUST, "fh", "hook", "ctx-govern", "--help"], base_env(home))
         if rc != 0 or "用法" not in out:
             failed += 1
             print(f"FAIL ctx-govern --help: rc={rc} out={out!r}")
@@ -467,7 +467,7 @@ def test_link_skills():
 
         for args in cases:
             g = GOLDEN["link"][" ".join(args)]
-            got = norm(run([RUST, "skills", "link", *args], base_env(rs_home)), rs_home)
+            got = norm(run([RUST, "fh", "skills", "link", *args], base_env(rs_home)), rs_home)
             if got != g["result"]:
                 failed += 1
                 print(f"FAIL link {args}:\n  got ={got}\n  want={g['result']}")
@@ -476,14 +476,14 @@ def test_link_skills():
                 failed += 1
                 print(f"FAIL link state {args}:\n  got ={state}\n  want={g['state']}")
         g = GOLDEN["link"]["bad client"]
-        got = list(run([RUST, "skills", "link", "--client", "foo"], base_env(rs_home)))
+        got = list(run([RUST, "fh", "skills", "link", "--client", "foo"], base_env(rs_home)))
         if got != g["result"]:
             failed += 1
             print(f"FAIL link bad client:\n  got ={got}\n  want={g['result']}")
         empty = Path(tempfile.mkdtemp(prefix="fh-link-empty-"))
         try:
             g = GOLDEN["link"]["no src"]
-            r = run([RUST, "skills", "link"], base_env(empty))
+            r = run([RUST, "fh", "skills", "link"], base_env(empty))
             got = [r[0], r[1].replace(str(empty), "<HOME>"), r[2].replace(str(empty), "<HOME>")]
             if got != g["result"]:
                 failed += 1
@@ -510,7 +510,7 @@ def test_skill_autolink():
         setup_autolink_fixture(rs_home)
         for round_no in (1, 2):
             g = GOLDEN["autolink"][f"round{round_no}"]
-            got = list(run([RUST, "hook", "skill-autolink"], base_env(rs_home)))
+            got = list(run([RUST, "fh", "hook", "skill-autolink"], base_env(rs_home)))
             if got != g["result"]:
                 failed += 1
                 print(f"FAIL autolink round{round_no}:\n  got ={got}\n  want={g['result']}")
@@ -578,7 +578,7 @@ def test_output_ledger():
         for i, ev in enumerate(events):
             g = GOLDEN["ledger"][i]
             payload = json.dumps(ev)
-            got = list(run([RUST, "hook", "output-ledger"], base_env(rs_home), stdin=payload))
+            got = list(run([RUST, "fh", "hook", "output-ledger"], base_env(rs_home), stdin=payload))
             if got != g["result"]:
                 failed += 1
                 print(f"FAIL ledger run {ev}:\n  got ={got}\n  want={g['result']}")
@@ -597,7 +597,7 @@ def test_output_ledger():
                 print(f"FAIL failures after {ev}:\n  got ={rows}\n  want={g['failures']}")
         # 非法 stdin（非 JSON）：新版容错退出 0（golden 记录原版行为）
         g = GOLDEN["ledger"][-1]
-        got = list(run([RUST, "hook", "output-ledger"], base_env(rs_home), stdin="not-json"))
+        got = list(run([RUST, "fh", "hook", "output-ledger"], base_env(rs_home), stdin="not-json"))
         if got[0] != 0 or got != g["result"]:
             failed += 1
             print(f"FAIL ledger stdin not-json:\n  got ={got}\n  want={g['result']}")
@@ -606,7 +606,7 @@ def test_output_ledger():
         try:
             setup_ledger_fixture(merge_home)
             ev = {"session": "s1", "cwd": "/tmp", "command": "cat f", "exit_code": 0}
-            got = list(run([RUST, "hook", "post-bash"], base_env(merge_home), stdin=json.dumps(ev)))
+            got = list(run([RUST, "fh", "hook", "post-bash"], base_env(merge_home), stdin=json.dumps(ev)))
             ledger = read_json(merge_home / ".freehand/state/ctx-route/output-ledger.json")
             if got[0] != 0 or not ledger or "exact:" not in json.dumps(ledger):
                 failed += 1
@@ -631,24 +631,24 @@ def test_help_contract():
             ["--help"],
             ["shim", "find", "--help"],
             ["shim", "grep", "--help"],
-            ["hook", "pre-bash", "--help"],
-            ["hook", "ctx-govern", "--help"],
-            ["hook", "post-bash", "--help"],
-            ["hook", "lang", "--help"],
-            ["hook", "skill-autolink", "--help"],
-            ["hook", "output-ledger", "--help"],
-            ["hook", "ctx-route", "--help"],
-            ["hook", "ctx-govern", "--help"],
-            ["hook", "rtk-shell", "--help"],
-            ["govern", "--help"],
             ["runtime", "--help"],
-            ["skills", "link", "--help"],
-            ["skills", "--help"],
             ["lang", "--help"],
-            ["ovm", "--help"],
+            ["fh", "--help"],
+            ["fh", "hook", "pre-bash", "--help"],
+            ["fh", "hook", "post-bash", "--help"],
+            ["fh", "hook", "lang", "--help"],
+            ["fh", "hook", "skill-autolink", "--help"],
+            ["fh", "hook", "output-ledger", "--help"],
+            ["fh", "hook", "ctx-route", "--help"],
+            ["fh", "hook", "rtk-shell", "--help"],
+            ["fh", "hook", "ctx-govern", "--help"],
+            ["fh", "govern", "--help"],
+            ["fh", "skills", "link", "--help"],
+            ["fh", "skills", "--help"],
+            ["fh", "ctx", "--help"],
         ]
         for sub in ("summary", "compact", "cycle", "digest", "verify"):
-            cases.append(["govern", sub, "--help"])
+            cases.append(["fh", "govern", sub, "--help"])
         for argv in cases:
             rc, out, err = run([RUST, *argv], env)
             if rc != 0 or ("退出码" not in out and "exit" not in out.lower()):

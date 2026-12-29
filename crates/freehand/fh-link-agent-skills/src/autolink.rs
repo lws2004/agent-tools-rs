@@ -74,7 +74,7 @@ fn append_log(line: &str) {
     }
 }
 
-pub const HELP: &str = "用法: atools hook skill-autolink
+pub const HELP: &str = "用法: atools fh hook skill-autolink
 
 投影 ~/.agents/skills 到 ~/.freehand/skills（幂等、静默）；从 stdin 读 JSON 事件。
 
@@ -91,7 +91,7 @@ pub fn run(args: &[String]) -> i32 {
         return 0;
     }
     if let Some(other) = args.first() {
-        eprintln!("atools hook skill-autolink: unknown argument {other:?} (try --help)");
+        eprintln!("atools fh hook skill-autolink: unknown argument {other:?} (try --help)");
         return 2;
     }
     let cur = match sig() {

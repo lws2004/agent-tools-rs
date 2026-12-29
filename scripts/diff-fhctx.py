@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""行为回归：atools fhctx（上下文取数前端）的契约。
+"""行为回归：atools fh ctx（上下文取数前端）的契约。
 
 原版 fhctx.sh 已退役（tests/baseline 已删），本脚本用可控 fake `freehand` /
 fake `wrapper` 隔离 MCP 后端，按固定期望值断言 rc、stdout、stderr 与传给 MCP
@@ -545,7 +545,7 @@ def case(label, args, *, stdin_data=None, resp="OK", extra_env=None, stdout_only
         (tmp / "cwd").mkdir(exist_ok=True)
         if extra_env:
             env.update(extra_env)
-        got = norm(run([RUST, "fhctx", *args], env, stdin_data), tmp)
+        got = norm(run([RUST, "fh", "ctx", *args], env, stdin_data), tmp)
         if stdout_only:
             got = got[:2]
         want = EXPECTED[label]
@@ -578,7 +578,7 @@ def main():
         h = hashlib.sha256(code.encode()).hexdigest()[:12]
         source = f"fhctx-cache:{tmp}/cwd|k"
         env["FAKE_FH_RESP"] = f'Source "{source}" in order, bytes\nhello|hash:{h}\n'
-        got = norm(run([RUST, "fhctx", "cache", "k", code], env), tmp)
+        got = norm(run([RUST, "fh", "ctx", "cache", "k", code], env), tmp)
         if got != EXPECTED["cache hit"]:
             all_failed.append(("cache hit", got, EXPECTED["cache hit"]))
     finally:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""行为回归：atools hook ctx-route --check 的判定契约（154 条用例）。
+"""行为回归：atools fh hook ctx-route --check 的判定契约（154 条用例）。
 
 原版 route.py 与本机 ~/.freehand/hooks/tests/ctx-route.test.py 已退役
 （差分对拍基线已删）；本脚本内嵌原用例集，直接用 Rust 实现断言 BLOCK/ALLOW，
@@ -238,7 +238,7 @@ def main():
     }
     failed = 0
     for command, expected in CASES:
-        r = subprocess.run([RUST, "hook", "ctx-route", "--check", command],
+        r = subprocess.run([RUST, "fh", "hook", "ctx-route", "--check", command],
                            capture_output=True, text=True, env=env)
         actual = classify(r.stdout)
         if r.returncode != 0:
@@ -248,13 +248,13 @@ def main():
             failed += 1
             print(f"FAIL {actual} != {expected}: {command!r} -> {r.stdout.strip()}")
     for label, command in NEW_BEHAVIOR:
-        r = subprocess.run([RUST, "hook", "ctx-route", "--check", command],
+        r = subprocess.run([RUST, "fh", "hook", "ctx-route", "--check", command],
                            capture_output=True, text=True, env=env)
         if not r.stdout.startswith("BLOCK:"):
             failed += 1
             print(f"FAIL new-behavior {label}: {r.stdout.strip()!r}  cmd={command!r}")
     # 拦截提示应给出可执行的 fhctx 命令，且不带 out.txt 兜底尾巴。
-    out = subprocess.run([RUST, "hook", "ctx-route", "--check", "git log"],
+    out = subprocess.run([RUST, "fh", "hook", "ctx-route", "--check", "git log"],
                          capture_output=True, text=True, env=env).stdout
     if "fhctx exec" not in out or "out.txt" in out:
         failed += 1

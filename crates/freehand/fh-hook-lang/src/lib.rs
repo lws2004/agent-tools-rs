@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-pub const HELP: &str = "用法: atools hook lang [--clean | --check | -h]
+pub const HELP: &str = "用法: atools fh hook lang [--clean | --check | -h]
 
 作为 Freehand post_turn hook 时从 stdin 读 JSON 事件, 检测思考漂移并在 transcript 尾部追加中文提醒。
 --clean  清掉存量会话 prompt.md 与 AGENTS.md 的旧语言注入块

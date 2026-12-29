@@ -3,6 +3,9 @@
 所有显著变更记录在此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
 ## [Unreleased]
+### 变更
+- **CLI 归属**：Freehand 专用入口收敛到 `atools fh <...>`（`fh hook|govern|skills|ctx`），顶层只留共享 `shim|runtime|lang|ovm`；`~/.freehand/config.json` 活跃 hook、`~/.bash_profile` rtk-shim、`scripts/deploy.sh` 预检、帮助文本与 `scripts/diff-*.py` 同步切换；`atools fhctx` 顶层子命令退役（保留 `fhctx` argv0 硬链）；ADR 0036
+
 
 ### 文档
 - **目录分组**：`crates/` 按 `shared/`（共享核心）与 `freehand/`（freehand 适配）分组，`atools` 为装配入口；ADR 0027（Supersedes 0025）

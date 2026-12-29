@@ -112,9 +112,9 @@ impl GovArgs {
 }
 
 /// 与 govern.py 一致的 usage 输出（简版，仅退出码 2 时打印）。
-pub const GOV_USAGE: &str = "usage: atools govern {summary,compact,cycle,digest,verify} ...";
+pub const GOV_USAGE: &str = "usage: atools fh govern {summary,compact,cycle,digest,verify} ...";
 
-pub const GOV_HELP: &str = "用法: atools govern <子命令> [参数]
+pub const GOV_HELP: &str = "用法: atools fh govern <子命令> [参数]
 
 子命令（等价 context-compaction/scripts/govern.py）:
   summary   写入阶段摘要到 transcript（--text/--file 二选一，--apply 写回）
@@ -133,7 +133,7 @@ pub const GOV_HELP: &str = "用法: atools govern <子命令> [参数]
   4  transcript 读写失败、安全检查拒绝或 verify 未找到摘要章节
 ";
 
-const COMPACT_HELP: &str = "用法: atools govern compact [参数]
+const COMPACT_HELP: &str = "用法: atools fh govern compact [参数]
 
   --transcript PATH             transcript.json 路径（默认最近修改的会话）
   --apply                       实际写回；默认 dry-run
@@ -164,7 +164,7 @@ const COMPACT_HELP: &str = "用法: atools govern compact [参数]
 退出码: 0 成功；2 参数错误；3 未写回；4 transcript 读写失败
 ";
 
-const SUMMARY_HELP: &str = "用法: atools govern summary --text <正文>|--file <路径> [参数]
+const SUMMARY_HELP: &str = "用法: atools fh govern summary --text <正文>|--file <路径> [参数]
 
   --transcript PATH       transcript.json 路径（默认最近修改的会话）
   --section-title TITLE   摘要标题（默认 阶段摘要）
@@ -178,14 +178,14 @@ const SUMMARY_HELP: &str = "用法: atools govern summary --text <正文>|--file
 退出码: 0 成功；2 参数错误；3 未写回（治理期间 transcript 变更）；4 读写失败
 ";
 
-const CYCLE_HELP: &str = "用法: atools govern cycle --text <正文>|--file <路径> [参数]
+const CYCLE_HELP: &str = "用法: atools fh govern cycle --text <正文>|--file <路径> [参数]
 
 组合流程：写摘要 -> 压缩 -> 回读验证（参数同 summary/compact，--force 等透传）。
 
 退出码: 0 成功；2 参数错误；3 未写回；4 transcript 读写失败
 ";
 
-const DIGEST_HELP: &str = "用法: atools govern digest [参数]
+const DIGEST_HELP: &str = "用法: atools fh govern digest [参数]
 
   --transcript PATH       transcript.json 路径
   --apply                 实际写回；默认 dry-run
@@ -199,12 +199,13 @@ const DIGEST_HELP: &str = "用法: atools govern digest [参数]
 退出码: 0 成功；2 参数错误；3 无可归档；4 transcript 读写失败或安全检查拒绝
 ";
 
-const VERIFY_HELP: &str = "用法: atools govern verify [--transcript PATH] [--section-title TITLE]
+const VERIFY_HELP: &str =
+    "用法: atools fh govern verify [--transcript PATH] [--section-title TITLE]
 
 退出码: 0 成功；2 参数错误；4 transcript 读写失败或未找到摘要章节
 ";
 
-pub const POST_TURN_HELP: &str = "用法: atools hook ctx-govern [--apply] [参数]
+pub const POST_TURN_HELP: &str = "用法: atools fh hook ctx-govern [--apply] [参数]
 
 Freehand post_turn hook：按缓存友好门槛自动执行上下文治理（等价 post_turn.py）。
 从 stdin 读 JSON 事件（含 session/cwd/status/elapsed_s，可选 token 字段）。

@@ -98,8 +98,14 @@ pub fn record_governance_observation(
         "base_min_reduction_ratio".to_string(),
         Value::from(round6(args.min_reduction_ratio)),
     );
-    rec.insert("prefix_break_index".to_string(), Value::from(result.obs_prefix_break_index as i64));
-    rec.insert("items_before".to_string(), Value::from(result.obs_items_before as i64));
+    rec.insert(
+        "prefix_break_index".to_string(),
+        Value::from(result.obs_prefix_break_index as i64),
+    );
+    rec.insert(
+        "items_before".to_string(),
+        Value::from(result.obs_items_before as i64),
+    );
     rec.insert("apply".to_string(), Value::from(args.apply));
     rec.insert("decision".to_string(), Value::from(decision));
     let line = format!("{}\n", pyjson::dumps(&Value::Object(rec)));
@@ -122,15 +128,23 @@ pub fn compact_in_memory(
     let mut data = match load_transcript(path) {
         Ok(d) => d,
         Err(e) => {
-            for m in e.stderr { io.e(&m); }
+            for m in e.stderr {
+                io.e(&m);
+            }
             return (None, Some(format!("load failed: {}", e.code)), Value::Null);
         }
     };
     let (result, skip) = match super::compact::compact_data(&mut data, args, Some(path)) {
         Ok(v) => v,
         Err(e) => {
-            for m in e.stderr { io.e(&m); }
-            return (None, Some(format!("compact failed: {}", e.code)), Value::Null);
+            for m in e.stderr {
+                io.e(&m);
+            }
+            return (
+                None,
+                Some(format!("compact failed: {}", e.code)),
+                Value::Null,
+            );
         }
     };
     (result, skip, data)

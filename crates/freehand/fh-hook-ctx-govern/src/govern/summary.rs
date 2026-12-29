@@ -423,12 +423,7 @@ pub fn staged_summary_body(items: &[Value], body: &str) -> String {
 }
 
 /// 在已加载的 transcript 数据上追加检查点，供 post_turn 与压缩写回合并为一次落盘。
-pub fn append_summary_to_data(
-    data: &mut Value,
-    args: &GovArgs,
-    body_in: &str,
-    io: &mut Io,
-) -> i32 {
+pub fn append_summary_to_data(data: &mut Value, args: &GovArgs, body_in: &str, io: &mut Io) -> i32 {
     let mut body = body_in.to_string();
     if normalize_title(&args.section_title) == "自动检查点" {
         let items = data

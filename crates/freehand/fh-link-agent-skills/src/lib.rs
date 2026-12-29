@@ -11,7 +11,7 @@ use at_core::pathutil;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "用法: atools skills link [参数]
+pub const USAGE: &str = "用法: atools fh skills link [参数]
 
 把 ~/.agents/skills 的技能同步为各 agent 用户级技能目录的相对软链。
 

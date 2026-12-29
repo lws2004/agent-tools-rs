@@ -1,13 +1,18 @@
 //! post_turn 门槛判定与治理编排（digest / 窗口门槛 / compact 写回）。
 
-use super::checkpoint::build::{build_checkpoint_with_anchor, checkpoint_semantic_payload, latest_checkpoint_payload, maps_equal, summarize_checkpoint};
 use super::checkpoint::anchor::extract_anchor_from_items;
+use super::checkpoint::build::{
+    build_checkpoint_with_anchor, checkpoint_semantic_payload, latest_checkpoint_payload,
+    maps_equal, summarize_checkpoint,
+};
 use super::event::*;
 use crate::args::{Cmd, GovArgs, PostTurnArgs};
 use crate::excerpt::*;
 use crate::govern;
 use crate::govern::summary::append_summary_to_data;
-use crate::govern::write::{apply_merged_compact, compact_in_memory, record_governance_observation, report_compact};
+use crate::govern::write::{
+    apply_merged_compact, compact_in_memory, record_governance_observation, report_compact,
+};
 use serde_json::{Map, Value};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
@@ -273,15 +278,11 @@ pub(super) struct CompactCtx<'a> {
     pub thresholds: Thresholds,
 }
 
-pub(super) fn run_compact(ctx: CompactCtx<'_>) -> i32 {
+/// 将 post_turn 参数与动态门槛折算为 compact 的具体参数。
+fn compact_args_from_ctx(ctx: &CompactCtx<'_>) -> GovArgs {
     let CompactCtx {
         args,
-        event,
-        dbg,
         transcript,
-        state_path,
-        cur_model,
-        base,
         context_tokens,
         thresholds:
             Thresholds {
@@ -290,10 +291,11 @@ pub(super) fn run_compact(ctx: CompactCtx<'_>) -> i32 {
                 min_tokens,
                 window,
             },
+        ..
     } = ctx;
     let mut compact_args = GovArgs::empty(Cmd::Compact);
     compact_args.transcript = Some(transcript.to_string_lossy().into_owned());
-    compact_args.min_context_tokens = min_tokens;
+    compact_args.min_context_tokens = *min_tokens;
     compact_args.max_tool_outputs = args.max_tool_outputs.unwrap_or(20);
     compact_args.min_tool_output_tokens = args.min_tool_output_tokens.unwrap_or(9362);
     compact_args.keep_recent_tool_pairs = args.keep_recent_tool_pairs;
@@ -308,20 +310,133 @@ pub(super) fn run_compact(ctx: CompactCtx<'_>) -> i32 {
     compact_args.min_context_share = args.min_context_share;
     compact_args.ccr_mid_ratio = args.ccr_mid_ratio;
     compact_args.ccr_window_share = args.ccr_window_share;
-    compact_args.context_tokens = context_tokens;
-    compact_args.emergency = emergency;
-    compact_args.preemptive = preemptive;
-    compact_args.window_tokens = if window > 0 { Some(window) } else { None };
+    compact_args.context_tokens = *context_tokens;
+    compact_args.emergency = *emergency;
+    compact_args.preemptive = *preemptive;
+    compact_args.window_tokens = if *window > 0 { Some(*window) } else { None };
     compact_args.apply = args.apply;
-    if context_tokens.is_none() {
-        log_debug!(&dbg, "context token 不可用；仅按工具输出门槛触发");
+    compact_args
+}
+
+/// 收益与缓存前缀成本守卫；返回是否低于写回阈值。
+fn below_compact_threshold(
+    result: &govern::compact::CompactResult,
+    args: &GovArgs,
+) -> (bool, f64, f64) {
+    let reduction = if result.content_chars_before != 0 {
+        1.0 - (result.content_chars_after as f64 / result.content_chars_before as f64)
+    } else {
+        0.0
+    };
+    let mut min_reduction = args.min_reduction_ratio;
+    if result.tier == "discard" {
+        min_reduction = f64::min(min_reduction, args.min_context_share / 4.0);
+    }
+    let prefix_ratio = if result.obs_items_before > 0 {
+        result.obs_prefix_break_index as f64 / result.obs_items_before as f64
+    } else {
+        0.0
+    };
+    let prefix_cost_guard =
+        !args.force && !args.emergency && prefix_ratio < 0.5 && reduction < min_reduction * 2.0;
+    let below = !args.force && !args.emergency && (reduction < min_reduction || prefix_cost_guard);
+    (below, reduction, min_reduction)
+}
+
+/// 生成并按需写入检查点，再合并落盘一次。
+#[allow(clippy::too_many_arguments)]
+fn write_compact_checkpoint(
+    ctx: &CompactCtx<'_>,
+    compact_args: &GovArgs,
+    compact_stdout: &str,
+    result: &govern::compact::CompactResult,
+    data: &mut Value,
+    signature: Option<(u64, i64)>,
+    before_bytes: u64,
+    io: &mut govern::Io,
+) -> i32 {
+    let CompactCtx {
+        args,
+        event,
+        dbg,
+        transcript,
+        state_path,
+        cur_model,
+        base,
+        context_tokens,
+        ..
+    } = ctx;
+    let empty: Vec<Value> = Vec::new();
+    let anchor = extract_anchor_from_items(
+        data.get("items")
+            .and_then(Value::as_array)
+            .unwrap_or(&empty),
+    );
+    let mut compacted_tokens = fs::read_to_string(state_path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.get("last_context_tokens").and_then(Value::as_i64));
+    if !matches!(compacted_tokens, Some(n) if n > 0) {
+        compacted_tokens = *context_tokens;
+    }
+    let mut semantic: Option<Map<String, Value>> = None;
+    let tier = extract_compact_tier(compact_stdout);
+    if args.semantic_checkpoint && tier == "full" {
+        semantic = summarize_checkpoint(&anchor, cur_model, args.semantic_timeout);
+        log_debug!(
+            dbg,
+            "semantic checkpoint: {}",
+            if semantic.is_some() { "ok" } else { "fallback" }
+        );
+    }
+    let checkpoint_text = build_checkpoint_with_anchor(
+        &anchor,
+        event,
+        compacted_tokens,
+        &extract_compact_reason(compact_stdout),
+        compact_stdout,
+        semantic.as_ref(),
+    );
+    if let Some(prev) = latest_checkpoint_payload(transcript) {
+        if maps_equal(&prev, &checkpoint_semantic_payload(&checkpoint_text)) {
+            log_debug!(dbg, "checkpoint skipped: no semantic change");
+            return apply_merged_compact(
+                transcript,
+                compact_args,
+                data,
+                result,
+                signature,
+                before_bytes,
+                io,
+            );
+        }
+    }
+    let cp_args = base.summary(&checkpoint_text, true);
+    append_summary_to_data(data, &cp_args, &checkpoint_text, io);
+    apply_merged_compact(
+        transcript,
+        compact_args,
+        data,
+        result,
+        signature,
+        before_bytes,
+        io,
+    )
+}
+
+pub(super) fn run_compact(ctx: CompactCtx<'_>) -> i32 {
+    let dbg = &ctx.dbg;
+    let transcript = ctx.transcript;
+    let compact_args = compact_args_from_ctx(&ctx);
+    if ctx.context_tokens.is_none() {
+        log_debug!(dbg, "context token 不可用；仅按工具输出门槛触发");
     }
     let mut io = govern::Io::new();
     let signature = govern::store::transcript_signature(transcript);
     let before_bytes = fs::metadata(transcript).map(|m| m.size()).unwrap_or(0);
     let (result, skip, mut data) = compact_in_memory(transcript, &compact_args, &mut io);
     let Some(result) = result else {
-        log_debug!(&dbg, "{}", io.out.trim());
+        log_debug!(dbg, "{}", io.out.trim());
         return 0;
     };
     let compact_stdout = io.out.clone();
@@ -329,35 +444,18 @@ pub(super) fn run_compact(ctx: CompactCtx<'_>) -> i32 {
         return 0;
     }
     report_compact(&result, &compact_args, &mut io);
-    let reduction = if result.content_chars_before != 0 {
-        1.0 - (result.content_chars_after as f64 / result.content_chars_before as f64)
-    } else {
-        0.0
-    };
-    let mut min_reduction = compact_args.min_reduction_ratio;
-    if result.tier == "discard" {
-        min_reduction = f64::min(min_reduction, compact_args.min_context_share / 4.0);
-    }
-    // 缓存前缀成本：高缓存命中时，若只改开头却收益不高，跳过本次写回避免打断整段前缀。
-    let prefix_ratio = if result.obs_items_before > 0 {
-        result.obs_prefix_break_index as f64 / result.obs_items_before as f64
-    } else {
-        0.0
-    };
-    let prefix_cost_guard = !compact_args.force
-        && !compact_args.emergency
-        && prefix_ratio < 0.5
-        && reduction < min_reduction * 2.0;
-    let below = !compact_args.force
-        && !compact_args.emergency
-        && (reduction < min_reduction || prefix_cost_guard);
+    let (below, reduction, min_reduction) = below_compact_threshold(&result, &compact_args);
     record_governance_observation(
         transcript,
         &compact_args,
         &result,
         reduction,
         min_reduction,
-        if below { "below_threshold" } else { "would_apply" },
+        if below {
+            "below_threshold"
+        } else {
+            "would_apply"
+        },
     );
     if below {
         for sidecar in &result.new_sidecars {
@@ -368,40 +466,22 @@ pub(super) fn run_compact(ctx: CompactCtx<'_>) -> i32 {
     if !compact_args.apply {
         return 0;
     }
-    record_governance_observation(transcript, &compact_args, &result, reduction, min_reduction, "applied");
-    let compact_reason = extract_compact_reason(&compact_stdout);
-    let empty: Vec<Value> = Vec::new();
-    let anchor = extract_anchor_from_items(
-        data.get("items").and_then(Value::as_array).unwrap_or(&empty),
+    record_governance_observation(
+        transcript,
+        &compact_args,
+        &result,
+        reduction,
+        min_reduction,
+        "applied",
     );
-    let mut compacted_tokens = fs::read_to_string(state_path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.get("last_context_tokens").and_then(Value::as_i64));
-    if !matches!(compacted_tokens, Some(n) if n > 0) {
-        compacted_tokens = context_tokens;
-    }
-    let mut semantic: Option<Map<String, Value>> = None;
-    let tier = extract_compact_tier(&compact_stdout);
-    if args.semantic_checkpoint && tier == "full" {
-        semantic = summarize_checkpoint(&anchor, cur_model, args.semantic_timeout);
-        log_debug!(&dbg, "semantic checkpoint: {}", if semantic.is_some() { "ok" } else { "fallback" });
-    }
-    let checkpoint_text = build_checkpoint_with_anchor(
-        &anchor,
-        event,
-        compacted_tokens,
-        &compact_reason,
+    write_compact_checkpoint(
+        &ctx,
+        &compact_args,
         &compact_stdout,
-        semantic.as_ref(),
-    );
-    if let Some(prev) = latest_checkpoint_payload(transcript) {
-        if maps_equal(&prev, &checkpoint_semantic_payload(&checkpoint_text)) {
-            log_debug!(&dbg, "checkpoint skipped: no semantic change");
-            return apply_merged_compact(transcript, &compact_args, &data, &result, signature, before_bytes, &mut io);
-        }
-    }
-    let cp_args = base.summary(&checkpoint_text, true);
-    append_summary_to_data(&mut data, &cp_args, &checkpoint_text, &mut io);
-    apply_merged_compact(transcript, &compact_args, &data, &result, signature, before_bytes, &mut io)
+        &result,
+        &mut data,
+        signature,
+        before_bytes,
+        &mut io,
+    )
 }

@@ -500,7 +500,7 @@ fn sha1_hex(s: &str) -> String {
         .collect::<String>()
 }
 
-pub const HELP: &str = "用法: atools hook output-ledger
+pub const HELP: &str = "用法: atools fh hook output-ledger
 
 记录 post_bash 命令的输出字节与失败摘要；从 stdin 读 JSON 事件。
 
@@ -517,7 +517,7 @@ fn check_args(args: &[String]) -> Option<i32> {
             Some(0)
         }
         Some(other) => {
-            eprintln!("atools hook output-ledger: unknown argument {other:?} (try --help)");
+            eprintln!("atools fh hook output-ledger: unknown argument {other:?} (try --help)");
             Some(2)
         }
     }

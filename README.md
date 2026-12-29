@@ -5,14 +5,17 @@
 ## 用法
 
 ```
+# 共享（跨 agent）
 atools shim <find|grep> [--command CMD | --args ... | --exec ...] [args...]
-atools hook pre-bash|post-turn|post-bash|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell|runtime-choice [args...]
-atools govern <summary|compact|cycle|digest|verify> [args...]
 atools runtime <bun|native> add|remove|list|check [args...]
 atools lang <evaluate|step|stats> < input.json
-atools skills link [args...]
-atools fhctx <命令> [args...]
 atools ovm <recall|fts|remember|write|replace|check|read|cli> [args...]
+
+# Freehand 专用（~/.freehand 会话/配置/MCP）
+atools fh hook pre-bash|post-bash|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell [args...]
+atools fh govern <summary|compact|cycle|digest|verify> [args...]
+atools fh skills link [args...]
+atools fh ctx <命令> [args...]
 atools -h | --help | --version
 ```
 
@@ -60,11 +63,11 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 `unsafe`�
 - `~/.local/bin/fhctx`（与 `atools` 硬链、argv0 直分发，替代原 404 行 bash 脚本；见 ADR 0006）
 - `~/.freehand/config.json` 的 hook：`on_session_start`（skill-autolink + 本地补丁 apply）、`pre_bash`（ctx-route）、`post_bash`（ctx-route 观测台账）、`post_turn --apply`（ctx-govern），均一次进程完成；语言漂移由本地 `lang-pre-request` 补丁在每次请求前检测并临时注入
 - PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep`
-- `~/.local/bin/atools` 与 `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools skills link`）
+- `~/.local/bin/atools` 与 `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools fh skills link`）
 - `~/.local/bin/ovm`（与 `atools` 硬链，argv0 `ovm` 分发；见 ADR 0014；`check` 仍委托 `ov-check.sh`）
 - `~/.agents/skills/bun-shim/scripts/{bun-shim,native-shim}.sh`（薄包装转发到 `atools runtime bun|native`）
-- `~/.bash_profile` 的 `rtk-shim` 加载点（`FREEHAND_SESSION` 下 `eval "$(atools hook rtk-shell)"`）
-- 手动上下文治理：`atools govern summary|compact|cycle|digest|verify`（等价 govern.py）
+- `~/.bash_profile` 的 `rtk-shim` 加载点（`FREEHAND_SESSION` 下 `eval "$(atools fh hook rtk-shell)"`）
+- 上下文治理：常规仅由 `post_turn --apply`（`atools fh hook ctx-govern --apply`）自动写回，模型不要手工编辑 `transcript.json`；`atools fh govern summary|compact|cycle|digest|verify` 仅作 dry-run 诊断/应急（默认不写回，`--apply` 需谨慎）
 
 未纳入本工作区、仍保留原实现的入口：
 

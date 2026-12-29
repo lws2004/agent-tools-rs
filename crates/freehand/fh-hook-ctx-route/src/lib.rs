@@ -29,7 +29,7 @@ use std::sync::LazyLock;
 pub const CTX_CMD: &str = "fhctx";
 pub const PH_CTX: &str = "⟦CTX⟧";
 
-pub const USAGE: &str = "用法: atools hook ctx-route [--check COMMAND] [--session SESSION]
+pub const USAGE: &str = "用法: atools fh hook ctx-route [--check COMMAND] [--session SESSION]
 
 作为 Freehand pre_bash 钩子时从 stdin 读 JSON 事件；
 --check COMMAND 直接判定一条命令，便于人工验证。
@@ -735,7 +735,7 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 /// hook 判定：给定命令与会话，返回模型可见的拦截理由（已把占位符替换为 fhctx）。
-/// 合并入口（atools hook pre-bash）与 `run()` 共用，保证台账/试探语义一致。
+/// 合并入口（atools fh hook pre-bash）与 `run()` 共用，保证台账/试探语义一致。
 pub fn verdict(command: &str, session: Option<&str>) -> Option<String> {
     if command.trim().is_empty() {
         return None;

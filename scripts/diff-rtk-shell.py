@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""行为回归：atools hook rtk-shell 生成的 shell function。
+"""行为回归：atools fh hook rtk-shell 生成的 shell function。
 
 原版 rtk-shim.sh 已退役，本脚本用可控 fake rtk / 原生命令在隔离 PATH 下
-逐条断言 atools hook rtk-shell 的 rc、stdout、stderr 与调用序列：
+逐条断言 atools fh hook rtk-shell 的 rc、stdout、stderr 与调用序列：
 - 0/3 采纳改写后 eval；1/2 回落原生命令；
 - 命令含参数 / 写子命令 / 零参数 rg/ls / cat 无参 / git 无子命令等回落原生；
 - eval 退出码透传；rtk 改写结果与原命令等价时不递归；
@@ -137,7 +137,7 @@ def main():
     try:
         bin_dir = make_fake_bin(tmp)
         log = tmp / "calls.log"
-        load_rs = f'eval "$("{RUST}" hook rtk-shell)"'
+        load_rs = f'eval "$("{RUST}" fh hook rtk-shell)"'
         for label, cmd, extra, expected in CASES:
             got = run_case(load_rs, cmd, bin_dir, log, extra)
             if got != expected:

@@ -1,12 +1,12 @@
 //! hook-rtk-shell — 生成 freehand bash 会话内的 rtk 改写 shell function。
 //!
-//! 与 `~/.freehand/shell/rtk-shim.sh` 语义等价，由 `eval "$(atools hook rtk-shell)"` 加载；
+//! 与 `~/.freehand/shell/rtk-shim.sh` 语义等价，由 `eval "$(atools fh hook rtk-shell)"` 加载；
 //! 修复原脚本 `|| true; rc=$?` 导致退出码恒为 0 的契约缺陷（rtk rewrite 的 2=deny 必须回落原生）。
 
-pub const HELP: &str = "用法: atools hook rtk-shell
+pub const HELP: &str = "用法: atools fh hook rtk-shell
 
 输出 rtk 改写 shell function 到 stdout，供 FREEHAND_SESSION 下 eval 加载：
-  eval \"$(atools hook rtk-shell)\"
+  eval \"$(atools fh hook rtk-shell)\"
 
 rtk rewrite 退出码契约：0/3 采纳改写，1/2 回落原生命令。
 
@@ -18,7 +18,7 @@ rtk rewrite 退出码契约：0/3 采纳改写，1/2 回落原生命令。
 /// 生成的 shell function；热路径仅一次 `rtk rewrite` 调用，无额外子进程。
 pub const SCRIPT: &str = r#"#!/usr/bin/env bash
 # rtk-shell: freehand bash 会话内把高频只读命令自动改写为 rtk 等价命令。
-# 由 `eval "$(atools hook rtk-shell)"` 仅在 FREEHAND_SESSION 下加载；
+# 由 `eval "$(atools fh hook rtk-shell)"` 仅在 FREEHAND_SESSION 下加载；
 # find/grep 等价改写已由全局 PATH shim 统一承担。
 # 退出码契约(rtk rewrite)：0/3=有改写(0 自动放行/3 需宿主批准，此处均采纳改写)，
 # 1=无改写、2=deny → 回落系统原生命令。
@@ -83,7 +83,7 @@ pub fn run(args: &[String]) -> i32 {
             0
         }
         Some(other) => {
-            eprintln!("atools hook rtk-shell: unknown argument {other:?} (try --help)");
+            eprintln!("atools fh hook rtk-shell: unknown argument {other:?} (try --help)");
             2
         }
     }

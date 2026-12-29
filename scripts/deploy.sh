@@ -38,7 +38,7 @@ subcmds="$(jq -r '
   | select(type == "string")
   | select(test("(^|/)atools "))
   | sub("^.*(/| )atools "; "")
-  | split(" ")[0:2] | join(" ")
+  | split(" ")[0:3] | join(" ")
 ' "$HOME/.freehand/config.json" | sort -u)"
 while IFS= read -r subcmd; do
   # shellcheck disable=SC2086
