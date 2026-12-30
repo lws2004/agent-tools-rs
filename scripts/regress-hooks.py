@@ -464,8 +464,6 @@ def setup_ledger_fixture(home):
 def test_output_ledger():
     failed = 0
     rs_home = Path(tempfile.mkdtemp(prefix="fh-ledger-rs-"))
-    # cwd 固定用隔离的空目录：`ap_sieve_id` 读 `<cwd>/.sieve/*.meta.json`，
-    # 用共享 /tmp 会让结果取决于机器上有没有跑过 `ap sieve`（golden 会随机器漂）。
     global LEDGER_CWD
     LEDGER_CWD = Path(tempfile.mkdtemp(prefix="fh-ledger-cwd-"))
     try:

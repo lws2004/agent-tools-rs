@@ -13,9 +13,8 @@ use fancy_regex::Regex;
 use serde_json::{Map, Value};
 use sha1::{Digest, Sha1};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::LazyLock;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::SystemTime;
 
 const RECORD_MAX: u64 = 20000;
 const MAX_ENTRIES: usize = 500;
@@ -184,129 +183,6 @@ fn failure_reason(sid: &str, command: &str) -> String {
     truncate_chars(&reason, REASON_TOTAL_CHARS)
 }
 
-fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Option<std::process::Output> {
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let mut child = cmd.spawn().ok()?;
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {
-                if start.elapsed() >= timeout {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return None;
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            Err(_) => {
-                let _ = child.kill();
-                return None;
-            }
-        }
-    }
-    child.wait_with_output().ok()
-}
-
-fn ap_check_id(cwd: &str) -> String {
-    if cwd.is_empty() {
-        return String::new();
-    }
-    let ap = match at_core::exec::which("ap") {
-        Some(p) => p,
-        None => return String::new(),
-    };
-    let mut cmd = Command::new(ap);
-    cmd.arg("check").arg("last").arg("--json").current_dir(cwd);
-    let out = match run_with_timeout(cmd, Duration::from_secs(2)) {
-        Some(o) => o,
-        None => return String::new(),
-    };
-    let v: Value = match serde_json::from_slice(&out.stdout) {
-        Ok(v) => v,
-        Err(_) => return String::new(),
-    };
-    match v.get("id") {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Number(n)) => n.to_string(),
-        Some(Value::Bool(true)) => "True".to_string(),
-        _ => String::new(),
-    }
-}
-
-fn ap_sieve_id(cwd: &str) -> String {
-    if cwd.is_empty() {
-        return String::new();
-    }
-    let dir = Path::new(cwd).join(".sieve");
-    for (meta, _) in sieve_metas_sorted(&dir) {
-        let Some(d) = read_json_capped(&meta) else {
-            continue;
-        };
-        if let Some(id) = json_truthy_id(&d) {
-            return id;
-        }
-    }
-    String::new()
-}
-
-/// 收集 `.sieve/*.meta.json` 并按 mtime 倒序。
-fn sieve_metas_sorted(dir: &Path) -> Vec<(PathBuf, SystemTime)> {
-    let mut metas: Vec<(PathBuf, SystemTime)> = Vec::new();
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return metas;
-    };
-    for entry in rd.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.ends_with(".meta.json") {
-            continue;
-        }
-        let p = entry.path();
-        let Ok(m) = std::fs::metadata(&p) else {
-            continue;
-        };
-        let Ok(t) = m.modified() else {
-            continue;
-        };
-        metas.push((p, t));
-    }
-    metas.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
-    metas
-}
-
-/// 读取 meta.json：防御性 64KiB 上限，解析失败返回 None。
-fn read_json_capped(path: &Path) -> Option<Value> {
-    use std::io::Read;
-    let mut text = String::new();
-    std::fs::File::open(path)
-        .and_then(|f| f.take(64 * 1024).read_to_string(&mut text))
-        .ok()?;
-    serde_json::from_str(&text).ok()
-}
-
-/// 取 `id` 字段，truthy 时转成字符串返回（Null/假布尔/0/空串视为无）。
-fn json_truthy_id(d: &Value) -> Option<String> {
-    let sid = d.get("id")?;
-    let truthy = match sid {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().map(|f| f != 0.0).unwrap_or(true),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    };
-    if !truthy {
-        return None;
-    }
-    Some(match sid {
-        Value::String(s) => s.clone(),
-        Value::Number(n) => n.to_string(),
-        Value::Bool(b) => b.to_string(),
-        _ => sid.to_string(),
-    })
-}
-
 fn runner_family(command: &str) -> bool {
     let first_line = command.split('\n').next().unwrap_or("").trim();
     let mut first = first_line.to_string();
@@ -406,8 +282,6 @@ fn record_failure(event: &Value) {
         "reason".to_string(),
         Value::from(failure_reason(&sid, &command)),
     );
-    row.insert("ap_check_id".to_string(), Value::from(ap_check_id(&cwd)));
-    row.insert("ap_sieve_id".to_string(), Value::from(ap_sieve_id(&cwd)));
     let path = failure_log_path();
     let _lock = match StateLock::acquire_at(&state_lock_path()) {
         Ok(l) => l,

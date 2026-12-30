@@ -158,9 +158,7 @@
           "cwd": "<ledger-cwd>",
           "exit_code": 101,
           "command": "cargo test",
-          "reason": "FAILED test_x",
-          "ap_check_id": "",
-          "ap_sieve_id": ""
+          "reason": "FAILED test_x"
         }
       ]
     },
@@ -234,9 +232,7 @@
           "cwd": "<ledger-cwd>",
           "exit_code": 101,
           "command": "cargo test",
-          "reason": "FAILED test_x",
-          "ap_check_id": "",
-          "ap_sieve_id": ""
+          "reason": "FAILED test_x"
         }
       ]
     },
@@ -310,9 +306,7 @@
           "cwd": "<ledger-cwd>",
           "exit_code": 101,
           "command": "cargo test",
-          "reason": "FAILED test_x",
-          "ap_check_id": "",
-          "ap_sieve_id": ""
+          "reason": "FAILED test_x"
         }
       ]
     },
@@ -386,9 +380,7 @@
           "cwd": "<ledger-cwd>",
           "exit_code": 101,
           "command": "cargo test",
-          "reason": "FAILED test_x",
-          "ap_check_id": "",
-          "ap_sieve_id": ""
+          "reason": "FAILED test_x"
         }
       ]
     },
@@ -462,9 +454,7 @@
           "cwd": "<ledger-cwd>",
           "exit_code": 101,
           "command": "cargo test",
-          "reason": "FAILED test_x",
-          "ap_check_id": "",
-          "ap_sieve_id": ""
+          "reason": "FAILED test_x"
         }
       ]
     },
@@ -552,9 +542,7 @@
           "cwd": "<ledger-cwd>",
           "exit_code": 101,
           "command": "cargo test",
-          "reason": "FAILED test_x",
-          "ap_check_id": "",
-          "ap_sieve_id": ""
+          "reason": "FAILED test_x"
         },
         {
           "ts": "<ts>",
@@ -562,9 +550,7 @@
           "cwd": "<ledger-cwd>",
           "exit_code": 1,
           "command": "make",
-          "reason": "",
-          "ap_check_id": "",
-          "ap_sieve_id": ""
+          "reason": ""
         }
       ]
     },

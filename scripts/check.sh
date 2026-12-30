@@ -29,11 +29,7 @@ bash -n scripts/check-version.sh
 python3 scripts/check-docs.py
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
-if [ -x "$HOME/.agents/scripts/ap-run-check" ]; then
-  "$HOME/.agents/scripts/ap-run-check" cargo test --locked --workspace
-else
-  cargo test --locked --workspace
-fi
+cargo test --locked --workspace
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 cargo build --locked
 cargo build --locked --release
