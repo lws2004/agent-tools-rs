@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### 变更
-- **门禁防旧二进制**：所有 `scripts/regress-*.py` 默认改测部署态 `~/.local/bin/atools`（保留 `--rust-bin` / `ATOOLS_BIN` 覆盖）；`scripts/check.sh` 在行为回归前用 `cmp` 校验 `target/release/atools` 与部署态一致，不一致直接提示 `scripts/deploy.sh`
+- **门禁防旧二进制**：所有 `scripts/regress-*.py` 默认改测刚构建的 `target/release/atools`（不再用 `target/debug`，保留 `--rust-bin` / `ATOOLS_BIN` 覆盖）；`scripts/check.sh` 在行为回归前用 `cmp` 校验 `target/release/atools` 与部署态 `~/.local/bin/atools` 一致，不一致直接提示 `scripts/deploy.sh`
 
 ### 修复
 - **runtime-shim**：`add` 以同目录临时文件 + 原子 `rename` 写入并固定 0755 权限，名称校验拒绝控制字符/前导点/空白；`symlink_metadata` 防止断链 symlink 被覆盖，`remove` 允许删除断链以回滚；单元与行为回归覆盖新边界

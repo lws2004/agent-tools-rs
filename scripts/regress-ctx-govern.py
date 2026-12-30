@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RUST = str(Path.home() / ".local/bin/atools")
+RUST = str(ROOT / "target/release/atools")
 if "--rust-bin" in sys.argv:
     RUST = sys.argv[sys.argv.index("--rust-bin") + 1]
 GOLDEN = json.loads(gzip.decompress((ROOT / "tests/golden/ctx-govern.json.gz").read_bytes()).decode("utf-8"))
