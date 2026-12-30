@@ -125,7 +125,11 @@ pub fn zh_sentence_share(t: &str) -> f64 {
         if cjk + latin == 0 {
             continue;
         }
-        if ratio >= 0.5 || (cjk >= ZH_SENTENCE_MIN_CJK && ratio >= ZH_SENTENCE_MIN_RATIO && has_zh_narrative(seg)) {
+        if ratio >= 0.5
+            || (cjk >= ZH_SENTENCE_MIN_CJK
+                && ratio >= ZH_SENTENCE_MIN_RATIO
+                && has_zh_narrative(seg))
+        {
             zh += 1;
         } else if latin >= EN_SENTENCE_MIN_LETTERS {
             en += 1;
