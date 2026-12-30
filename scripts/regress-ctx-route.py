@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RUST = str(ROOT / "target/debug/atools")
+RUST = str(Path.home() / ".local/bin/atools")
 if "--rust-bin" in sys.argv:
     RUST = sys.argv[sys.argv.index("--rust-bin") + 1]
 

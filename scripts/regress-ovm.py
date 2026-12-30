@@ -8,7 +8,7 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
-BIN = os.environ.get("ATOOLS_BIN", os.path.join(os.path.dirname(__file__), "..", "target", "release", "atools"))
+BIN = os.environ.get("ATOOLS_BIN", os.path.join(os.path.expanduser("~"), ".local/bin/atools"))
 BASE = os.path.join(os.path.dirname(__file__), "..", "tests", "baseline", "ovm")
 QUERIES = ["test", "timestamp_version_mismatch CAS 冲突", "OpenViking 记忆栈 检索", "freehand-acp"]
 

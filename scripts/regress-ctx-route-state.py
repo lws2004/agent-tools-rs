@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RUST = (
     sys.argv[sys.argv.index("--rust-bin") + 1]
     if "--rust-bin" in sys.argv
-    else str(ROOT / "target/debug/atools")
+    else str(Path.home() / ".local/bin/atools")
 )
 
 CMD = "python3 - <<'PY'\nprint(open('/etc/hosts').read())\nPY"

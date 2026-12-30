@@ -44,6 +44,11 @@ if command -v wasm-bindgen >/dev/null 2>&1; then
 else
   echo 'check: 跳过 wasm 产物校验（缺少 wasm-bindgen-cli：cargo install wasm-bindgen-cli --version 0.2.131 --locked）'
 fi
+# 部署态二进制必须与刚构建的 release 产物一致，防止回归/生产用旧二进制（哈希比对，非仅版本号）。
+if ! cmp -s target/release/atools "$HOME/.local/bin/atools"; then
+  echo 'check: ~/.local/bin/atools 与 target/release/atools 不一致，先运行 scripts/deploy.sh' >&2
+  exit 1
+fi
 # 各行为回归脚本使用独立临时 HOME/PATH，并行执行缩短门禁耗时。
 log_dir="$(mktemp -d "${TMPDIR:-/tmp}/atools-diff.XXXXXX")"
 trap 'rm -rf "$log_dir"' EXIT
