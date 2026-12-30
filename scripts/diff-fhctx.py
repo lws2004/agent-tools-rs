@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 if "-h" in sys.argv or "--help" in sys.argv:
@@ -558,10 +559,13 @@ def case(label, args, *, stdin_data=None, resp="OK", extra_env=None, stdout_only
 
 def main():
     all_failed = []
-    for label, args, stdin_data, resp, extra_env, stdout_only in CASES:
-        all_failed.extend(
-            case(label, args, stdin_data=stdin_data, resp=resp, extra_env=extra_env, stdout_only=stdout_only)
-        )
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 4)) as pool:
+        results = list(pool.map(
+            lambda c: case(c[0], c[1], stdin_data=c[2], resp=c[3], extra_env=c[4], stdout_only=c[5]),
+            CASES,
+        ))
+    for failed in results:
+        all_failed.extend(failed)
 
     Path("/tmp/fhctx-external-probe.txt").write_text("probe\n")
     try:

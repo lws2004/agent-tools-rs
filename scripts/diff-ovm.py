@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 BIN = os.environ.get("ATOOLS_BIN", os.path.join(os.path.dirname(__file__), "..", "target", "release", "atools"))
 BASE = os.path.join(os.path.dirname(__file__), "..", "tests", "baseline", "ovm")
@@ -18,19 +19,27 @@ def run(cmd):
 
 def main():
     ok = True
-    for q in QUERIES:
-        for sub, base_script, runner in (
-            ("fts", "ov-fts-search.py", [sys.executable]),
-            ("recall", "ov-recall.mjs", [os.path.expanduser("~/.bun/bin/bun")]),
-        ):
-            b = run(runner + [os.path.join(BASE, base_script), q, "-n", "5", "--json"])
-            r = run([BIN, "ovm", sub, q, "-n", "5", "--json"])
-            bj, rj = json.loads(b.stdout), json.loads(r.stdout)
-            if sub == "recall":
-                bj.pop("ms", None)
-                rj.pop("ms", None)
-            if bj != rj or b.returncode != r.returncode:
-                print(f"FAIL {sub} {q!r}: rc {b.returncode}/{r.returncode}", file=sys.stderr)
+    targets = (
+        ("fts", "ov-fts-search.py", [sys.executable]),
+        ("recall", "ov-recall.mjs", [os.path.expanduser("~/.bun/bin/bun")]),
+    )
+
+    def check(q, sub, base_script, runner):
+        b = run(runner + [os.path.join(BASE, base_script), q, "-n", "5", "--json"])
+        r = run([BIN, "ovm", sub, q, "-n", "5", "--json"])
+        bj, rj = json.loads(b.stdout), json.loads(r.stdout)
+        if sub == "recall":
+            bj.pop("ms", None)
+            rj.pop("ms", None)
+        if bj != rj or b.returncode != r.returncode:
+            return f"FAIL {sub} {q!r}: rc {b.returncode}/{r.returncode}"
+        return None
+
+    jobs = [(q, *t) for q in QUERIES for t in targets]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for msg in pool.map(lambda job: check(*job), jobs):
+            if msg:
+                print(msg, file=sys.stderr)
                 ok = False
     with tempfile.TemporaryDirectory() as td:
         body = os.path.join(td, "body.md")

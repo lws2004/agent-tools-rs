@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -237,22 +238,41 @@ def main():
         "FH_CTX_STATE": os.path.join(_FIX, "state.json"),
     }
     failed = 0
-    for command, expected in CASES:
+
+    def check_case(job):
+        idx, command, expected = job
+        env_case = {**env,
+                    "FH_CTX_LEDGER": os.path.join(_FIX, f"ledger-{idx}.json"),
+                    "FH_CTX_STATE": os.path.join(_FIX, f"state-{idx}.json")}
         r = subprocess.run([RUST, "fh", "hook", "ctx-route", "--check", command],
-                           capture_output=True, text=True, env=env)
+                           capture_output=True, text=True, env=env_case)
         actual = classify(r.stdout)
         if r.returncode != 0:
-            failed += 1
-            print(f"FAIL rc={r.returncode} expected 0: {command!r} -> {r.stdout.strip()!r}")
-        elif actual != expected:
-            failed += 1
-            print(f"FAIL {actual} != {expected}: {command!r} -> {r.stdout.strip()}")
-    for label, command in NEW_BEHAVIOR:
+            return f"FAIL rc={r.returncode} expected 0: {command!r} -> {r.stdout.strip()!r}"
+        if actual != expected:
+            return f"FAIL {actual} != {expected}: {command!r} -> {r.stdout.strip()}"
+        return None
+
+    def check_new(job):
+        idx, label, command = job
+        env_case = {**env,
+                    "FH_CTX_LEDGER": os.path.join(_FIX, f"ledger-new-{idx}.json"),
+                    "FH_CTX_STATE": os.path.join(_FIX, f"state-new-{idx}.json")}
         r = subprocess.run([RUST, "fh", "hook", "ctx-route", "--check", command],
-                           capture_output=True, text=True, env=env)
+                           capture_output=True, text=True, env=env_case)
         if not r.stdout.startswith("BLOCK:"):
+            return f"FAIL new-behavior {label}: {r.stdout.strip()!r}  cmd={command!r}"
+        return None
+
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 4)) as pool:
+        case_msgs = list(pool.map(
+            check_case, ((i, c, e) for i, (c, e) in enumerate(CASES))))
+        new_msgs = list(pool.map(
+            check_new, ((i, l, c) for i, (l, c) in enumerate(NEW_BEHAVIOR))))
+    for msg in case_msgs + new_msgs:
+        if msg:
             failed += 1
-            print(f"FAIL new-behavior {label}: {r.stdout.strip()!r}  cmd={command!r}")
+            print(msg)
     # 拦截提示应给出可执行的 fhctx 命令，且不带 out.txt 兜底尾巴。
     out = subprocess.run([RUST, "fh", "hook", "ctx-route", "--check", "git log"],
                          capture_output=True, text=True, env=env).stdout
