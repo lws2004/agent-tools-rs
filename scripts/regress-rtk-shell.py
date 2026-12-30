@@ -7,7 +7,7 @@
 - 命令含参数 / 写子命令 / 零参数 rg/ls / cat 无参 / git 无子命令等回落原生；
 - eval 退出码透传；rtk 改写结果与原命令等价时不递归；
 - 修复原脚本 `|| true; rc=$?` 吞掉 rc=2 的缺陷：rc=2 且带输出时回落原生。
-用法: diff-rtk-shell.py [--rust-bin PATH]
+用法: regress-rtk-shell.py [--rust-bin PATH]
 退出码: 0 全部通过 / 1 有失败
 """
 import shutil

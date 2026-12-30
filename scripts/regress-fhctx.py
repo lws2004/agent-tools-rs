@@ -5,7 +5,7 @@
 fake `wrapper` 隔离 MCP 后端，按固定期望值断言 rc、stdout、stderr 与传给 MCP
 的 JSON 参数（覆盖 exec/file/cache/uncached/batch/index/search/tools/selftest
 与参数错误、超限 spill、路径暂存、外部文件、非 shell 语言与 stdin 传码）。
-用法: diff-fhctx.py [--rust-bin PATH]
+用法: regress-fhctx.py [--rust-bin PATH]
 退出码: 0 全部通过 / 1 有失败
 """
 import hashlib

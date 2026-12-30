@@ -48,12 +48,12 @@ if command -v wasm-bindgen >/dev/null 2>&1; then
 else
   echo 'check: 跳过 wasm 产物校验（缺少 wasm-bindgen-cli：cargo install wasm-bindgen-cli --version 0.2.131 --locked）'
 fi
-# 各差分脚本使用独立临时 HOME/PATH，并行执行缩短门禁耗时。
+# 各行为回归脚本使用独立临时 HOME/PATH，并行执行缩短门禁耗时。
 log_dir="$(mktemp -d "${TMPDIR:-/tmp}/atools-diff.XXXXXX")"
 trap 'rm -rf "$log_dir"' EXIT
 pids=()
 scripts=()
-for s in scripts/diff-*.py; do
+for s in scripts/regress-*.py; do
   log="$log_dir/$(basename "$s").log"
   python3 "$s" > "$log" 2>&1 &
   pids+=("$!")
@@ -63,7 +63,7 @@ status=0
 for i in "${!pids[@]}"; do
   log="$log_dir/$(basename "${scripts[$i]}").log"
   if ! wait "${pids[$i]}"; then
-    printf '差分对拍失败: %s\n' "${scripts[$i]}" >&2
+    printf '行为回归失败: %s\n' "${scripts[$i]}" >&2
     cat "$log" >&2
     status=1
   fi

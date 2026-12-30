@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """行为回归：atools fh hook ctx-route 的台账/试探/状态与 hook 模式。
 
-原版 route.py 已退役（差分对拍基线已删）；本脚本用隔离 HOME 下的临时状态，
+原版 route.py 已退役（原版对拍基线已删）；本脚本用隔离 HOME 下的临时状态，
 直接断言 Rust 实现的 probed/台账/试探规则、--check 只读、非法 session 拒绝、
 二进制直读拦截，以及 hook stdin 模式（exit code + stderr）。
-用法: diff-ctx-route-state.py [--rust-bin PATH]
+用法: regress-ctx-route-state.py [--rust-bin PATH]
 退出码: 0 全部通过 / 1 有失败
 """
 import hashlib

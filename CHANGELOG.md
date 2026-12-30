@@ -7,6 +7,7 @@
 - **ctx-govern-core**：上下文治理判定抽成共享 Rust 内核（阈值换算 / 三条件触发 / 重武装 / 档位判定 / 选区边界与保留预算 / 形态草图与文档判定 / 内容裁剪与折叠通知 / 折叠一次判定 / 压力比例与有效窗口 / CCR 两级阈值 / 候选输出分类次序与未治理判定 / 受保护工具名匹配 / 尾部保护区间与最近 N 保留 / 调用参数压缩 / 增长余量与 token 节省估算），freehand `fh-hook-ctx-govern` 直接依赖，dsh `dsh-compact-governor` 以 wasm 同步内嵌（`scripts/build-ctx-govern-wasm.sh` 同步产物到插件 `wasm/`，有 `wasm-opt` 时再过 `-Oz`）；内核正则用 `regex-lite`（wasm 1.2MB → 430KB），freehand 侧删掉不再需要的 `regex` / `aho-corasick` 依赖；ADR 0038
 - **判定单源**：freehand `should_compact` 的三条件与档位（full/ccr/discard）判定改由内核 `tier::decide_tier` 给出原因码与档位，宿主只渲染自己的文案；形态草图/文档判定/内容形态两侧共用内核一份；`scripts/check.sh` 接入 wasm 产物与源码一致性校验；dsh `DEFAULT_CONFIG` 收成内核默认值 + 四个宿主键
 ### 变更
+- **行为回归脚本**：`scripts/diff-*.py` 更名为 `scripts/regress-*.py`（9 个），`check.sh`、`AGENTS.md`、`CONTRIBUTING.md`、`README.md` 同步改用新名；历史 ADR 与 CHANGELOG 旧条目保留原名称；ADR 0039
 - **lang**：连续漂移提醒从每步改为每 2 步（`DRIFT_ESCALATE_EVERY = 2`，先试 3 后按实测回调），保留首次最强文案与 3 步中文恢复复位；冷却期内仍判漂移并保留短英文累计，避免漏检；单测与 `scripts/diff-hooks.py` 同步冷却节奏
 
 ### 变更

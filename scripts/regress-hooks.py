@@ -5,7 +5,7 @@
 本脚本以退役前逐条对拍锁定的 golden（tests/golden/hooks-other.json）为准直接断言
 Rust 输出与生成物；lang 部分直接校验 Rust 行为（--clean 清理快照、--check 幂等、
 post_turn 漂移注入/去重/恢复后重提醒、非 post_turn 事件与非法 stdin 容错、--help）。
-用法: diff-hooks.py [--rust-bin PATH]
+用法: regress-hooks.py [--rust-bin PATH]
 退出码: 0 全部通过 / 1 有失败
 """
 import json

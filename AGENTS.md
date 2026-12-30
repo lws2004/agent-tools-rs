@@ -6,7 +6,7 @@
 
 - 改动前先读 CONTRIBUTING 与相关 ADR；完成后跑 `./scripts/check.sh` 全绿再提交（门禁项见 CONTRIBUTING）。
 - 改 `crates/` 且自最近一次 `chore(release)` 未升版时，按 CONTRIBUTING 的版本规则补 `chore(release)` 提交；改活跃入口后运行 `scripts/deploy.sh`。
-- 改 shim / hook 在对应 `scripts/diff-*.py` 补行为回归用例（详见 CONTRIBUTING「契约与回归」）。
+- 改 shim / hook 在对应 `scripts/regress-*.py` 补行为回归用例（详见 CONTRIBUTING「契约与回归」）。
 - 架构 / 行为 / 依赖决策写 `docs/adr/NNNN-*.md` 并更新索引，已接受 ADR 不原地改结论。
 
 ## 工程护栏（已机器化）

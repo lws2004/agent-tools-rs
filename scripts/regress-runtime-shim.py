@@ -4,7 +4,7 @@
 原版 bun-shim.sh / native-shim.sh 已退役（tests/baseline 已删），本脚本用固定期望值
 （由退役前原版逐条对拍锁定的契约，占位符 <ENTRY>/<NATIVE>/<NONEXEC>/<HOME>/<TS>）
 直接断言 Rust 输出 rc/stdout/stderr 与生成的 shim 文件内容和权限位。
-用法: diff-runtime-shim.py [--rust-bin PATH]
+用法: regress-runtime-shim.py [--rust-bin PATH]
 退出码: 0 全部通过 / 1 有失败
 """
 import json

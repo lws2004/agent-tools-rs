@@ -7,7 +7,7 @@ Rust 实现，不再依赖任何原版脚本。
 覆盖：破坏性动作与命令替换护栏、元选项透传、GNU 扩展旗标、`-delete` 经
 find-delete-run、引号内字面量、环境变量前缀与段尾重定向等。
 
-用法: diff-shim.py [--rust-bin PATH]
+用法: regress-shim.py [--rust-bin PATH]
 退出码: 0 全部通过 / 1 有失败
 """
 import json

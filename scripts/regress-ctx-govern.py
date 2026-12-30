@@ -6,7 +6,7 @@
 rc/stdout/stderr 与生成文件树（transcript/state/sidecar/obs）。覆盖
 summary/compact/cycle/digest/verify 与 post_turn 各触发路径 + 本地 mock gateway
 的语义检查点成功/重试/失败回退。
-用法: diff-ctx-govern.py [--rust-bin PATH]
+用法: regress-ctx-govern.py [--rust-bin PATH]
 退出码: 0 全部通过 / 1 有失败
 """
 import gzip

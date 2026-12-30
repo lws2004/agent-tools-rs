@@ -23,7 +23,7 @@ atools -h | --help | --version
 
 ## 能力等价与性能
 
-原版 Python/shell 实现已随迁移退役；`scripts/diff-*.py` 已转为不依赖原版的行为回归（185 条 shim、157 条 ctx-route、29 条 ctx-govern、29 条 runtime-shim、18 条 rtk-shell、37 条 fhctx、13 条 runtime-choice、全部 hook 场景），断言锁定契约与新增护栏（如 `--check` 只读、二进制文件直读拦截、JS 内联脚本无界输出拦截）；
+原版 Python/shell 实现已随迁移退役；`scripts/regress-*.py` 已转为不依赖原版的行为回归（185 条 shim、157 条 ctx-route、29 条 ctx-govern、29 条 runtime-shim、18 条 rtk-shell、37 条 fhctx、13 条 runtime-choice、全部 hook 场景），断言锁定契约与新增护栏（如 `--check` 只读、二进制文件直读拦截、JS 内联脚本无界输出拦截）；
 release 版中位耗时（macOS arm64，本机实测）：
 
 | 命令 | 迁移前（原版，历史记录） | Rust | 加速 |
@@ -74,13 +74,13 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 `unsafe`�
 - freehand 本地补丁：`~/.freehand/patches/`（`apply.py` 统一调度，含 parallel-bash / truncation-hint / lang-pre-request），由 `on_session_start` 自动重打，不纳入本工作区。
 - `~/.agents/skills/typed-decide/scripts/memory_route.py` 等判定脚本：低频、依赖 `gateway_client.py` / `state_frame.py` / `calibration.json` 单一真源，仅由 `ovm write` 调用，不单独迁移。
 
-迁移收尾：原版 Python/shell 实现已删除（本机 `~/.freehand/hooks/*.py`、`~/.freehand/context-mode/{route,ts_guard}.py`、`~/.agents/scripts/{find-to-bfs,grep-to-ugrep,find-delete-run,shell_compat.py,link-agent-skills.sh}` 与仓库 `tests/baseline/` 中除 ovm 外的全部脚本），避免误用；Rust 实现是唯一实体，后续优化都在新版进行（见 ADR 0008）。`scripts/diff-*.py` 已改为行为回归：8 个脚本不依赖原版、直接断言固定期望值或 `tests/golden/` 快照；`diff-ovm.py` 仍实时对比 `tests/baseline/ovm/` 归档脚本（fts/recall 输出随本机 viking 数据变化，见 ADR 0014）。
+迁移收尾：原版 Python/shell 实现已删除（本机 `~/.freehand/hooks/*.py`、`~/.freehand/context-mode/{route,ts_guard}.py`、`~/.agents/scripts/{find-to-bfs,grep-to-ugrep,find-delete-run,shell_compat.py,link-agent-skills.sh}` 与仓库 `tests/baseline/` 中除 ovm 外的全部脚本），避免误用；Rust 实现是唯一实体，后续优化都在新版进行（见 ADR 0008）。`scripts/regress-*.py` 已改为行为回归：8 个脚本不依赖原版、直接断言固定期望值或 `tests/golden/` 快照；`regress-ovm.py` 仍实时对比 `tests/baseline/ovm/` 归档脚本（fts/recall 输出随本机 viking 数据变化，见 ADR 0014）。
 
 ## 开发
 
 ```
 ./scripts/check.sh        # 版本 / 文档 / fmt / clippy / test / doc / build / release / cargo-deny / 行为回归
-python3 scripts/diff-*.py # 不依赖原版的行为回归（可由 --rust-bin 指定二进制）
+python3 scripts/regress-*.py # 不依赖原版的行为回归（可由 --rust-bin 指定二进制）
 ```
 
 工具链固定在 `rust-toolchain.toml`（MSRV 见 `Cargo.toml` 的 `rust-version`），依赖审计配置见 `deny.toml`（需 `cargo-deny`）。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，变更记录见 [CHANGELOG.md](CHANGELOG.md)，安全披露见 [SECURITY.md](SECURITY.md)。

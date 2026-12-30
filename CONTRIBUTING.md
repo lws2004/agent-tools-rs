@@ -4,7 +4,7 @@
 
 ## 门禁
 
-提交前运行 `./scripts/check.sh`，须全绿：版本门禁 / 文档检查 / `cargo fmt --all -- --check` / `cargo clippy --locked --workspace --all-targets -- -D warnings` / `cargo test --locked --workspace` / `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked` / debug+release build / `cargo deny check` / `scripts/diff-*.py` 行为回归。
+提交前运行 `./scripts/check.sh`，须全绿：版本门禁 / 文档检查 / `cargo fmt --all -- --check` / `cargo clippy --locked --workspace --all-targets -- -D warnings` / `cargo test --locked --workspace` / `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked` / debug+release build / `cargo deny check` / `scripts/regress-*.py` 行为回归。
 
 - 工具链由 `rust-toolchain.toml` 固定（rustup 自动安装）；MSRV 为 `Cargo.toml` 的 `rust-version`，CI 独立 job 验证。
 - 依赖审计需要 `cargo-deny`（`brew install cargo-deny` 或 `cargo install cargo-deny --locked`），配置见 `deny.toml`。
@@ -24,7 +24,7 @@
 
 - 单一入口 `atools`：活跃入口改为薄包装转发；原版实现已删除（见 ADR 0008），Rust 是唯一实体，后续优化都在新版进行。
 - 子命令提供 `-h/--help`（含用法、参数、退出码）并返回 0；新增能力挂既有分组。
-- 新增或修改 shim / hook 时，在 `scripts/diff-*.py` 补行为回归用例（rc / stdout / stderr / 生成物与权限位），golden 快照存 `tests/golden/`；原版已退役，行为以新实现为准，修正的原版缺陷单列用例。
+- 新增或修改 shim / hook 时，在 `scripts/regress-*.py` 补行为回归用例（rc / stdout / stderr / 生成物与权限位），golden 快照存 `tests/golden/`；原版已退役，行为以新实现为准，修正的原版缺陷单列用例。
 - 短命进程热路径优先低开销：单次目录遍历、只读必要文件头、单次 PATH 解析，避免按条目起子进程或重复读盘。
 - 生产代码零 `unsafe`（workspace lints `unsafe_code = "forbid"`）、零 `libc` 直接依赖、零 `unwrap()` / `expect()`（`clippy.toml` 对测试放行）；仅 bfs / ugrep / ap 等成熟外部工具不可替代时才 `exec`，自研逻辑纯 Rust。
 - 函数规模与复杂度由 `clippy.toml` 阈值（100 行 / 认知复杂度 25 / 嵌套 5 层 / 参数 7 个）与 `[workspace.lints.clippy]` 强制；不新增无理由的 `#[allow]` 豁免，规则见 [ADR 0019](docs/adr/0019-code-size-debt.md)。

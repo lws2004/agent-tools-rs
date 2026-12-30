@@ -2,9 +2,9 @@
 """行为回归：atools fh hook ctx-route --check 的判定契约（154 条用例）。
 
 原版 route.py 与本机 ~/.freehand/hooks/tests/ctx-route.test.py 已退役
-（差分对拍基线已删）；本脚本内嵌原用例集，直接用 Rust 实现断言 BLOCK/ALLOW，
+（原版对拍基线已删）；本脚本内嵌原用例集，直接用 Rust 实现断言 BLOCK/ALLOW，
 并单列 JS 内联脚本的新护栏（与 Python 同口径：输出无界即拦）。
-用法: diff-ctx-route.py [--rust-bin PATH]
+用法: regress-ctx-route.py [--rust-bin PATH]
 退出码: 0 全部通过 / 1 有失败
 """
 import os
