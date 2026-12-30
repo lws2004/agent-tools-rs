@@ -5,9 +5,8 @@
 //!   atools runtime <bun|native> add|remove|list|check [args...]
 //!   atools lang <evaluate|step|stats>   # 共享语言漂移判定(读 stdin JSON, 输出 JSON)
 //!   atools ovm <recall|fts|remember|write|replace|check|read|cli> [args...]
-//!   atools fh hook pre-bash|post-bash|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell [args...]
+//!   atools fh hook pre-bash|post-bash|lang|output-ledger|ctx-route|ctx-govern|rtk-shell [args...]
 //!   atools fh govern <summary|compact|cycle|digest|verify> [args...]
-//!   atools fh skills link [args...]
 //!   atools fh ctx <命令> [args...]
 //!   atools -h | --help | --version
 //!
@@ -89,7 +88,6 @@ fn dispatch_ovm(rest: &[String]) -> i32 {
 fn hook_dispatch(name: &str, rest: &[String]) -> Option<i32> {
     match name {
         "lang" => Some(fh_hook_lang::run(rest)),
-        "skill-autolink" => Some(fh_link_agent_skills::autolink::run(rest)),
         "output-ledger" => Some(fh_hook_ctx_route::observe::run(rest)),
         "ctx-route" => Some(fh_hook_ctx_route::run(rest)),
         "rtk-shell" => Some(fh_hook_rtk_shell::run(rest)),
@@ -169,11 +167,10 @@ usage: atools <group> <command> [args...]
 Freehand 专用入口（~/.freehand 会话/配置/MCP）:
   fh hook pre-bash          pre_bash 入口（ctx-route，一次进程）
   fh hook post-bash         post_bash 合并入口（ctx-route 观测台账，一次进程）
-  fh hook lang|skill-autolink|output-ledger|ctx-route|rtk-shell|ctx-govern
+  fh hook lang|output-ledger|ctx-route|rtk-shell|ctx-govern
                             单段底层入口（诊断与回归用）
   fh govern <summary|compact|cycle|digest|verify> [参数]
                             上下文治理（dry-run 诊断/应急，默认不写回）
-  fh skills link [args...]  把 ~/.agents/skills 同步为各 agent 技能目录软链
   fh ctx <命令> [args...]   经 context-mode 桥取数（与 atools 硬链、argv0 直分发）
 
 选项:
@@ -241,7 +238,6 @@ fn dispatch_fh(rest: &[String]) -> i32 {
         }
         Some("hook") => dispatch_hook(rest),
         Some("govern") => fh_hook_ctx_govern::run_govern(&rest[2..]),
-        Some("skills") => dispatch_skills(rest),
         Some("ctx") => fhctx::run(&rest[2..]),
         Some(other) => {
             eprintln!("atools fh: unknown command {:?} (try --help)", other);
@@ -263,20 +259,6 @@ fn dispatch_shim(rest: &[String]) -> i32 {
                 2
             }
         },
-    }
-}
-
-fn dispatch_skills(rest: &[String]) -> i32 {
-    match rest.get(2).map(|s| s.as_str()) {
-        Some("link") => fh_link_agent_skills::run(&rest[3..]),
-        None | Some("-h") | Some("--help") | Some("help") => {
-            print!("{}", fh_link_agent_skills::USAGE);
-            0
-        }
-        Some(other) => {
-            eprintln!("atools fh skills: unknown command {:?}", other);
-            2
-        }
     }
 }
 

@@ -12,9 +12,8 @@ atools lang <evaluate|step|stats> < input.json
 atools ovm <recall|fts|remember|write|replace|check|read|cli> [args...]
 
 # Freehand 专用（~/.freehand 会话/配置/MCP）
-atools fh hook pre-bash|post-bash|lang|skill-autolink|output-ledger|ctx-route|ctx-govern|rtk-shell [args...]
+atools fh hook pre-bash|post-bash|lang|output-ledger|ctx-route|ctx-govern|rtk-shell [args...]
 atools fh govern <summary|compact|cycle|digest|verify> [args...]
-atools fh skills link [args...]
 atools fh ctx <命令> [args...]
 atools -h | --help | --version
 ```
@@ -31,7 +30,6 @@ release 版中位耗时（macOS arm64，本机实测）：
 | find shim | 45.6ms | 5.6ms | 8.1x |
 | grep shim | 44.5ms | 5.4ms | 8.2x |
 | hook lang (--check) | 70.7ms | 16.4ms | 4.3x |
-| hook skill-autolink | 43.5ms | 5.3ms | 8.2x |
 | hook ctx-route | 62.4ms | 12.8ms | 4.9x |
 | govern（464KB 会话 dry-run） | 159.9ms | 11.8ms | 13.6x |
 | runtime bun list | 7520ms | 6.0ms | 1250x |
@@ -51,7 +49,7 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 `unsafe`�
 工作区 `crates/` 按归属分组，目录即边界（见 [ADR 0027](docs/adr/0027-crates-agent-grouping.md)、[ADR 0028](docs/adr/0028-fhctx-belongs-to-freehand.md)、[ADR 0029](docs/adr/0029-link-agent-skills-belongs-to-freehand.md)、[ADR 0030](docs/adr/0030-fh-prefix-naming.md)）：
 
 - `crates/shared/`（跨 agent 共享核心，不含任何 agent 路径或协议）：`at-core`、`lang-eval`、`shell-compat`、`find-to-bfs`、`grep-to-ugrep`、`runtime-shim`、`ovm`、`ctx-govern-core`（上下文治理判定内核，wasm 供 dsh 插件与 pi 扩展内嵌，见 [ADR 0038](docs/adr/0038-ctx-govern-shared-core.md)、[ADR 0040](docs/adr/0040-pi-ctx-govern-adapter.md)）；宿主无关适配层在 `js/ctx-govern-host/`（单一源码，脚本同步到各宿主 `lib/shared/`，见 [ADR 0041](docs/adr/0041-ctx-govern-host-shared-js.md)）
-- `crates/freehand/`（freehand 适配，读 `~/.freehand` 会话、配置与 MCP 协议，包名统一 `fh-` 前缀）：`fhctx`、`fh-link-agent-skills`（含 on_session_start 自动投影）、`fh-hook-lang`、`fh-hook-ctx-route`（含 post_bash 观测台账）、`fh-hook-rtk-shell`、`fh-hook-ctx-govern`
+- `crates/freehand/`（freehand 适配，读 `~/.freehand` 会话、配置与 MCP 协议，包名统一 `fh-` 前缀）：`fhctx`、`fh-hook-lang`、`fh-hook-ctx-route`（含 post_bash 观测台账）、`fh-hook-rtk-shell`、`fh-hook-ctx-govern`
 - `crates/atools/`：装配入口，依赖两侧，不归任一侧
 
 依赖方向：`freehand/*` 可依赖 `shared/*`，`shared/*` 不得依赖 `freehand/*`。
@@ -61,9 +59,9 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 `unsafe`�
 已由本工作区承接并生效的入口：
 
 - `~/.local/bin/fhctx`（与 `atools` 硬链、argv0 直分发，替代原 404 行 bash 脚本；见 ADR 0006）
-- `~/.freehand/config.json` 的 hook：`on_session_start`（skill-autolink + 本地补丁 apply）、`pre_bash`（ctx-route）、`post_bash`（ctx-route 观测台账）、`post_turn --apply`（ctx-govern），均一次进程完成；语言漂移由本地 `lang-pre-request` 补丁在每次请求前检测并临时注入
+- `~/.freehand/config.json` 的 hook：`on_session_start`（本地补丁 apply）、`pre_bash`（ctx-route）、`post_bash`（ctx-route 观测台账）、`post_turn --apply`（ctx-govern），均一次进程完成；语言漂移由本地 `lang-pre-request` 补丁在每次请求前检测并临时注入
 - PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep`
-- `~/.local/bin/atools` 与 `~/.local/bin/link-agent-skills.sh`（薄包装转发到 `atools fh skills link`）
+- `~/.local/bin/atools`（薄包装转发到活跃入口）
 - `~/.local/bin/ovm`（与 `atools` 硬链，argv0 `ovm` 分发；见 ADR 0014；`check` 仍委托 `ov-check.sh`）
 - `~/.agents/skills/bun-shim/scripts/{bun-shim,native-shim}.sh`（薄包装转发到 `atools runtime bun|native`）
 - `~/.bash_profile` 的 `rtk-shim` 加载点（`FREEHAND_SESSION` 下 `eval "$(atools fh hook rtk-shell)"`）

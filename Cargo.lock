@@ -40,7 +40,6 @@ dependencies = [
  "fh-hook-ctx-route",
  "fh-hook-lang",
  "fh-hook-rtk-shell",
- "fh-link-agent-skills",
  "fhctx",
  "find-to-bfs",
  "grep-to-ugrep",
@@ -266,15 +265,6 @@ name = "fh-hook-rtk-shell"
 version = "0.42.0"
 
 [[package]]
-name = "fh-link-agent-skills"
-version = "0.42.0"
-dependencies = [
- "at-core",
- "glob",
- "sha2",
-]
-
-[[package]]
 name = "fhctx"
 version = "0.42.0"
 dependencies = [
@@ -349,12 +339,6 @@ dependencies = [
  "libc",
  "r-efi",
 ]
-
-[[package]]
-name = "glob"
-version = "0.3.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "grep-to-ugrep"

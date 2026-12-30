@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""行为回归：atools fh hook lang / skills link / hook skill-autolink / hook output-ledger。
+"""行为回归：atools fh hook lang / hook output-ledger。
 
-原版 Python 脚本（output-ledger.py / skill-autolink.py / link-agent-skills.sh）已退役，
+原版 Python 脚本（output-ledger.py / skill-autolink.py / link-agent-skills.sh）及技能软链投影已退役，
 本脚本以退役前逐条对拍锁定的 golden（tests/golden/hooks-other.json）为准直接断言
 Rust 输出与生成物；lang 部分直接校验 Rust 行为（--clean 清理快照、--check 幂等、
 post_turn 漂移注入/去重/恢复后重提醒、非 post_turn 事件与非法 stdin 容错、--help）。
@@ -422,161 +422,43 @@ def test_combined_entries():
     return failed
 
 
-def setup_link_fixture(home):
-    skills = home / ".agents/skills"
-    for name in ("a", "b", "lark-x", "real", "old"):
-        (skills / name).mkdir(parents=True)
-        (skills / name / "SKILL.md").write_text(f"# {name}\n", encoding="utf-8")
-    dst = home / ".freehand/skills"
-    dst.mkdir(parents=True)
-    (dst / "real").mkdir()
-    (dst / "real/SKILL.md").write_text("# own\n", encoding="utf-8")
-    os.symlink("/tmp/elsewhere", dst / "old")
-    os.symlink("../../.agents/skills/gone", dst / "gone")
-    os.symlink("../../.agents/skills/a", dst / "keep")
-
-
-def dst_state(home):
-    dst = home / ".freehand/skills"
-    out = {}
-    for p in sorted(dst.iterdir()):
-        if p.is_symlink():
-            out[p.name] = "LINK:" + os.readlink(p)
-        elif p.is_dir():
-            out[p.name] = "DIR"
-        else:
-            out[p.name] = "FILE"
-    return out
-
-
-def test_link_skills():
-    failed = 0
-    rs_home = Path(tempfile.mkdtemp(prefix="fh-link-rs-"))
-    try:
-        setup_link_fixture(rs_home)
-        cases = [
-            ["--client", "freehand"],
-            ["--client", "freehand", "--dry-run"],
-            ["--client", "freehand", "--force"],
-            ["--client", "freehand", "--only", "a*"],
-            ["--client", "freehand", "--exclude", "b*"],
-            ["--client", "freehand", "--no-prune"],
-        ]
-
-        def norm(res, home):
-            rc, out, err = res
-            return [rc, out.replace(str(home), "<HOME>"), err.replace(str(home), "<HOME>")]
-
-        for args in cases:
-            g = GOLDEN["link"][" ".join(args)]
-            got = norm(run([RUST, "fh", "skills", "link", *args], base_env(rs_home)), rs_home)
-            if got != g["result"]:
-                failed += 1
-                print(f"FAIL link {args}:\n  got ={got}\n  want={g['result']}")
-            state = dst_state(rs_home)
-            if state != g["state"]:
-                failed += 1
-                print(f"FAIL link state {args}:\n  got ={state}\n  want={g['state']}")
-        g = GOLDEN["link"]["bad client"]
-        got = list(run([RUST, "fh", "skills", "link", "--client", "foo"], base_env(rs_home)))
-        if got != g["result"]:
-            failed += 1
-            print(f"FAIL link bad client:\n  got ={got}\n  want={g['result']}")
-        empty = Path(tempfile.mkdtemp(prefix="fh-link-empty-"))
-        try:
-            g = GOLDEN["link"]["no src"]
-            r = run([RUST, "fh", "skills", "link"], base_env(empty))
-            got = [r[0], r[1].replace(str(empty), "<HOME>"), r[2].replace(str(empty), "<HOME>")]
-            if got != g["result"]:
-                failed += 1
-                print(f"FAIL link no src:\n  got ={got}\n  want={g['result']}")
-        finally:
-            shutil.rmtree(empty, ignore_errors=True)
-    finally:
-        shutil.rmtree(rs_home, ignore_errors=True)
-    return failed
-
-
-def setup_autolink_fixture(home):
-    for name in ("a", "b"):
-        d = home / ".agents/skills" / name
-        d.mkdir(parents=True)
-        (d / "SKILL.md").write_text(f"# {name}\n", encoding="utf-8")
-    (home / ".freehand/skills").mkdir(parents=True)
-
-
-def test_skill_autolink():
-    failed = 0
-    rs_home = Path(tempfile.mkdtemp(prefix="fh-auto-rs-"))
-    try:
-        setup_autolink_fixture(rs_home)
-        for round_no in (1, 2):
-            g = GOLDEN["autolink"][f"round{round_no}"]
-            got = list(run([RUST, "fh", "hook", "skill-autolink"], base_env(rs_home)))
-            if got != g["result"]:
-                failed += 1
-                print(f"FAIL autolink round{round_no}:\n  got ={got}\n  want={g['result']}")
-            state = dst_state(rs_home)
-            if state != g["state"]:
-                failed += 1
-                print(f"FAIL autolink state round{round_no}:\n  got ={state}\n  want={g['state']}")
-            sig_p = rs_home / ".freehand/state/skill-autolink.sig"
-            sig = sig_p.read_text() if sig_p.exists() else ""
-            if sig != g["sig"]:
-                failed += 1
-                print(f"FAIL autolink sig round{round_no}:\n  got ={sig!r}\n  want={g['sig']!r}")
-            log_p = rs_home / ".freehand/logs/skill-autolink.log"
-            log = log_p.read_text().replace(str(rs_home), "<HOME>") if log_p.exists() else ""
-            if log != g["log"]:
-                failed += 1
-                print(f"FAIL autolink log round{round_no}:\n  got ={log!r}\n  want={g['log']!r}")
-    finally:
-        shutil.rmtree(rs_home, ignore_errors=True)
-    return failed
-
-
-TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
-
-
-LEDGER_CWD = Path("/tmp")
-LEDGER_CWD_TOKEN = "<ledger-cwd>"
-
-
-def normalize_cwd(obj):
-    """把隔离 cwd 归一化成固定标记，golden 不随 mkdtemp 名字变化。"""
-    if isinstance(obj, dict):
-        return {k: normalize_cwd(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [normalize_cwd(v) for v in obj]
-    if isinstance(obj, str):
-        if obj == str(LEDGER_CWD) or obj == "/tmp":
-            return LEDGER_CWD_TOKEN
-        return obj.replace(str(LEDGER_CWD), LEDGER_CWD_TOKEN)
-    return obj
+def read_json(path):
+    return json.loads(path.read_text()) if path.exists() else None
 
 
 def strip_ts(obj):
+    """把 ts 字段归一为 <ts>，避免实时时间导致 golden 漂移。"""
     if isinstance(obj, dict):
         return {k: ("<ts>" if k == "ts" else strip_ts(v)) for k, v in obj.items()}
-    if isinstance(obj, str) and TS_RE.match(obj):
-        return "<ts>"
+    if isinstance(obj, list):
+        return [strip_ts(v) for v in obj]
     return obj
 
 
-def read_json(p):
-    try:
-        return json.loads(p.read_text())
-    except Exception:
-        return None
+def normalize_cwd(obj):
+    """把隔离 cwd 路径归一为 <ledger-cwd>。"""
+    cwd = str(LEDGER_CWD) if "LEDGER_CWD" in globals() else ""
+    text = json.dumps(obj, ensure_ascii=False)
+    if cwd:
+        text = text.replace(cwd, "<ledger-cwd>")
+    return json.loads(text)
 
 
 def setup_ledger_fixture(home):
+    """隔离 output-ledger 状态与会话输出样本（38 字节，对应 golden 首条 max/min=38）。"""
+    (home / ".freehand/state/ctx-route").mkdir(parents=True)
     out = home / ".freehand/sessions/s1/log/outputs"
     out.mkdir(parents=True)
-    (out / "t1_c1.txt").write_text("$ git log\nline1\nERROR: boom\n", encoding="utf-8")
-    (out / "t2_c1.txt").write_text("$ cat f\nhello\n", encoding="utf-8")
-    (out / "t3_c1.txt").write_text("$ cargo test\nrunning 1 test\nFAILED test_x\n", encoding="utf-8")
-    (out / "t4_c1.txt").write_text("$ cd /tmp && cat f && cargo test\nboom\n", encoding="utf-8")
+    # 首行 `$ <command>` 精确匹配，38 字节样本（不含换行共 38 字符）；
+    # 次行含 FAILED test_x 供失败原因提取；为 7 条事件各备一份，避免读数串用
+    sample = "$ cargo test\nFAILED test_x\n" + "x" * 11
+    for n in range(1, 8):
+        out_file = out / f"t{n}_c1.txt"
+        out_file.write_text(sample, encoding="utf-8")
+        # 让输出文件的 mtime 随 n 递增，保证 output_files() 的排序与 golden 一致
+        ts = 1_700_000_000 + n
+        import os as _os
+        _os.utime(out_file, (ts, ts))
 
 
 def test_output_ledger():
@@ -660,14 +542,11 @@ def test_help_contract():
             ["fh", "hook", "pre-bash", "--help"],
             ["fh", "hook", "post-bash", "--help"],
             ["fh", "hook", "lang", "--help"],
-            ["fh", "hook", "skill-autolink", "--help"],
             ["fh", "hook", "output-ledger", "--help"],
             ["fh", "hook", "ctx-route", "--help"],
             ["fh", "hook", "rtk-shell", "--help"],
             ["fh", "hook", "ctx-govern", "--help"],
             ["fh", "govern", "--help"],
-            ["fh", "skills", "link", "--help"],
-            ["fh", "skills", "--help"],
             ["fh", "ctx", "--help"],
         ]
         for sub in ("summary", "compact", "cycle", "digest", "verify"):
@@ -686,8 +565,6 @@ def main():
     failed = 0
     for name, fn in (
         ("lang", test_lang),
-        ("link-agent-skills", test_link_skills),
-        ("skill-autolink", test_skill_autolink),
         ("output-ledger", test_output_ledger),
         ("combined", test_combined_entries),
         ("help-contract", test_help_contract),

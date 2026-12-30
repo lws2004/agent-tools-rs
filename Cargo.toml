@@ -4,7 +4,6 @@ members = [
     "crates/shared/shell-compat",
     "crates/shared/find-to-bfs",
     "crates/shared/grep-to-ugrep",
-    "crates/freehand/fh-link-agent-skills",
     "crates/shared/lang-eval",
     "crates/freehand/fh-hook-lang",
     "crates/freehand/fh-hook-ctx-route",
@@ -34,7 +33,6 @@ serde = { version = "1", features = ["derive"] }
 shell-compat = { path = "crates/shared/shell-compat" }
 find-to-bfs = { path = "crates/shared/find-to-bfs" }
 grep-to-ugrep = { path = "crates/shared/grep-to-ugrep" }
-fh-link-agent-skills = { path = "crates/freehand/fh-link-agent-skills" }
 lang-eval = { path = "crates/shared/lang-eval" }
 fh-hook-lang = { path = "crates/freehand/fh-hook-lang" }
 fh-hook-ctx-route = { path = "crates/freehand/fh-hook-ctx-route" }
@@ -43,7 +41,6 @@ fh-hook-rtk-shell = { path = "crates/freehand/fh-hook-rtk-shell" }
 fh-hook-ctx-govern = { path = "crates/freehand/fh-hook-ctx-govern" }
 fhctx = { path = "crates/freehand/fhctx" }
 fancy-regex = "0.22"
-glob = "0.3"
 serde_json = { version = "1", features = ["preserve_order"] }
 sha1 = "0.11"
 sha2 = "0.11"
