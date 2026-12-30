@@ -41,3 +41,4 @@
 - [0037: 语言漂移提醒降频（连续漂移每 2 步注入）](0037-lang-reminder-cooldown.md)
 - [0038: 上下文治理判定抽成共享 Rust 内核，两个宿主薄入口](0038-ctx-govern-shared-core.md)
 - [0039: 行为回归脚本更名 regress-*，不再沿用 diff 命名](0039-regress-script-rename.md)
+- [0040: pi 接入共享上下文治理内核，第三宿主薄适配](0040-pi-ctx-govern-adapter.md)
