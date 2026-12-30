@@ -3,6 +3,8 @@
 所有显著变更记录在此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
 ## [Unreleased]
+
+- **ctx-govern 宿主适配层共享**：`js/ctx-govern-host/`（core/ccr/policy）为 dsh 与 pi 的唯一适配源，由 `scripts/build-ctx-govern-wasm.sh` 同步到两包 `lib/shared/` 并校验一致；两包 `lib/{core,ccr,policy}` 改薄壳；ADR 0041
 ### 新增
 - **pi 接入共享内核**：新扩展包 `pi-ctx-govern`（`~/workspace/pi-extensions` 统一仓库）内嵌 `ctx-govern-core` wasm，`context` 钩子做大工具输出无 LLM 折叠 + `snap_retrieve` 侧车回取，`session_before_compact` 用三条件 + 重武装门控 pi 原生阈值压缩；`scripts/build-ctx-govern-wasm.sh` 同步 dsh 与 pi 两个目标并分别校验；ADR 0040
 - **ctx-govern-core**：上下文治理判定抽成共享 Rust 内核（阈值换算 / 三条件触发 / 重武装 / 档位判定 / 选区边界与保留预算 / 形态草图与文档判定 / 内容裁剪与折叠通知 / 折叠一次判定 / 压力比例与有效窗口 / CCR 两级阈值 / 候选输出分类次序与未治理判定 / 受保护工具名匹配 / 尾部保护区间与最近 N 保留 / 调用参数压缩 / 增长余量与 token 节省估算），freehand `fh-hook-ctx-govern` 直接依赖，dsh `dsh-compact-governor` 以 wasm 同步内嵌（`scripts/build-ctx-govern-wasm.sh` 同步产物到插件 `wasm/`，有 `wasm-opt` 时再过 `-Oz`）；内核正则用 `regex-lite`（wasm 1.2MB → 430KB），freehand 侧删掉不再需要的 `regex` / `aho-corasick` 依赖；ADR 0038
