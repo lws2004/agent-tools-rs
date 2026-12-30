@@ -50,7 +50,7 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 `unsafe`�
 
 工作区 `crates/` 按归属分组，目录即边界（见 [ADR 0027](docs/adr/0027-crates-agent-grouping.md)、[ADR 0028](docs/adr/0028-fhctx-belongs-to-freehand.md)、[ADR 0029](docs/adr/0029-link-agent-skills-belongs-to-freehand.md)、[ADR 0030](docs/adr/0030-fh-prefix-naming.md)）：
 
-- `crates/shared/`（跨 agent 共享核心，不含任何 agent 路径或协议）：`at-core`、`lang-eval`、`shell-compat`、`find-to-bfs`、`grep-to-ugrep`、`runtime-shim`、`ovm`
+- `crates/shared/`（跨 agent 共享核心，不含任何 agent 路径或协议）：`at-core`、`lang-eval`、`shell-compat`、`find-to-bfs`、`grep-to-ugrep`、`runtime-shim`、`ovm`、`ctx-govern-core`（上下文治理判定内核，wasm 供 dsh 插件内嵌，见 [ADR 0038](docs/adr/0038-ctx-govern-shared-core.md)）
 - `crates/freehand/`（freehand 适配，读 `~/.freehand` 会话、配置与 MCP 协议，包名统一 `fh-` 前缀）：`fhctx`、`fh-link-agent-skills`（含 on_session_start 自动投影）、`fh-hook-lang`、`fh-hook-ctx-route`（含 post_bash 观测台账）、`fh-hook-rtk-shell`、`fh-hook-ctx-govern`
 - `crates/atools/`：装配入口，依赖两侧，不归任一侧
 

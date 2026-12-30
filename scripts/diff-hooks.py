@@ -538,6 +538,23 @@ def test_skill_autolink():
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
 
 
+LEDGER_CWD = Path("/tmp")
+LEDGER_CWD_TOKEN = "<ledger-cwd>"
+
+
+def normalize_cwd(obj):
+    """把隔离 cwd 归一化成固定标记，golden 不随 mkdtemp 名字变化。"""
+    if isinstance(obj, dict):
+        return {k: normalize_cwd(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [normalize_cwd(v) for v in obj]
+    if isinstance(obj, str):
+        if obj == str(LEDGER_CWD) or obj == "/tmp":
+            return LEDGER_CWD_TOKEN
+        return obj.replace(str(LEDGER_CWD), LEDGER_CWD_TOKEN)
+    return obj
+
+
 def strip_ts(obj):
     if isinstance(obj, dict):
         return {k: ("<ts>" if k == "ts" else strip_ts(v)) for k, v in obj.items()}
@@ -565,17 +582,21 @@ def setup_ledger_fixture(home):
 def test_output_ledger():
     failed = 0
     rs_home = Path(tempfile.mkdtemp(prefix="fh-ledger-rs-"))
+    # cwd 固定用隔离的空目录：`ap_sieve_id` 读 `<cwd>/.sieve/*.meta.json`，
+    # 用共享 /tmp 会让结果取决于机器上有没有跑过 `ap sieve`（golden 会随机器漂）。
+    global LEDGER_CWD
+    LEDGER_CWD = Path(tempfile.mkdtemp(prefix="fh-ledger-cwd-"))
     try:
         setup_ledger_fixture(rs_home)
         events = [
-            {"session": "s1", "cwd": "/tmp", "command": "git log", "exit_code": 1},
-            {"session": "s1", "cwd": "/tmp", "command": "cat f", "exit_code": 0},
-            {"session": "s1", "cwd": "/tmp", "command": "cargo test", "exit_code": 101},
-            {"session": "s1", "cwd": "/tmp", "command": "cd /tmp && cat f && cargo test", "exit_code": 1},
-            {"session": "s1", "cwd": "/tmp", "command": "export X=1 && git log", "exit_code": 0},
-            {"session": "s1", "cwd": "/tmp", "command": "  ", "exit_code": 0},
-            {"session": "s1", "cwd": "/tmp", "command": "git log", "exit_code": "0"},
-            {"session": "s1", "cwd": "/tmp", "command": "make", "exit_code": "1"},
+            {"session": "s1", "cwd": str(LEDGER_CWD), "command": "git log", "exit_code": 1},
+            {"session": "s1", "cwd": str(LEDGER_CWD), "command": "cat f", "exit_code": 0},
+            {"session": "s1", "cwd": str(LEDGER_CWD), "command": "cargo test", "exit_code": 101},
+            {"session": "s1", "cwd": str(LEDGER_CWD), "command": "cd /tmp && cat f && cargo test", "exit_code": 1},
+            {"session": "s1", "cwd": str(LEDGER_CWD), "command": "export X=1 && git log", "exit_code": 0},
+            {"session": "s1", "cwd": str(LEDGER_CWD), "command": "  ", "exit_code": 0},
+            {"session": "s1", "cwd": str(LEDGER_CWD), "command": "git log", "exit_code": "0"},
+            {"session": "s1", "cwd": str(LEDGER_CWD), "command": "make", "exit_code": "1"},
         ]
         for i, ev in enumerate(events):
             g = GOLDEN["ledger"][i]
@@ -584,17 +605,17 @@ def test_output_ledger():
             if got != g["result"]:
                 failed += 1
                 print(f"FAIL ledger run {ev}:\n  got ={got}\n  want={g['result']}")
-            ledger = strip_ts(read_json(rs_home / ".freehand/state/ctx-route/output-ledger.json"))
-            if ledger != g["ledger"]:
+            ledger = normalize_cwd(strip_ts(read_json(rs_home / ".freehand/state/ctx-route/output-ledger.json")))
+            if ledger != normalize_cwd(g["ledger"]):
                 failed += 1
                 print(f"FAIL ledger file after {ev}:\n  got ={ledger}\n  want={g['ledger']}")
-            state = strip_ts(read_json(rs_home / ".freehand/state/ctx-route/session-state.json"))
+            state = normalize_cwd(strip_ts(read_json(rs_home / ".freehand/state/ctx-route/session-state.json")))
             if state != g["state"]:
                 failed += 1
                 print(f"FAIL state file after {ev}:\n  got ={state}\n  want={g['state']}")
             fp = rs_home / ".freehand/state/ctx-route/failures.jsonl"
-            rows = [strip_ts(json.loads(l)) for l in fp.read_text().splitlines()] if fp.exists() else []
-            if rows != g["failures"]:
+            rows = [normalize_cwd(strip_ts(json.loads(l))) for l in fp.read_text().splitlines()] if fp.exists() else []
+            if rows != normalize_cwd(g["failures"]):
                 failed += 1
                 print(f"FAIL failures after {ev}:\n  got ={rows}\n  want={g['failures']}")
         # 非法 stdin（非 JSON）：新版容错退出 0（golden 记录原版行为）

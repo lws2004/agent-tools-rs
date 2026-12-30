@@ -39,3 +39,4 @@
 - [0035: freehand 语言漂移改请求前检测（临时注入不落盘）](0035-freehand-pre-request-lang-guard.md)（Supersedes 0005 触发点部分）
 - [0036: Freehand 专用入口收敛到 atools fh <...>](0036-fh-command-namespace.md)
 - [0037: 语言漂移提醒降频（连续漂移每 2 步注入）](0037-lang-reminder-cooldown.md)
+- [0038: 上下文治理判定抽成共享 Rust 内核，两个宿主薄入口](0038-ctx-govern-shared-core.md)

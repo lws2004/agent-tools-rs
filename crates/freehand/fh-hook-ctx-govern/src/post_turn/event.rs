@@ -210,28 +210,32 @@ pub fn reference_window(args: &PostTurnArgs) -> i64 {
     }
 }
 
+/// 共享内核用的配置视图：只填与阈值推导相关的字段（referenceWindow 由参数覆盖）。
+fn core_config(args: &PostTurnArgs) -> ctx_govern_core::GovernConfig {
+    ctx_govern_core::GovernConfig {
+        reference_window: reference_window(args),
+        ..Default::default()
+    }
+}
+
 pub fn resolve_scaled_thresholds_with(
     args: &mut PostTurnArgs,
     event: &Value,
     stored_window: Option<i64>,
 ) {
     let window = extract_context_window_with(event, stored_window).unwrap_or(0);
-    let mut base = if window > 0 { window } else { 200000 };
-    base = base.min(reference_window(args));
+    let base = if window > 0 { window } else { 200000 };
+    let cfg = core_config(args);
     if args.max_tool_outputs.is_none() {
-        args.max_tool_outputs = Some(std::cmp::max(20, base / 25000));
+        args.max_tool_outputs = Some(ctx_govern_core::threshold::count_threshold(&cfg, base));
     }
     if args.min_tool_output_tokens.is_none() {
-        args.min_tool_output_tokens = Some(std::cmp::max(
-            chars_to_tokens(32768),
-            (base as f64 * 0.10) as i64,
+        args.min_tool_output_tokens = Some(ctx_govern_core::threshold::unmanaged_tokens_threshold(
+            &cfg, base,
         ));
     }
     if args.growth_tokens.is_none() {
-        args.growth_tokens = Some(std::cmp::max(
-            chars_to_tokens(250000),
-            (base as f64 * 0.5) as i64,
-        ));
+        args.growth_tokens = Some(ctx_govern_core::threshold::growth_threshold(&cfg, base));
     }
     if args.sidecar_min_tokens.is_none() {
         let c = chars_to_tokens(std::cmp::max(2000, (base as f64 * 0.002) as i64));
@@ -252,9 +256,7 @@ pub fn resolve_min_tokens_with(
         return v;
     }
     let window = extract_context_window_with(event, stored_window).unwrap_or(0);
-    let mut base = if window > 0 { window } else { 200000 };
-    base = base.min(reference_window(args));
-    std::cmp::max(1, (base as f64 * args.min_context_ratio) as i64)
+    ctx_govern_core::threshold::ratio_floor(window, args.reference_window, args.min_context_ratio)
 }
 
 pub fn extract_compact_reason(stdout: &str) -> String {

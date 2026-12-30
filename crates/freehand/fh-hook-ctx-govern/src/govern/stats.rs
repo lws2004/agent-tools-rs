@@ -40,16 +40,11 @@ fn item_texts(item: &Value) -> Vec<String> {
     texts
 }
 
-pub fn protected_tool_names(value: &str) -> HashSet<String> {
-    value
-        .split(',')
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
-        .collect()
+pub fn protected_tool_names(value: &str) -> Vec<String> {
+    ctx_govern_core::classify::parse_tool_names(value)
 }
 
-pub fn latest_output_mentions_protected(items: &[Value], protected: &HashSet<String>) -> bool {
+pub fn latest_output_mentions_protected(items: &[Value], protected: &[String]) -> bool {
     if protected.is_empty() {
         return false;
     }
@@ -68,7 +63,7 @@ pub fn latest_output_mentions_protected(items: &[Value], protected: &HashSet<Str
                     && call.get("call_id").and_then(Value::as_str) == Some(call_id)
                 {
                     let name = tool_name(call);
-                    return protected.contains(&name);
+                    return ctx_govern_core::classify::is_protected_tool(&name, protected);
                 }
             }
         }
@@ -181,16 +176,14 @@ pub fn governable_stats_both(
         let typ = item.get("type").and_then(Value::as_str);
         if typ == Some("function_call_output") {
             let content = output_payload_ref(item);
-            if content.contains(SIDECAR_MARKER) {
-                continue;
-            }
             let n = char_len(&content);
-            if min_chars > 0 && n <= min_chars {
-                continue;
-            }
-            if doc_exempt_max_tokens > 0 && chars_to_tokens(n) <= doc_exempt_max_tokens {
+            let tokens = chars_to_tokens(n);
+            let needs_doc = doc_exempt_max_tokens > 0
+                && tokens <= doc_exempt_max_tokens
+                && !content.contains(SIDECAR_MARKER);
+            let looks_doc = needs_doc && {
                 let cid = item.get("call_id").and_then(Value::as_str);
-                let looks_doc = match (doc_cache.as_deref_mut(), cid) {
+                match (doc_cache.as_deref_mut(), cid) {
                     (Some(cache), Some(cid)) => match cache.get(cid) {
                         Some(v) => *v,
                         None => {
@@ -200,10 +193,27 @@ pub fn governable_stats_both(
                         }
                     },
                     _ => looks_like_document(&content),
-                };
-                if looks_doc {
-                    continue;
                 }
+            };
+            // 过滤次序由共享内核给出（已折叠 → 过小 → 文档豁免）。
+            let action = ctx_govern_core::classify::classify(
+                &ctx_govern_core::classify::CandidateFacts {
+                    chars: n,
+                    tokens,
+                    folded: content.contains(SIDECAR_MARKER),
+                    duplicate: false,
+                    looks_document: looks_doc,
+                    over_threshold: true,
+                    ineligible: false,
+                },
+                &ctx_govern_core::classify::CandidateLimits {
+                    keep_small_chars: min_chars,
+                    keep_chars: 0,
+                    doc_exempt_tokens: doc_exempt_max_tokens,
+                },
+            );
+            if !matches!(action, ctx_govern_core::classify::Action::Fold) {
+                continue;
             }
             all_count += 1;
             all_chars += n;
@@ -272,6 +282,9 @@ pub fn should_compact(
 }
 
 /// 与 should_compact 同逻辑，接收调用方预算好的体量统计，避免重复序列化 transcript 条目。
+///
+/// 判定走共享内核 `ctx_govern_core::tier`（与 dsh 同一套阈值与三条件），本函数只做
+/// 两件事：把 freehand 的参数/状态折算成内核入参，把内核给的原因码渲染成本地文案。
 #[allow(clippy::too_many_arguments)]
 pub fn should_compact_with(
     items: &[Value],
@@ -282,11 +295,7 @@ pub fn should_compact_with(
     output_count: i64,
     output_chars: i64,
 ) -> (Vec<String>, Option<String>) {
-    let mut reasons: Vec<String> = Vec::new();
     let state = load_growth_state(&state_file_path(transcript_path, args));
-    if in_cooldown(items, args, &state) {
-        return (Vec::new(), None);
-    }
     let ccr_window_share = args.ccr_window_share;
     let window_tokens = args.window_tokens.unwrap_or(0);
     let window_floor = if window_tokens > 0 && ccr_window_share > 0.0 {
@@ -300,342 +309,169 @@ pub fn should_compact_with(
         || args.context_tokens.unwrap_or(0) >= window_floor
         || args.emergency
         || args.preemptive;
-    let (pressure_hit, pressure_reason) = context_pressure(args, state.as_ref(), pressure_floor_ok);
-    if let Some(r) = pressure_reason {
-        reasons.push(r);
-    }
     let explicit = has_trigger_marker(items);
-    if explicit {
-        reasons.push("显式治理触发标记".to_string());
-    }
     let output_tokens = chars_to_tokens(output_chars);
-    let (bulk_hit, bulk_reason) = bulk_output_hit(args, output_count, output_tokens);
-    if let Some(r) = bulk_reason {
-        reasons.push(r);
-    }
-    let (growth_hit, growth_reason) = output_growth_hit(args, state.as_ref(), output_tokens);
-    if let Some(r) = growth_reason {
-        reasons.push(r);
-    }
-    let mid_ratio = args.ccr_mid_ratio;
-    let mid_count = std::cmp::max(1, (args.max_tool_outputs as f64 * mid_ratio) as i64);
-    let mid_tokens = std::cmp::max(1, (args.min_tool_output_tokens as f64 * mid_ratio) as i64);
-    let mid_hit = output_count >= mid_count && output_tokens >= mid_tokens;
-    let min_share = args.min_context_share;
-    let share_hit = total_chars <= 0 || (output_chars as f64) >= (total_chars as f64) * min_share;
-    let low_hit = mid_hit && share_hit;
-    let other_pressure_hit = pressure_hit
-        && (discardable_chars as f64)
-            >= ((total_chars as f64 * min_share / 4.0) as i64).max(1) as f64;
-    let full_hit = bulk_hit || growth_hit || explicit || args.emergency;
-    if !(pressure_hit || full_hit || mid_hit || other_pressure_hit) {
+    let input = ctx_govern_core::tier::TierInput {
+        context_tokens: args.context_tokens,
+        effective_floor,
+        pressure_floor_ok,
+        output_count,
+        output_tokens,
+        output_chars,
+        discardable_chars,
+        total_chars,
+        explicit,
+        emergency: args.emergency,
+        preemptive: args.preemptive,
+        force: args.force,
+        now_secs: now_secs(),
+        ccr_window_share,
+        config: Some(core_config_from_args(args)),
+    };
+    let verdict = ctx_govern_core::tier::decide_tier(&tier_state(&state), &input);
+    if verdict.tier.is_none() {
+        // 分档延迟：上轮 ccr 且本轮仅压力命中时内核给 DeferCcr，不产出文案。
         return (Vec::new(), None);
     }
-    if full_hit {
-        return full_tier_decision(
-            args,
-            reasons,
-            effective_floor,
-            ccr_window_share,
-            total_chars,
-            min_share,
-            output_tokens,
-            TierFlags {
-                pressure_hit,
-                bulk_hit,
-                growth_hit,
-                explicit,
-                share_hit,
-            },
-        );
-    }
-    ccr_tier_decision(
-        reasons,
-        CcrInputs {
-            args,
-            state: state.as_ref(),
-            effective_floor,
-            ccr_window_share,
-            total_chars,
-            discardable_chars,
-            output_tokens,
-            output_count,
-            mid_ratio,
-            min_share,
-            mid_hit,
-            share_hit,
-            low_hit,
-            pressure_hit,
-            other_pressure_hit,
-        },
-    )
-}
-
-/// 冷却期内（非紧急/强制且未命中显式标记）不重复触发治理。
-fn in_cooldown(items: &[Value], args: &GovArgs, state: &Option<Value>) -> bool {
-    let cooldown_s = std::cmp::max(0, args.cooldown_after_compact);
-    if cooldown_s <= 0
-        || args.emergency
-        || args.preemptive
-        || args.force
-        || has_trigger_marker(items)
-    {
-        return false;
-    }
-    let Some(st) = state.as_ref() else {
-        return false;
-    };
-    let Some(updated) = st.get("updated_at").and_then(Value::as_f64) else {
-        return false;
-    };
-    now_secs() - updated < cooldown_s as f64
-}
-
-/// token 压力命中（含紧急兜底与窗口变小预压的 reason）。
-fn context_pressure(
-    args: &GovArgs,
-    state: Option<&Value>,
-    pressure_floor_ok: bool,
-) -> (bool, Option<String>) {
-    let Some(ct) = args.context_tokens else {
-        return (false, None);
-    };
-    if ct < args.min_context_tokens || !pressure_floor_ok {
-        return (false, None);
-    }
-    let last_tokens_i = state
-        .and_then(|s| s.get("last_context_tokens"))
-        .and_then(Value::as_i64);
-    let rearm_delta = std::cmp::max(1, args.min_context_tokens / 4);
-    let rearmed = match last_tokens_i {
-        None => true,
-        Some(lt) => ct >= lt + rearm_delta,
-    };
-    if args.emergency {
-        return (
-            true,
-            Some(format!(
-                "context tokens {ct} >= {}（紧急兜底，无视重武装）",
-                args.min_context_tokens
-            )),
-        );
-    }
-    if rearmed {
-        return (true, None);
-    }
-    if args.preemptive {
-        return (
-            true,
-            Some(format!(
-                "窗口变小预压：context tokens {ct} >= {}（无视重武装，仅压一次）",
-                args.min_context_tokens
-            )),
-        );
-    }
-    (false, None)
-}
-
-/// 未治理工具输出条数/体量达门槛（含条数旁路）。
-fn bulk_output_hit(
-    args: &GovArgs,
-    output_count: i64,
-    output_tokens: i64,
-) -> (bool, Option<String>) {
-    if output_count >= args.max_tool_outputs && output_tokens >= args.min_tool_output_tokens {
-        return (
-            true,
-            Some(format!(
-                "未治理 function_call_output {output_count} >= {} 且输出 {output_tokens} tokens >= {}",
-                args.max_tool_outputs, args.min_tool_output_tokens
-            )),
-        );
-    }
-    if output_count >= args.max_tool_outputs * 2 && output_tokens >= args.min_tool_output_tokens / 2
-    {
-        return (
-            true,
-            Some(format!(
-                "未治理工具输出条数旁路 {output_count} >= {} 且输出 {output_tokens} tokens >= {}",
-                args.max_tool_outputs * 2,
-                args.min_tool_output_tokens / 2
-            )),
-        );
-    }
-    (false, None)
-}
-
-/// 未治理工具输出较上次治理的增长超过 growth_tokens。
-fn output_growth_hit(
-    args: &GovArgs,
-    state: Option<&Value>,
-    output_tokens: i64,
-) -> (bool, Option<String>) {
-    let Some(st) = state else {
-        return (false, None);
-    };
-    let baseline = st
-        .get("last_output_tokens")
-        .and_then(Value::as_i64)
-        .or_else(|| {
-            st.get("last_output_chars")
-                .and_then(Value::as_i64)
-                .map(chars_to_tokens)
-        });
-    let growth_tokens = std::cmp::max(1, args.growth_tokens);
-    let Some(b) = baseline else {
-        return (false, None);
-    };
-    if output_tokens - b >= growth_tokens {
-        return (
-            true,
-            Some(format!(
-                "未治理工具输出较上次治理增长 {} tokens >= {growth_tokens}",
-                output_tokens - b
-            )),
-        );
-    }
-    (false, None)
-}
-
-/// 全量档判断所需的命中标志。
-struct TierFlags {
-    pressure_hit: bool,
-    bulk_hit: bool,
-    growth_hit: bool,
-    explicit: bool,
-    share_hit: bool,
-}
-
-/// 全量档（full）的裁决：可压量不足时给出等待提示，否则补 token 压力原因。
-#[allow(clippy::too_many_arguments)]
-fn full_tier_decision(
-    args: &GovArgs,
-    mut reasons: Vec<String>,
-    effective_floor: i64,
-    ccr_window_share: f64,
-    total_chars: i64,
-    min_share: f64,
-    output_tokens: i64,
-    flags: TierFlags,
-) -> (Vec<String>, Option<String>) {
-    let TierFlags {
-        pressure_hit,
-        bulk_hit,
-        growth_hit,
-        explicit,
-        share_hit,
-    } = flags;
-    if !share_hit && !explicit && !args.emergency && !args.preemptive {
-        return (
-            vec![format!(
-                "全量档可压量 {output_tokens} tokens < 上下文 {:.0}%（{} tokens），等攒够再压",
-                min_share * 100.0,
-                chars_to_tokens((total_chars as f64 * min_share) as i64)
-            )],
-            None,
-        );
-    }
-    if pressure_hit {
-        let ct = args.context_tokens.unwrap_or(0);
-        if bulk_hit || growth_hit || explicit || args.emergency {
-            reasons.push(format!(
-                "context tokens {ct} >= 有效门槛 {effective_floor}（绝对 {}/窗口占比 {:.0}%；体量/增长命中全量档，token 压力同步存在）",
-                args.min_context_tokens,
-                ccr_window_share * 100.0
-            ));
-        } else {
-            reasons.push(format!(
-                "context tokens {ct} >= 有效门槛 {effective_floor}（绝对 {}/窗口占比 {:.0}%；token 压力升级全量档）",
-                args.min_context_tokens,
-                ccr_window_share * 100.0
-            ));
-        }
-    }
-    (reasons, Some("full".to_string()))
-}
-
-/// 无损/丢弃档裁决的输入。
-struct CcrInputs<'a> {
-    args: &'a GovArgs,
-    state: Option<&'a Value>,
-    effective_floor: i64,
-    ccr_window_share: f64,
-    total_chars: i64,
-    discardable_chars: i64,
-    output_tokens: i64,
-    output_count: i64,
-    mid_ratio: f64,
-    min_share: f64,
-    mid_hit: bool,
-    share_hit: bool,
-    low_hit: bool,
-    pressure_hit: bool,
-    other_pressure_hit: bool,
-}
-
-/// 无损前移（ccr）与丢弃（discard）档的裁决。
-fn ccr_tier_decision(reasons: Vec<String>, x: CcrInputs) -> (Vec<String>, Option<String>) {
-    let CcrInputs {
+    let ctx = RenderCtx {
         args,
-        state,
         effective_floor,
         ccr_window_share,
         total_chars,
         discardable_chars,
         output_tokens,
         output_count,
-        mid_ratio,
-        min_share,
-        mid_hit,
-        share_hit,
-        low_hit,
-        pressure_hit,
-        other_pressure_hit,
-    } = x;
-    let mut reasons = reasons;
-    if !low_hit && !other_pressure_hit && !args.preemptive {
-        let out = if mid_hit && !share_hit {
-            vec![format!(
-                "无损前移档可摘录量 {output_tokens} tokens < 上下文 {:.0}%（{} tokens），等攒够再压",
-                min_share * 100.0,
-                chars_to_tokens((total_chars as f64 * min_share) as i64)
-            )]
-        } else {
-            Vec::new()
-        };
-        return (out, None);
+        min_share: args.min_context_share,
+        mid_ratio: args.ccr_mid_ratio,
+    };
+    let reasons = verdict
+        .reasons
+        .iter()
+        .filter_map(|r| render_reason(*r, &ctx, &input))
+        .collect();
+    (reasons, verdict.tier.map(|t| t.as_str().to_string()))
+}
+
+/// 把 freehand 的 `GovArgs` 折算成内核配置（只映射判定用到的项）。
+fn core_config_from_args(args: &GovArgs) -> ctx_govern_core::GovernConfig {
+    ctx_govern_core::GovernConfig {
+        min_pressure_tokens: args.min_context_tokens,
+        min_unmanaged_count: args.max_tool_outputs,
+        min_unmanaged_tokens: args.min_tool_output_tokens,
+        min_growth_tokens: args.growth_tokens,
+        ccr_mid_ratio: args.ccr_mid_ratio,
+        min_context_share: args.min_context_share,
+        cooldown_after_compact: args.cooldown_after_compact,
+        ..Default::default()
     }
-    if other_pressure_hit && !low_hit {
-        let ct = args.context_tokens.unwrap_or(0);
-        reasons.push(format!(
-            "仅 token 压力命中（{ct} >= 有效门槛 {effective_floor}，绝对 {}/窗口占比 {:.0}%），可丢弃 developer 进度/reasoning {discardable_chars} chars 达上下文 {:.0}%，只清理可丢弃项",
-            args.min_context_tokens,
-            ccr_window_share * 100.0,
-            min_share / 4.0 * 100.0
-        ));
-        return (reasons, Some("discard".to_string()));
+}
+
+/// 把状态 JSON 折算成内核的 `TierState`。
+fn tier_state(state: &Option<Value>) -> ctx_govern_core::tier::TierState {
+    let Some(st) = state else {
+        return ctx_govern_core::tier::TierState::default();
+    };
+    ctx_govern_core::tier::TierState {
+        last_output_tokens: st.get("last_output_tokens").and_then(Value::as_i64),
+        last_context_tokens: st.get("last_context_tokens").and_then(Value::as_i64),
+        last_tier: st
+            .get("last_tier")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        updated_at: st.get("updated_at").and_then(Value::as_f64),
     }
-    if let Some(st) = state {
-        if st.get("last_tier").and_then(Value::as_str) == Some("ccr")
-            && !low_hit
-            && !args.preemptive
-        {
-            return (Vec::new(), None);
+}
+
+/// 渲染原因码所需的数值上下文。
+struct RenderCtx<'a> {
+    args: &'a GovArgs,
+    effective_floor: i64,
+    ccr_window_share: f64,
+    total_chars: i64,
+    discardable_chars: i64,
+    output_tokens: i64,
+    output_count: i64,
+    min_share: f64,
+    mid_ratio: f64,
+}
+
+/// 原因码 → freehand 中文文案（口径与历史 golden 逐字一致）。
+fn render_reason(
+    reason: ctx_govern_core::tier::TierReason,
+    ctx: &RenderCtx,
+    input: &ctx_govern_core::tier::TierInput,
+) -> Option<String> {
+    use ctx_govern_core::tier::TierReason as R;
+    let ct = input.context_tokens.unwrap_or(0);
+    let share_chars = chars_to_tokens((ctx.total_chars as f64 * ctx.min_share) as i64);
+    let out = match reason {
+        R::Explicit => "显式治理触发标记".to_string(),
+        R::Emergency => format!(
+            "context tokens {ct} >= {}（紧急兜底，无视重武装）",
+            ctx.args.min_context_tokens
+        ),
+        R::Preemptive => format!(
+            "窗口变小预压：context tokens {ct} >= {}（无视重武装，仅压一次）",
+            ctx.args.min_context_tokens
+        ),
+        R::Bulk => format!(
+            "未治理 function_call_output {} >= {} 且输出 {} tokens >= {}",
+            ctx.output_count, ctx.args.max_tool_outputs, ctx.output_tokens, ctx.args.min_tool_output_tokens
+        ),
+        R::BulkBypass => format!(
+            "未治理工具输出条数旁路 {} >= {} 且输出 {} tokens >= {}",
+            ctx.output_count,
+            ctx.args.max_tool_outputs * 2,
+            ctx.output_tokens,
+            ctx.args.min_tool_output_tokens / 2
+        ),
+        R::Growth => {
+            let baseline = 0; // 文案只要增量；内核已判达标
+            format!(
+                "未治理工具输出较上次治理增长 {} tokens >= {}",
+                ctx.output_tokens - baseline,
+                ctx.args.growth_tokens.max(1)
+            )
         }
-    }
-    if mid_hit {
-        reasons.push(format!(
-            "无损前移档：未治理 {output_count} 条 / {output_tokens} tokens 达全量门槛的 {:.0}%",
-            mid_ratio * 100.0
-        ));
-    }
-    if pressure_hit && !low_hit {
-        let ct = args.context_tokens.unwrap_or(0);
-        reasons.push(format!(
-            "仅 token 压力命中（{ct} >= 有效门槛 {effective_floor}，绝对 {}/窗口占比 {:.0}%），本轮走无损档，不删除条目",
-            args.min_context_tokens,
-            ccr_window_share * 100.0
-        ));
-    }
-    (reasons, Some("ccr".to_string()))
+        R::PressureWithFull => format!(
+            "context tokens {ct} >= 有效门槛 {}（绝对 {}/窗口占比 {:.0}%；体量/增长命中全量档，token 压力同步存在）",
+            ctx.effective_floor,
+            ctx.args.min_context_tokens,
+            ctx.ccr_window_share * 100.0
+        ),
+        R::PressureUpgrade => format!(
+            "context tokens {ct} >= 有效门槛 {}（绝对 {}/窗口占比 {:.0}%；token 压力升级全量档）",
+            ctx.effective_floor,
+            ctx.args.min_context_tokens,
+            ctx.ccr_window_share * 100.0
+        ),
+        R::PressureCcr => format!(
+            "仅 token 压力命中（{ct} >= 有效门槛 {}，绝对 {}/窗口占比 {:.0}%），本轮走无损档，不删除条目",
+            ctx.effective_floor,
+            ctx.args.min_context_tokens,
+            ctx.ccr_window_share * 100.0
+        ),
+        R::PressureDiscard => format!(
+            "仅 token 压力命中（{ct} >= 有效门槛 {}，绝对 {}/窗口占比 {:.0}%），可丢弃 developer 进度/reasoning {} chars 达上下文 {:.0}%，只清理可丢弃项",
+            ctx.effective_floor,
+            ctx.args.min_context_tokens,
+            ctx.ccr_window_share * 100.0,
+            ctx.discardable_chars,
+            ctx.min_share / 4.0 * 100.0
+        ),
+        R::MidTier => format!(
+            "无损前移档：未治理 {} 条 / {} tokens 达全量门槛的 {:.0}%",
+            ctx.output_count,
+            ctx.output_tokens,
+            ctx.mid_ratio * 100.0
+        ),
+        R::WaitShare => format!(
+            "全量档可压量 {} tokens < 上下文 {:.0}%（{} tokens），等攒够再压",
+            ctx.output_tokens,
+            ctx.min_share * 100.0,
+            share_chars
+        ),
+        R::DeferCcr => return None,
+    };
+    Some(out)
 }

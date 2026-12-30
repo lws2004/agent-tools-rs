@@ -42,6 +42,12 @@ if ! command -v cargo-deny >/dev/null 2>&1; then
   exit 1
 fi
 cargo deny check
+# 内核 wasm 产物须与当前源码一致：产物旧但能装载时 dsh 侧会静默用旧判定。
+if command -v wasm-bindgen >/dev/null 2>&1; then
+  ./scripts/build-ctx-govern-wasm.sh --check
+else
+  echo 'check: 跳过 wasm 产物校验（缺少 wasm-bindgen-cli：cargo install wasm-bindgen-cli --version 0.2.131 --locked）'
+fi
 # 各差分脚本使用独立临时 HOME/PATH，并行执行缩短门禁耗时。
 log_dir="$(mktemp -d "${TMPDIR:-/tmp}/atools-diff.XXXXXX")"
 trap 'rm -rf "$log_dir"' EXIT

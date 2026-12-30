@@ -9,11 +9,10 @@ publish.workspace = true
 
 [dependencies]
 at-core.workspace = true
+ctx-govern-core.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
 sha2.workspace = true
-regex = "1"
-aho-corasick = "1"
 tempfile = "3"
 ureq = { version = "3.5", default-features = false }
 

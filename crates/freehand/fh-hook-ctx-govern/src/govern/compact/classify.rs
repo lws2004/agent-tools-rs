@@ -121,23 +121,43 @@ fn classify_output_item(
     }
     let payload = output_payload_ref(item);
     let n = char_len(&payload);
-    let doc_len_ok = doc_ex > 0 && chars_to_tokens(n) <= doc_ex;
+    let tokens = chars_to_tokens(n);
     let has_sidecar_marker = payload.contains(SIDECAR_MARKER);
     let need_looks_doc =
-        doc_len_ok || (n > keep_small && !has_sidecar_marker && n <= DOC_EXCERPT_MAX_CHARS as i64);
+        (doc_ex > 0 && tokens <= doc_ex) || (n > keep_small && !has_sidecar_marker);
     let looks_doc = need_looks_doc
         && doc_cache
             .get(call_id)
             .copied()
             .unwrap_or_else(|| looks_like_document(&payload));
-    if doc_len_ok && looks_doc {
-        return Some((call_id.to_string(), OutputKind::DocExempt));
-    }
-    if n <= keep_small {
-        return Some((call_id.to_string(), OutputKind::Small));
-    }
-    if has_sidecar_marker {
-        return Some((call_id.to_string(), OutputKind::ExistingSidecar));
+    // 分类次序由共享内核给出（已折叠 → 过小 → 低收益 → 文档豁免 → 去重 → 折叠）。
+    let facts = ctx_govern_core::classify::CandidateFacts {
+        chars: n,
+        tokens,
+        folded: has_sidecar_marker,
+        duplicate: false,
+        looks_document: looks_doc,
+        over_threshold: true,
+        ineligible: false,
+    };
+    let limits = ctx_govern_core::classify::CandidateLimits {
+        keep_small_chars: keep_small,
+        // freehand 在 classify 阶段不做低收益守卫（留到 rewrite 才有 keep_chars），
+        // 传 0 表示不触发该档；rewrite 的 worth_folding 仍按原文比例判。
+        keep_chars: 0,
+        doc_exempt_tokens: doc_ex,
+    };
+    match ctx_govern_core::classify::classify(&facts, &limits) {
+        ctx_govern_core::classify::Action::AlreadyFolded => {
+            return Some((call_id.to_string(), OutputKind::ExistingSidecar))
+        }
+        ctx_govern_core::classify::Action::KeepSmall => {
+            return Some((call_id.to_string(), OutputKind::Small))
+        }
+        ctx_govern_core::classify::Action::KeepDocument => {
+            return Some((call_id.to_string(), OutputKind::DocExempt))
+        }
+        _ => {}
     }
     let digest = sha1_hex(&payload);
     let kind = content_kind_with_doc(&payload, looks_doc);

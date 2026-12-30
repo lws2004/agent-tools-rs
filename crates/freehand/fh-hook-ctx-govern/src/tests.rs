@@ -68,7 +68,7 @@ fn excerpt_keeps_tail_and_respects_saving_ratio() {
         .collect::<Vec<_>>()
         .join("\n");
     let out = excerpt_with_pointer(&text, 300, "tool_sidecars/x.txt");
-    assert!(out.contains("...[中间省略]..."));
+    assert!(out.contains("中间省略"), "{out}");
     assert!(out.contains("tool_sidecars/x.txt"));
     assert!(out.contains("300 行"), "sketch should be present");
     assert!(out.len() < text.len());
@@ -182,10 +182,10 @@ fn compact_full_tier_dedups_and_shrinks_args() {
         .filter_map(|i| i["call_id"].as_str())
         .collect();
     assert_eq!(calls, outs);
-    assert!(items.iter().any(|i| {
-        item_text(i).contains("完整工具输出已保存")
-            || output_payload(i).contains("完整工具输出已保存")
-    }));
+    assert!(items
+        .iter()
+        .any(|i| ctx_govern_core::notice::is_folded_text(&item_text(i))
+            || ctx_govern_core::notice::is_folded_text(&output_payload(i))));
     // 去重：c5 与 c1 相同输出之一被替换为指针
     let deduped = items.iter().filter(|i| {
         i["type"] == "function_call_output" && output_payload(i).contains("的输出完全相同")
@@ -275,7 +275,10 @@ fn threshold_bulk_bypass_and_tier_gates() {
     let a = compact_args(&state);
     let items = outputs_items(40, &("row padded\n".repeat(74)));
     let (reasons, tier) = should_compact(&items, &a, &excluded, &transcript);
-    assert!(reasons.iter().any(|r| r.contains("条数旁路")) && tier.as_deref() == Some("full"));
+    assert!(
+        reasons.iter().any(|r| r.contains("条数旁路")) && tier.as_deref() == Some("full"),
+        "reasons={reasons:?} tier={tier:?}"
+    );
     let edge = outputs_items(39, &("row padded\n".repeat(74)));
     let (r39, t39) = should_compact(&edge, &a, &excluded, &transcript);
     assert!(t39.as_deref() != Some("full") && !r39.iter().any(|r| r.contains("条数旁路")));

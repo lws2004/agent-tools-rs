@@ -45,13 +45,11 @@ pub fn scan(
         .filter(|cid| ix.output_ids.contains(*cid))
         .cloned()
         .collect();
-    let keep_recent = std::cmp::max(0, args.keep_recent_tool_pairs) as usize;
-    let recent_tool_ids: HashSet<String> = if keep_recent > 0 {
-        let start = paired_call_ids.len().saturating_sub(keep_recent);
-        paired_call_ids[start..].iter().cloned().collect()
-    } else {
-        HashSet::new()
-    };
+    let recent_tool_ids: HashSet<String> =
+        ctx_govern_core::selection::recent_call_ids(&paired_call_ids, args.keep_recent_tool_pairs)
+            .into_iter()
+            .collect();
+    let keep_recent = args.keep_recent_tool_pairs.max(0) as usize;
     // 动态保留：固定最近 N 对之外，再保留字符量大的近期输出对（避免刚产生的大日志立刻被折叠）。
     let mut smart_recent_ids = recent_tool_ids.clone();
     let smart_cap = std::cmp::max(keep_recent, 8);
@@ -82,7 +80,10 @@ pub fn scan(
     let protected_ids: HashSet<String> = ix
         .call_names
         .iter()
-        .filter(|(cid, name)| protected.contains(*name) && ix.output_ids.contains(*cid))
+        .filter(|(cid, name)| {
+            ctx_govern_core::classify::is_protected_tool(name, &protected)
+                && ix.output_ids.contains(*cid)
+        })
         .map(|(cid, _)| cid.clone())
         .collect();
     let excluded_ids: HashSet<String> = recent_tool_ids.union(&protected_ids).cloned().collect();

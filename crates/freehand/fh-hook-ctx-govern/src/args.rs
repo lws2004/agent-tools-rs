@@ -70,22 +70,24 @@ impl GovArgs {
     }
 
     fn base(cmd: Cmd) -> Self {
+        // 判定相关默认值来自内核 `GovernConfig`（与 dsh 同源），避免两处漂移。
+        let core_default = ctx_govern_core::GovernConfig::default();
         GovArgs {
             cmd,
             transcript: None,
             apply: false,
             force: false,
             context_tokens: None,
-            min_context_tokens: 30000,
-            max_tool_outputs: 20,
-            min_tool_output_tokens: 9362,
-            keep_recent_tool_pairs: 5,
+            min_context_tokens: core_default.min_pressure_tokens,
+            max_tool_outputs: core_default.min_unmanaged_count,
+            min_tool_output_tokens: core_default.min_unmanaged_tokens,
+            keep_recent_tool_pairs: ctx_govern_core::config::KEEP_RECENT_TOOL_PAIRS,
             sidecar_min_tokens: 571,
-            keep_small_tokens: 228,
-            keep_min_tokens: 114,
-            keep_ratio_of_threshold: 0.075,
-            doc_exempt_max_tokens: 6857,
-            args_head_chars: 300,
+            keep_small_tokens: core_default.keep_small_tokens,
+            keep_min_tokens: core_default.ccr_keep_min_tokens,
+            keep_ratio_of_threshold: core_default.ccr_keep_ratio,
+            doc_exempt_max_tokens: core_default.ccr_doc_keep_tokens,
+            args_head_chars: ctx_govern_core::args::DEFAULT_HEAD_CHARS,
             no_sidecar: false,
             growth_tokens: 14286,
             protected_tools: "todo_write".to_string(),
@@ -472,6 +474,8 @@ pub struct PostTurnArgs {
 
 impl Default for PostTurnArgs {
     fn default() -> Self {
+        // 判定相关默认值来自内核 `GovernConfig`（与 dsh 同源），避免两处漂移。
+        let core_default = ctx_govern_core::GovernConfig::default();
         PostTurnArgs {
             apply: false,
             context_tokens: None,
@@ -479,21 +483,21 @@ impl Default for PostTurnArgs {
             min_context_ratio: 0.15,
             max_tool_outputs: None,
             min_tool_output_tokens: None,
-            keep_recent_tool_pairs: 5,
+            keep_recent_tool_pairs: ctx_govern_core::config::KEEP_RECENT_TOOL_PAIRS,
             growth_tokens: None,
             sidecar_min_tokens: None,
             keep_small_tokens: None,
-            keep_min_tokens: 114,
-            keep_ratio_of_threshold: 0.075,
-            doc_exempt_max_tokens: 6857,
-            protected_tools: "todo_write".to_string(),
+            keep_min_tokens: core_default.ccr_keep_min_tokens,
+            keep_ratio_of_threshold: core_default.ccr_keep_ratio,
+            doc_exempt_max_tokens: core_default.ccr_doc_keep_tokens,
+            protected_tools: core_default.protected_tools.join(","),
             min_reduction_ratio: 0.05,
-            emergency_ratio: 0.90,
+            emergency_ratio: core_default.emergency_ratio,
             timeout_s: 15.0,
-            reference_window: 200000,
-            min_context_share: 0.05,
-            ccr_mid_ratio: 0.7,
-            ccr_window_share: 0.08,
+            reference_window: core_default.reference_window,
+            min_context_share: core_default.min_context_share,
+            ccr_mid_ratio: core_default.ccr_mid_ratio,
+            ccr_window_share: core_default.pressure_window_ratio,
             semantic_checkpoint: true,
             semantic_timeout: 20.0,
             digest: true,

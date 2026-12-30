@@ -9,7 +9,6 @@ use super::ExitErr;
 use crate::args::GovArgs;
 use crate::excerpt::*;
 use crate::text::*;
-use at_core::pyjson;
 use serde_json::Value;
 use std::collections::HashSet;
 use std::path::Path;
@@ -22,10 +21,10 @@ pub fn shrink_call_arguments(
 ) -> bool {
     let raw = call_arguments(item);
     let limit = keep_small_chars(args.keep_small_tokens);
-    if char_len(&raw) <= limit || raw.contains(ARGS_MARKER) {
+    let head_chars = std::cmp::max(120, args.args_head_chars);
+    if char_len(&raw) <= limit || ctx_govern_core::args::has_args_marker(&raw) {
         return false;
     }
-    let head_chars = std::cmp::max(120, args.args_head_chars) as usize;
     let call_id = item_call_id(item).unwrap_or_default();
     let pointer = if args.apply {
         if let Some(tp) = transcript_path {
@@ -44,28 +43,13 @@ pub fn shrink_call_arguments(
     } else {
         "tool_sidecars/（dry-run 未写盘）".to_string()
     };
-    let new_raw = match serde_json::from_str::<Value>(&raw) {
-        Ok(Value::Object(mut obj)) => {
-            for (_k, v) in obj.iter_mut() {
-                if let Value::String(s) = v {
-                    if char_len(s) > head_chars as i64 {
-                        let head: String = s.chars().take(head_chars).collect();
-                        *v = Value::String(format!(
-                            "{head}…{ARGS_MARKER}原 {} chars，完整参数见 {pointer}]",
-                            char_len(s)
-                        ));
-                    }
-                }
-            }
-            pyjson::dumps(&Value::Object(obj))
-        }
-        _ => {
-            let head: String = raw.chars().take(head_chars).collect();
-            format!(
-                "{head}…{ARGS_MARKER}原 {} chars，完整参数见 {pointer}]",
-                char_len(&raw)
-            )
-        }
+    // 参数压缩规则（截长字符串叶子 / 非 JSON 整段截头）来自共享内核，两侧同口径。
+    let new_raw = match ctx_govern_core::args::shrink_arguments(&raw, head_chars, 0, &pointer) {
+        Some(v) => v,
+        None => match ctx_govern_core::args::truncate_arguments_head(&raw, head_chars, &pointer) {
+            Some(v) => v,
+            None => return false,
+        },
     };
     if char_len(&new_raw) >= char_len(&raw) {
         return false;
@@ -212,21 +196,28 @@ fn restore_items(data: &mut Value, items: Vec<Value>) {
     }
 }
 
-/// 保护尾部：tail_start 之后到首个 function_call(_output) 之前的条目一律 keep。
+/// 保护尾部：最后一条 user 消息起，到其后首个工具调用/结果之前的条目一律 keep。
+///
+/// 区间由共享内核 `selection::tail_protection` 给出（dsh 同口径）。
 fn protect_tail(plan: &mut plan::Plan, items: &[Value]) -> i64 {
-    let Some(ts) = plan.tail_start else {
+    let kinds: Vec<ctx_govern_core::selection::EntryKind> = items
+        .iter()
+        .map(|item| {
+            let typ = item.get("type").and_then(Value::as_str).unwrap_or("");
+            if typ == "function_call" || typ == "function_call_output" {
+                ctx_govern_core::selection::EntryKind::Tool
+            } else if is_user_item(item) {
+                ctx_govern_core::selection::EntryKind::User
+            } else {
+                ctx_govern_core::selection::EntryKind::Other
+            }
+        })
+        .collect();
+    let Some((start, end)) = ctx_govern_core::selection::tail_protection(&kinds) else {
         return 0;
     };
-    let mut tail_end = items.len();
-    for (idx, item) in items.iter().enumerate().skip(ts + 1) {
-        let typ = item.get("type").and_then(Value::as_str).unwrap_or("");
-        if typ == "function_call" || typ == "function_call_output" {
-            tail_end = idx;
-            break;
-        }
-    }
     let mut protected = 0i64;
-    for i in ts..tail_end {
+    for i in start..end {
         plan.keep_ids.insert(i);
         protected += 1;
     }
