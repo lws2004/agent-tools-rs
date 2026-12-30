@@ -24,6 +24,10 @@ pub const DRIFT_MAX_CJK_RATIO: f64 = 0.30;
 pub const DRIFT_MAX_ZH_SENT_SHARE: f64 = 0.25;
 /// 句子判为英文句所需的最少拉丁字母数（过滤碎片）。
 const EN_SENTENCE_MIN_LETTERS: usize = 15;
+/// 含这么多汉字的短句即使夹较多英文术语，也算中文叙述句（避免术语多的中文句被算成英文句）。
+const ZH_SENTENCE_MIN_CJK: usize = 6;
+/// 上述短中文句的最低 CJK 占比：低于此值说明英文占绝对多数，仍按英文句算。
+const ZH_SENTENCE_MIN_RATIO: f64 = 0.15;
 pub const DRIFT_ESCALATE_EVERY: i64 = 2;
 pub const DRIFT_RECOVER_STREAK: i64 = 3;
 
@@ -101,6 +105,12 @@ pub fn cjk_stats(text: &str) -> (usize, usize, f64) {
     cjk_stats_of(&strip_tech_tokens(&strip_code(text)))
 }
 
+/// 句子是否带中文叙述标记（虚词/中文标点）：区分「中文句子夹英文术语」与「中文词+英文词堆砌」。
+fn has_zh_narrative(seg: &str) -> bool {
+    const ZH_MARKERS: &str = "的了是在和与及或就都也还把被给让对从到为以于之其这那我你他她它们个些有没不要会能可得着过呢吗吧啊呀哦嗯，。、；：！？（）「」《》";
+    seg.chars().any(|c| ZH_MARKERS.contains(c))
+}
+
 /// 按句子粒度统计「中文叙述句占比」：中文句(cjk 占比 >= 0.5) / 有效句(中文句+英文句)。
 /// 中文叙述夹英文引用/术语时该占比高；整段英文思考时接近 0。
 pub fn zh_sentence_share(t: &str) -> f64 {
@@ -115,7 +125,7 @@ pub fn zh_sentence_share(t: &str) -> f64 {
         if cjk + latin == 0 {
             continue;
         }
-        if ratio >= 0.5 {
+        if ratio >= 0.5 || (cjk >= ZH_SENTENCE_MIN_CJK && ratio >= ZH_SENTENCE_MIN_RATIO && has_zh_narrative(seg)) {
             zh += 1;
         } else if latin >= EN_SENTENCE_MIN_LETTERS {
             en += 1;
@@ -488,6 +498,17 @@ drops trailing tokens, and I need to verify how the caller handles the fallback 
 Then I will run the tests and confirm the behavior before reporting back to the user.";
         assert!(is_drifted(english));
         assert!(zh_sentence_share(&strip_tech_tokens(&strip_code(english))) < 0.25);
+    }
+
+    #[test]
+    fn chinese_short_sentence_with_many_english_terms_is_not_drifted() {
+        // 实测误报样本(Freehand 会话): 中文短句夹多个未加反引号的英文术语
+        let mixed = "继续查 pi 的 magpie provider 协议（responses 还是 chat）以及 custom message 的转换。\n\n在 pi 的 bundle 里搜 \"magpie\" 与 \"custom\" 处理。bundle 很大，用 rg 限定。";
+        assert!(!is_drifted(mixed), "中文短句夹英文术语不应误报");
+        assert!(zh_sentence_share(&strip_tech_tokens(&strip_code(mixed))) >= 0.25);
+        // 整段英文仍判漂移
+        let english = "Let me check the provider protocol and the custom message conversion in the bundle first, then search the routing table for the custom handler before I change anything.";
+        assert!(is_drifted(english));
     }
 
     #[test]
