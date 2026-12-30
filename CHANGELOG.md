@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 修复
+- **runtime-shim**：`add` 以同目录临时文件 + 原子 `rename` 写入并固定 0755 权限，名称校验拒绝控制字符/前导点/空白；`symlink_metadata` 防止断链 symlink 被覆盖，`remove` 允许删除断链以回滚；单元与行为回归覆盖新边界
+
 - **ctx-govern 宿主适配层共享**：`js/ctx-govern-host/`（core/ccr/policy）为 dsh 与 pi 的唯一适配源，由 `scripts/build-ctx-govern-wasm.sh` 同步到两包 `lib/shared/` 并校验一致；两包 `lib/{core,ccr,policy}` 改薄壳；ADR 0041
 ### 新增
 - **pi 接入共享内核**：新扩展包 `pi-ctx-govern`（`~/workspace/pi-extensions` 统一仓库）内嵌 `ctx-govern-core` wasm，`context` 钩子做大工具输出无 LLM 折叠 + `snap_retrieve` 侧车回取，`session_before_compact` 用三条件 + 重武装门控 pi 原生阈值压缩；`scripts/build-ctx-govern-wasm.sh` 同步 dsh 与 pi 两个目标并分别校验；ADR 0040

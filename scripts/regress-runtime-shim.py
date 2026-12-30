@@ -176,6 +176,18 @@ EXPECTED = {
                 "结论:顺序不满足遮蔽条件,shim 不会生效\n"
             ],
             "files": {}
+        },
+        "add bad name": {
+            "result": [1, "", "错误:非法 shim 名称: bad/name\n"],
+            "files": {}
+        },
+        "remove broken symlink": {
+            "result": [0, "已删除 shim(回滚完成): <HOME>/shims/broken\n", ""],
+            "files": {}
+        },
+        "add over broken symlink": {
+            "result": [1, "", "错误:<HOME>/shims/broken 已存在且不是本工具生成的 shim,拒绝覆盖\n"],
+            "files": {"broken": ["__BROKEN_SYMLINK__", "0o777"]}
         }
     },
     "native": {
@@ -336,6 +348,18 @@ EXPECTED = {
                 "错误:目标不可执行: <NONEXEC>\n"
             ],
             "files": {}
+        },
+        "add bad name": {
+            "result": [1, "", "错误:非法 shim 名称: bad/name\n"],
+            "files": {}
+        },
+        "remove broken symlink": {
+            "result": [0, "已删除 shim(回滚完成): <HOME>/shims/broken\n", ""],
+            "files": {}
+        },
+        "add over broken symlink": {
+            "result": [1, "", "错误:<HOME>/shims/broken 已存在且不是本工具生成的 shim,拒绝覆盖\n"],
+            "files": {"broken": ["__BROKEN_SYMLINK__", "0o777"]}
         }
     }
 }
@@ -367,6 +391,12 @@ def seed_own(kind, name="seeded", entry="/tmp/seed.js"):
             f'exec {"bun " if kind == "bun" else ""}"{entry}" "$@"\n'
         )
         p.chmod(0o755)
+    return _prepare
+
+
+def seed_broken_symlink(name="broken"):
+    def _prepare(shim_dir):
+        (shim_dir / name).symlink_to(shim_dir / "missing-target")
     return _prepare
 
 
@@ -428,7 +458,10 @@ def check_case(kind, label, args, expected, *, prepare=None, path_mode="before",
             for a in args
         ]
         res = norm(run([RUST, "runtime", kind, *effective], env), home)
-        entries = {p.name: read_shim(p) for p in sorted(shim_dir.iterdir()) if p.is_file()}
+        entries = {
+            p.name: (["__BROKEN_SYMLINK__", "0o777"] if p.is_symlink() and not p.exists() else read_shim(p))
+            for p in sorted(shim_dir.iterdir()) if p.is_file() or p.is_symlink()
+        }
         # 参考期望里 <ENTRY>/<NATIVE>/<NONEXEC> 指真实临时文件路径，此处同样替换，
         # 并像 norm() 一样把 <HOME> 归一化（期望值侧保持占位符，实际输出侧已替换为 <HOME>）。
         def fill(s):
@@ -480,6 +513,9 @@ def main():
             ("remove own", ["remove", "seeded"], seed_own(kind), "before", None),
             ("remove missing", ["remove", "nope"], None, "before", None),
             ("remove foreign", ["remove", "foreign"], seed_foreign(), "before", None),
+            ("add bad name", ["add", "bad/name", good_entry], None, "before", None),
+            ("remove broken symlink", ["remove", "broken"], seed_broken_symlink(), "before", None),
+            ("add over broken symlink", ["add", "broken", good_entry], seed_broken_symlink(), "before", None),
             ("check before", ["check"], None, "before", None),
             ("check after", ["check"], None, "after", None),
             ("check no-bun", ["check"], None, "no-bun", None),

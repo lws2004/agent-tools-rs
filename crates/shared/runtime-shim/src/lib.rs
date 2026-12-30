@@ -172,12 +172,21 @@ fn read_header(path: &Path) -> Option<String> {
     read_header_from(&mut File::open(path).ok()?).ok()
 }
 
-fn header_owned_by_file(file: &mut File, kind: Kind) -> bool {
-    read_header_from(file).is_ok_and(|h| h.lines().any(|line| kind.owns_line(line)))
+fn header_owned_by(path: &Path, kind: Kind) -> bool {
+    // 断链 symlink 无内容可验归属，按「已占用、非本工具产物」处理：
+    // remove 借 symlink_metadata 找到它并允许删除以回滚，add 则拒绝覆盖。
+    if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink() && !path.exists()) {
+        return false;
+    }
+    read_header(path).is_some_and(|h| h.lines().any(|line| kind.owns_line(line)))
 }
 
-fn header_owned_by(path: &Path, kind: Kind) -> bool {
-    read_header(path).is_some_and(|h| h.lines().any(|line| kind.owns_line(line)))
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
 }
 
 fn cmd_add(kind: Kind, dir: &Path, args: &[String]) -> i32 {
@@ -185,7 +194,7 @@ fn cmd_add(kind: Kind, dir: &Path, args: &[String]) -> i32 {
         eprintln!("用法: atools runtime {} add <name> <entry>", kind.mark());
         return 1;
     };
-    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
+    if !valid_name(name) {
         eprintln!("错误:非法 shim 名称: {name}");
         return 1;
     }
@@ -198,10 +207,10 @@ fn cmd_add(kind: Kind, dir: &Path, args: &[String]) -> i32 {
         return 1;
     }
     let path = dir.join(name);
-    // 单次 open 兼做存在性与归属检查，避免额外 stat；断链 symlink 与 [ -e ] 同视为不存在。
-    match File::open(&path) {
-        Ok(mut existing) => {
-            if !header_owned_by_file(&mut existing, kind) {
+    // symlink_metadata 不跟随链接：断链 symlink 也视作已占用，拒绝覆盖。
+    match fs::symlink_metadata(&path) {
+        Ok(_) => {
+            if !header_owned_by(&path, kind) {
                 eprintln!(
                     "错误:{} 已存在且不是本工具生成的 shim,拒绝覆盖",
                     path.display()
@@ -217,27 +226,24 @@ fn cmd_add(kind: Kind, dir: &Path, args: &[String]) -> i32 {
     }
     let ts = Local::now().format("%Y-%m-%d %H:%M").to_string();
     let content = kind.render(name, entry, &ts);
-    let mut file = match OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&path)
-    {
-        Ok(f) => f,
-        Err(e) => {
-            eprintln!("错误:写入 shim 失败 {}: {e}", path.display());
-            return 1;
-        }
-    };
-    if let Err(e) = file.write_all(content.as_bytes()) {
+    // 同目录临时文件 + 原子 rename：并发执行时不会读到半截 shim。
+    let tmp_path = dir.join(format!(".{name}.tmp-{}", std::process::id()));
+    let write_result = (|| -> io::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)?;
+        file.write_all(content.as_bytes())?;
+        let mut perms = file.metadata()?.permissions();
+        perms.set_mode(0o755);
+        file.set_permissions(perms)?;
+        drop(file);
+        fs::rename(&tmp_path, &path)
+    })();
+    if let Err(e) = write_result {
+        let _ = fs::remove_file(&tmp_path);
         eprintln!("错误:写入 shim 失败 {}: {e}", path.display());
         return 1;
-    }
-    // 等价 chmod +x：基于 fd 保留已有权限位并补上执行位，免二次路径解析。
-    if let Ok(meta) = file.metadata() {
-        let mut perms = meta.permissions();
-        perms.set_mode(perms.mode() | 0o111);
-        let _ = file.set_permissions(perms);
     }
     println!("{}", kind.add_ok_msg(&path, entry));
     0
@@ -248,16 +254,25 @@ fn cmd_remove(kind: Kind, dir: &Path, args: &[String]) -> i32 {
         eprintln!("用法: atools runtime {} remove <name>", kind.mark());
         return 1;
     };
-    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
+    if !valid_name(name) {
         eprintln!("错误:非法 shim 名称: {name}");
         return 1;
     }
     let path = dir.join(name);
-    if !path.exists() {
-        println!("未找到: {}", path.display());
-        return 0;
-    }
-    if !header_owned_by(&path, kind) {
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            println!("未找到: {}", path.display());
+            return 0;
+        }
+        Err(e) => {
+            eprintln!("错误:检查 shim 失败 {}: {e}", path.display());
+            return 1;
+        }
+    };
+    // 断链 symlink 无内容可验归属，仅允许删除它本身以回滚；其它归属判定照常。
+    let broken_link = meta.file_type().is_symlink() && !path.exists();
+    if !broken_link && !header_owned_by(&path, kind) {
         eprintln!("拒绝删除:{} 不是本工具生成的 shim", path.display());
         return 1;
     }
@@ -444,6 +459,37 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cmd_list(Kind::Bun, &root), 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn add_writes_executable_and_rejects_unsafe_names() {
+        let root = tmp_dir("atomic");
+        let entry = root.join("entry.mjs");
+        fs::write(&entry, "").unwrap();
+        for bad in ["bad/name", ".hidden", "with space", ""] {
+            assert_eq!(
+                cmd_add(Kind::Bun, &root, &[bad.into(), entry.display().to_string()]),
+                1
+            );
+        }
+        assert_eq!(
+            cmd_add(
+                Kind::Bun,
+                &root,
+                &["demo".into(), entry.display().to_string()]
+            ),
+            0
+        );
+        let mode = fs::metadata(root.join("demo"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o755);
+        assert!(fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .all(|e| !e.file_name().to_string_lossy().starts_with(".demo.tmp")));
         fs::remove_dir_all(root).unwrap();
     }
 
