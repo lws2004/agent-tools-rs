@@ -22,7 +22,7 @@ atools -h | --help | --version
 
 ## 能力等价与性能
 
-原版 Python/shell 实现已随迁移退役；`scripts/regress-*.py` 已转为不依赖原版的行为回归（185 条 shim、157 条 ctx-route、29 条 ctx-govern、29 条 runtime-shim、18 条 rtk-shell、37 条 fhctx、13 条 runtime-choice、全部 hook 场景），断言锁定契约与新增护栏（如 `--check` 只读、二进制文件直读拦截、JS 内联脚本无界输出拦截）；
+原版 Python/shell 实现已随迁移退役；`scripts/regress-*.py` 已转为不依赖原版的行为回归（185 条 shim、157 条 ctx-route、29 条 ctx-govern、29 条 runtime-shim、18 条 rtk-shell、42 条 fhctx、13 条 runtime-choice、全部 hook 场景），断言锁定契约与新增护栏（如 `--check` 只读、二进制文件直读拦截、JS 内联脚本无界输出拦截）；
 release 版中位耗时（macOS arm64，本机实测）：
 
 | 命令 | 迁移前（原版，历史记录） | Rust | 加速 |
@@ -59,7 +59,7 @@ release 二进制 4.3M（LTO thin + strip + panic=abort）；全仓零 `unsafe`�
 已由本工作区承接并生效的入口：
 
 - `~/.local/bin/fhctx`（与 `atools` 硬链、argv0 直分发，替代原 404 行 bash 脚本；见 ADR 0006）
-- `~/.freehand/config.json` 的 hook：`on_session_start`（本地补丁 apply）、`pre_bash`（ctx-route）、`post_bash`（ctx-route 观测台账）、`post_turn --apply`（ctx-govern），均一次进程完成；语言漂移由本地 `lang-pre-request` 补丁在每次请求前检测并临时注入
+- `~/.freehand/config.json` 的 hook：`on_session_start`（本地补丁 apply）、`post_bash`（失败命令台账）、`post_turn --apply`（ctx-govern），均一次进程完成；pre_bash 拦截已退役（大输出由输出治理补丁自动 context-mode，见 ADR 0044）；语言漂移由本地 `lang-pre-request` 补丁在每次请求前检测并临时注入
 - PATH 前置 `~/.local/bin/shims` 下的 `find` / `grep`
 - `~/.local/bin/atools`（薄包装转发到活跃入口）
 - `~/.local/bin/ovm`（与 `atools` 硬链，argv0 `ovm` 分发；见 ADR 0014；`check` 仍委托 `ov-check.sh`）

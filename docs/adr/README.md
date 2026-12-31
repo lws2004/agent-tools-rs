@@ -45,3 +45,4 @@
 - [0041: ctx-govern 宿主适配层抽成共享 JS 源，dsh 与 pi 各留薄壳](0041-ctx-govern-host-shared-js.md)
 - [0042: 退役技能软链投影（fh-link-agent-skills / atools fh skills link）](0042-retire-skill-autolink.md)
 - [0043: 按平台编译发布 atools 二进制](0043-platform-release-assets.md)
+- [0044: freehand 大输出自动 context-mode，退役 pre_bash 拦截](0044-freehand-auto-context-mode.md)

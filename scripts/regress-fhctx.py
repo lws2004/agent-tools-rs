@@ -104,26 +104,26 @@ def norm(res, tmp):
 EXPECTED = {
  "help short": [
   0,
-  "用法: fhctx <命令> [参数]\n\n经本地 context-mode 桥（in-process 引擎 + Unix socket 常驻）调用工具，单次约 0.2s。\n\n命令:\n  exec CODE [INTENT]       用 ctx_execute 执行代码并提取答案（默认 shell）\n                           自动在调用者 cwd 执行，不受 MCP 后端固定 cwd 影响\n  exec -l LANG CODE [INTENT]  指定语言（shell/python/javascript/typescript/powershell）\n  file PATH [INTENT]       用 ctx_execute 分析大文件（自由摘要）\n  cache KEY CODE [INTENT]  ctx_index 缓存：命中直接答，未命中执行后存（按 cwd 隔离）\n  uncached CODE [INTENT]   跳过缓存，直接执行（默认 shell；同样自动切到调用者 cwd）\n  batch CMD... -- QUERY... 用 ctx_batch 并行收集命令，并按 QUERY 检索匹配片段\n                           每条命令自动在调用者 cwd 执行\n  index PATH|URL|@content  用 ctx_index 建索引\n  search QUERY...          用 ctx_search 检索已有索引和会话记录\n  tools [TOOL]             列出 context-mode 工具或查看单个工具 schema\n  selftest                 自检内置输出封装逻辑\n  help                     打印本帮助\n\n选项:\n  -h, --help               打印本帮助并退出 0\n\n示例:\n  fhctx exec \"git log --oneline -20\" \"列出最近提交主题\"\n  fhctx exec -l python 'import json\nd={\"x\":1}\nprint(json.dumps(d))' \"把多行代码当一个参数传\"\n  # 多行 CODE 首选 stdin（像 ctx_execute 一样自然，无需引号）：\n  printf 'import json\\nprint(json.dumps({\"x\":1}))\\n' | fhctx exec -l python \"意图\"\n  fhctx exec -l python \"意图\" <<HERE\n  ... 多行代码 ...\n  HERE\n  printf 'echo multi\\n' | fhctx uncached \"意图\"\n  printf 'echo multi\\n' | fhctx cache KEY \"意图\"\n  # exec/uncached/cache 都支持 stdin 传 CODE；位置参数传多行仍需单引号包成单个参数\n  fhctx file ./large.log \"只提取错误堆栈、失败原因和结论\"\n  fhctx batch \"npm test\" \"git status --short\" -- \"failed\" \"modified\"\n  fhctx index ./docs\n  fhctx search \"connection pool timeout\" \"retry policy\"\n提示: batch 的 QUERY 是检索词，不是问题；No hits 表示未命中。要自由摘要请用 exec/file。\n\n退出码:\n  0  成功或帮助\n  1  参数错误\n  2  MCP 调用失败\n",
+  "用法: fhctx <命令> [参数]\n\n经本地 context-mode 桥（in-process 引擎 + Unix socket 常驻）调用工具，单次约 0.2s。\n\n命令:\n  exec CODE [INTENT]       用 ctx_execute 执行代码并提取答案（默认 shell）\n                           自动在调用者 cwd 执行，不受 MCP 后端固定 cwd 影响\n  exec -l LANG CODE [INTENT]  指定语言（shell/python/javascript/typescript/powershell）\n  file PATH [INTENT]       用 ctx_execute 分析大文件（自由摘要）\n  cache KEY CODE [INTENT]  ctx_index 缓存：命中直接答，未命中执行后存（按 cwd 隔离）\n  uncached CODE [INTENT]   跳过缓存，直接执行（默认 shell；同样自动切到调用者 cwd）\n  batch CMD... -- QUERY... 用 ctx_batch 并行收集命令，并按 QUERY 检索匹配片段\n                           每条命令自动在调用者 cwd 执行\n  index PATH|URL|@content  用 ctx_index 建索引\n  search QUERY...          用 ctx_search 检索已有索引和会话记录\n  auto PATH|- [--intent CMD] [--session ID] [--error]\n                           自动上下文模式：把命令输出（文件或 stdin）交引擎索引+摘录替换\n  tools [TOOL]             列出 context-mode 工具或查看单个工具 schema\n  selftest                 自检内置输出封装逻辑\n  help                     打印本帮助\n\n选项:\n  -h, --help               打印本帮助并退出 0\n\n示例:\n  fhctx exec \"git log --oneline -20\" \"列出最近提交主题\"\n  fhctx exec -l python 'import json\nd={\"x\":1}\nprint(json.dumps(d))' \"把多行代码当一个参数传\"\n  # 多行 CODE 首选 stdin（像 ctx_execute 一样自然，无需引号）：\n  printf 'import json\\nprint(json.dumps({\"x\":1}))\\n' | fhctx exec -l python \"意图\"\n  fhctx exec -l python \"意图\" <<HERE\n  ... 多行代码 ...\n  HERE\n  printf 'echo multi\\n' | fhctx uncached \"意图\"\n  printf 'echo multi\\n' | fhctx cache KEY \"意图\"\n  # exec/uncached/cache 都支持 stdin 传 CODE；位置参数传多行仍需单引号包成单个参数\n  fhctx file ./large.log \"只提取错误堆栈、失败原因和结论\"\n  fhctx batch \"npm test\" \"git status --short\" -- \"failed\" \"modified\"\n  fhctx index ./docs\n  fhctx search \"connection pool timeout\" \"retry policy\"\n提示: batch 的 QUERY 是检索词，不是问题；No hits 表示未命中。要自由摘要请用 exec/file。\n\n退出码:\n  0  成功或帮助\n  1  参数错误\n  2  MCP 调用失败\n  3  引擎未替换（输出未超阈值），调用方回退截断\n",
   "",
   []
  ],
  "help long": [
   0,
-  "用法: fhctx <命令> [参数]\n\n经本地 context-mode 桥（in-process 引擎 + Unix socket 常驻）调用工具，单次约 0.2s。\n\n命令:\n  exec CODE [INTENT]       用 ctx_execute 执行代码并提取答案（默认 shell）\n                           自动在调用者 cwd 执行，不受 MCP 后端固定 cwd 影响\n  exec -l LANG CODE [INTENT]  指定语言（shell/python/javascript/typescript/powershell）\n  file PATH [INTENT]       用 ctx_execute 分析大文件（自由摘要）\n  cache KEY CODE [INTENT]  ctx_index 缓存：命中直接答，未命中执行后存（按 cwd 隔离）\n  uncached CODE [INTENT]   跳过缓存，直接执行（默认 shell；同样自动切到调用者 cwd）\n  batch CMD... -- QUERY... 用 ctx_batch 并行收集命令，并按 QUERY 检索匹配片段\n                           每条命令自动在调用者 cwd 执行\n  index PATH|URL|@content  用 ctx_index 建索引\n  search QUERY...          用 ctx_search 检索已有索引和会话记录\n  tools [TOOL]             列出 context-mode 工具或查看单个工具 schema\n  selftest                 自检内置输出封装逻辑\n  help                     打印本帮助\n\n选项:\n  -h, --help               打印本帮助并退出 0\n\n示例:\n  fhctx exec \"git log --oneline -20\" \"列出最近提交主题\"\n  fhctx exec -l python 'import json\nd={\"x\":1}\nprint(json.dumps(d))' \"把多行代码当一个参数传\"\n  # 多行 CODE 首选 stdin（像 ctx_execute 一样自然，无需引号）：\n  printf 'import json\\nprint(json.dumps({\"x\":1}))\\n' | fhctx exec -l python \"意图\"\n  fhctx exec -l python \"意图\" <<HERE\n  ... 多行代码 ...\n  HERE\n  printf 'echo multi\\n' | fhctx uncached \"意图\"\n  printf 'echo multi\\n' | fhctx cache KEY \"意图\"\n  # exec/uncached/cache 都支持 stdin 传 CODE；位置参数传多行仍需单引号包成单个参数\n  fhctx file ./large.log \"只提取错误堆栈、失败原因和结论\"\n  fhctx batch \"npm test\" \"git status --short\" -- \"failed\" \"modified\"\n  fhctx index ./docs\n  fhctx search \"connection pool timeout\" \"retry policy\"\n提示: batch 的 QUERY 是检索词，不是问题；No hits 表示未命中。要自由摘要请用 exec/file。\n\n退出码:\n  0  成功或帮助\n  1  参数错误\n  2  MCP 调用失败\n",
+  "用法: fhctx <命令> [参数]\n\n经本地 context-mode 桥（in-process 引擎 + Unix socket 常驻）调用工具，单次约 0.2s。\n\n命令:\n  exec CODE [INTENT]       用 ctx_execute 执行代码并提取答案（默认 shell）\n                           自动在调用者 cwd 执行，不受 MCP 后端固定 cwd 影响\n  exec -l LANG CODE [INTENT]  指定语言（shell/python/javascript/typescript/powershell）\n  file PATH [INTENT]       用 ctx_execute 分析大文件（自由摘要）\n  cache KEY CODE [INTENT]  ctx_index 缓存：命中直接答，未命中执行后存（按 cwd 隔离）\n  uncached CODE [INTENT]   跳过缓存，直接执行（默认 shell；同样自动切到调用者 cwd）\n  batch CMD... -- QUERY... 用 ctx_batch 并行收集命令，并按 QUERY 检索匹配片段\n                           每条命令自动在调用者 cwd 执行\n  index PATH|URL|@content  用 ctx_index 建索引\n  search QUERY...          用 ctx_search 检索已有索引和会话记录\n  auto PATH|- [--intent CMD] [--session ID] [--error]\n                           自动上下文模式：把命令输出（文件或 stdin）交引擎索引+摘录替换\n  tools [TOOL]             列出 context-mode 工具或查看单个工具 schema\n  selftest                 自检内置输出封装逻辑\n  help                     打印本帮助\n\n选项:\n  -h, --help               打印本帮助并退出 0\n\n示例:\n  fhctx exec \"git log --oneline -20\" \"列出最近提交主题\"\n  fhctx exec -l python 'import json\nd={\"x\":1}\nprint(json.dumps(d))' \"把多行代码当一个参数传\"\n  # 多行 CODE 首选 stdin（像 ctx_execute 一样自然，无需引号）：\n  printf 'import json\\nprint(json.dumps({\"x\":1}))\\n' | fhctx exec -l python \"意图\"\n  fhctx exec -l python \"意图\" <<HERE\n  ... 多行代码 ...\n  HERE\n  printf 'echo multi\\n' | fhctx uncached \"意图\"\n  printf 'echo multi\\n' | fhctx cache KEY \"意图\"\n  # exec/uncached/cache 都支持 stdin 传 CODE；位置参数传多行仍需单引号包成单个参数\n  fhctx file ./large.log \"只提取错误堆栈、失败原因和结论\"\n  fhctx batch \"npm test\" \"git status --short\" -- \"failed\" \"modified\"\n  fhctx index ./docs\n  fhctx search \"connection pool timeout\" \"retry policy\"\n提示: batch 的 QUERY 是检索词，不是问题；No hits 表示未命中。要自由摘要请用 exec/file。\n\n退出码:\n  0  成功或帮助\n  1  参数错误\n  2  MCP 调用失败\n  3  引擎未替换（输出未超阈值），调用方回退截断\n",
   "",
   []
  ],
  "help cmd": [
   0,
-  "用法: fhctx <命令> [参数]\n\n经本地 context-mode 桥（in-process 引擎 + Unix socket 常驻）调用工具，单次约 0.2s。\n\n命令:\n  exec CODE [INTENT]       用 ctx_execute 执行代码并提取答案（默认 shell）\n                           自动在调用者 cwd 执行，不受 MCP 后端固定 cwd 影响\n  exec -l LANG CODE [INTENT]  指定语言（shell/python/javascript/typescript/powershell）\n  file PATH [INTENT]       用 ctx_execute 分析大文件（自由摘要）\n  cache KEY CODE [INTENT]  ctx_index 缓存：命中直接答，未命中执行后存（按 cwd 隔离）\n  uncached CODE [INTENT]   跳过缓存，直接执行（默认 shell；同样自动切到调用者 cwd）\n  batch CMD... -- QUERY... 用 ctx_batch 并行收集命令，并按 QUERY 检索匹配片段\n                           每条命令自动在调用者 cwd 执行\n  index PATH|URL|@content  用 ctx_index 建索引\n  search QUERY...          用 ctx_search 检索已有索引和会话记录\n  tools [TOOL]             列出 context-mode 工具或查看单个工具 schema\n  selftest                 自检内置输出封装逻辑\n  help                     打印本帮助\n\n选项:\n  -h, --help               打印本帮助并退出 0\n\n示例:\n  fhctx exec \"git log --oneline -20\" \"列出最近提交主题\"\n  fhctx exec -l python 'import json\nd={\"x\":1}\nprint(json.dumps(d))' \"把多行代码当一个参数传\"\n  # 多行 CODE 首选 stdin（像 ctx_execute 一样自然，无需引号）：\n  printf 'import json\\nprint(json.dumps({\"x\":1}))\\n' | fhctx exec -l python \"意图\"\n  fhctx exec -l python \"意图\" <<HERE\n  ... 多行代码 ...\n  HERE\n  printf 'echo multi\\n' | fhctx uncached \"意图\"\n  printf 'echo multi\\n' | fhctx cache KEY \"意图\"\n  # exec/uncached/cache 都支持 stdin 传 CODE；位置参数传多行仍需单引号包成单个参数\n  fhctx file ./large.log \"只提取错误堆栈、失败原因和结论\"\n  fhctx batch \"npm test\" \"git status --short\" -- \"failed\" \"modified\"\n  fhctx index ./docs\n  fhctx search \"connection pool timeout\" \"retry policy\"\n提示: batch 的 QUERY 是检索词，不是问题；No hits 表示未命中。要自由摘要请用 exec/file。\n\n退出码:\n  0  成功或帮助\n  1  参数错误\n  2  MCP 调用失败\n",
+  "用法: fhctx <命令> [参数]\n\n经本地 context-mode 桥（in-process 引擎 + Unix socket 常驻）调用工具，单次约 0.2s。\n\n命令:\n  exec CODE [INTENT]       用 ctx_execute 执行代码并提取答案（默认 shell）\n                           自动在调用者 cwd 执行，不受 MCP 后端固定 cwd 影响\n  exec -l LANG CODE [INTENT]  指定语言（shell/python/javascript/typescript/powershell）\n  file PATH [INTENT]       用 ctx_execute 分析大文件（自由摘要）\n  cache KEY CODE [INTENT]  ctx_index 缓存：命中直接答，未命中执行后存（按 cwd 隔离）\n  uncached CODE [INTENT]   跳过缓存，直接执行（默认 shell；同样自动切到调用者 cwd）\n  batch CMD... -- QUERY... 用 ctx_batch 并行收集命令，并按 QUERY 检索匹配片段\n                           每条命令自动在调用者 cwd 执行\n  index PATH|URL|@content  用 ctx_index 建索引\n  search QUERY...          用 ctx_search 检索已有索引和会话记录\n  auto PATH|- [--intent CMD] [--session ID] [--error]\n                           自动上下文模式：把命令输出（文件或 stdin）交引擎索引+摘录替换\n  tools [TOOL]             列出 context-mode 工具或查看单个工具 schema\n  selftest                 自检内置输出封装逻辑\n  help                     打印本帮助\n\n选项:\n  -h, --help               打印本帮助并退出 0\n\n示例:\n  fhctx exec \"git log --oneline -20\" \"列出最近提交主题\"\n  fhctx exec -l python 'import json\nd={\"x\":1}\nprint(json.dumps(d))' \"把多行代码当一个参数传\"\n  # 多行 CODE 首选 stdin（像 ctx_execute 一样自然，无需引号）：\n  printf 'import json\\nprint(json.dumps({\"x\":1}))\\n' | fhctx exec -l python \"意图\"\n  fhctx exec -l python \"意图\" <<HERE\n  ... 多行代码 ...\n  HERE\n  printf 'echo multi\\n' | fhctx uncached \"意图\"\n  printf 'echo multi\\n' | fhctx cache KEY \"意图\"\n  # exec/uncached/cache 都支持 stdin 传 CODE；位置参数传多行仍需单引号包成单个参数\n  fhctx file ./large.log \"只提取错误堆栈、失败原因和结论\"\n  fhctx batch \"npm test\" \"git status --short\" -- \"failed\" \"modified\"\n  fhctx index ./docs\n  fhctx search \"connection pool timeout\" \"retry policy\"\n提示: batch 的 QUERY 是检索词，不是问题；No hits 表示未命中。要自由摘要请用 exec/file。\n\n退出码:\n  0  成功或帮助\n  1  参数错误\n  2  MCP 调用失败\n  3  引擎未替换（输出未超阈值），调用方回退截断\n",
   "",
   []
  ],
  "no args": [
   1,
   "",
-  "用法: fhctx <命令> [参数]\n\n经本地 context-mode 桥（in-process 引擎 + Unix socket 常驻）调用工具，单次约 0.2s。\n\n命令:\n  exec CODE [INTENT]       用 ctx_execute 执行代码并提取答案（默认 shell）\n                           自动在调用者 cwd 执行，不受 MCP 后端固定 cwd 影响\n  exec -l LANG CODE [INTENT]  指定语言（shell/python/javascript/typescript/powershell）\n  file PATH [INTENT]       用 ctx_execute 分析大文件（自由摘要）\n  cache KEY CODE [INTENT]  ctx_index 缓存：命中直接答，未命中执行后存（按 cwd 隔离）\n  uncached CODE [INTENT]   跳过缓存，直接执行（默认 shell；同样自动切到调用者 cwd）\n  batch CMD... -- QUERY... 用 ctx_batch 并行收集命令，并按 QUERY 检索匹配片段\n                           每条命令自动在调用者 cwd 执行\n  index PATH|URL|@content  用 ctx_index 建索引\n  search QUERY...          用 ctx_search 检索已有索引和会话记录\n  tools [TOOL]             列出 context-mode 工具或查看单个工具 schema\n  selftest                 自检内置输出封装逻辑\n  help                     打印本帮助\n\n选项:\n  -h, --help               打印本帮助并退出 0\n\n示例:\n  fhctx exec \"git log --oneline -20\" \"列出最近提交主题\"\n  fhctx exec -l python 'import json\nd={\"x\":1}\nprint(json.dumps(d))' \"把多行代码当一个参数传\"\n  # 多行 CODE 首选 stdin（像 ctx_execute 一样自然，无需引号）：\n  printf 'import json\\nprint(json.dumps({\"x\":1}))\\n' | fhctx exec -l python \"意图\"\n  fhctx exec -l python \"意图\" <<HERE\n  ... 多行代码 ...\n  HERE\n  printf 'echo multi\\n' | fhctx uncached \"意图\"\n  printf 'echo multi\\n' | fhctx cache KEY \"意图\"\n  # exec/uncached/cache 都支持 stdin 传 CODE；位置参数传多行仍需单引号包成单个参数\n  fhctx file ./large.log \"只提取错误堆栈、失败原因和结论\"\n  fhctx batch \"npm test\" \"git status --short\" -- \"failed\" \"modified\"\n  fhctx index ./docs\n  fhctx search \"connection pool timeout\" \"retry policy\"\n提示: batch 的 QUERY 是检索词，不是问题；No hits 表示未命中。要自由摘要请用 exec/file。\n\n退出码:\n  0  成功或帮助\n  1  参数错误\n  2  MCP 调用失败\n",
+  "用法: fhctx <命令> [参数]\n\n经本地 context-mode 桥（in-process 引擎 + Unix socket 常驻）调用工具，单次约 0.2s。\n\n命令:\n  exec CODE [INTENT]       用 ctx_execute 执行代码并提取答案（默认 shell）\n                           自动在调用者 cwd 执行，不受 MCP 后端固定 cwd 影响\n  exec -l LANG CODE [INTENT]  指定语言（shell/python/javascript/typescript/powershell）\n  file PATH [INTENT]       用 ctx_execute 分析大文件（自由摘要）\n  cache KEY CODE [INTENT]  ctx_index 缓存：命中直接答，未命中执行后存（按 cwd 隔离）\n  uncached CODE [INTENT]   跳过缓存，直接执行（默认 shell；同样自动切到调用者 cwd）\n  batch CMD... -- QUERY... 用 ctx_batch 并行收集命令，并按 QUERY 检索匹配片段\n                           每条命令自动在调用者 cwd 执行\n  index PATH|URL|@content  用 ctx_index 建索引\n  search QUERY...          用 ctx_search 检索已有索引和会话记录\n  auto PATH|- [--intent CMD] [--session ID] [--error]\n                           自动上下文模式：把命令输出（文件或 stdin）交引擎索引+摘录替换\n  tools [TOOL]             列出 context-mode 工具或查看单个工具 schema\n  selftest                 自检内置输出封装逻辑\n  help                     打印本帮助\n\n选项:\n  -h, --help               打印本帮助并退出 0\n\n示例:\n  fhctx exec \"git log --oneline -20\" \"列出最近提交主题\"\n  fhctx exec -l python 'import json\nd={\"x\":1}\nprint(json.dumps(d))' \"把多行代码当一个参数传\"\n  # 多行 CODE 首选 stdin（像 ctx_execute 一样自然，无需引号）：\n  printf 'import json\\nprint(json.dumps({\"x\":1}))\\n' | fhctx exec -l python \"意图\"\n  fhctx exec -l python \"意图\" <<HERE\n  ... 多行代码 ...\n  HERE\n  printf 'echo multi\\n' | fhctx uncached \"意图\"\n  printf 'echo multi\\n' | fhctx cache KEY \"意图\"\n  # exec/uncached/cache 都支持 stdin 传 CODE；位置参数传多行仍需单引号包成单个参数\n  fhctx file ./large.log \"只提取错误堆栈、失败原因和结论\"\n  fhctx batch \"npm test\" \"git status --short\" -- \"failed\" \"modified\"\n  fhctx index ./docs\n  fhctx search \"connection pool timeout\" \"retry policy\"\n提示: batch 的 QUERY 是检索词，不是问题；No hits 表示未命中。要自由摘要请用 exec/file。\n\n退出码:\n  0  成功或帮助\n  1  参数错误\n  2  MCP 调用失败\n  3  引擎未替换（输出未超阈值），调用方回退截断\n",
   []
  ],
  "unknown cmd": [
@@ -588,12 +588,54 @@ def main():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
+    # auto 子命令：文件输入（剥 `$ cmd` 首行）、stdin 输入、空返回 exit 3、参数错误
+    tmp = Path(tempfile.mkdtemp(prefix="atools-fhctx-auto-"))
+    try:
+        env = make_env(tmp)
+        (tmp / "cwd").mkdir(exist_ok=True)
+        outfile = tmp / "out.txt"
+        outfile.write_text("$ pytest -q\n" + "line\n" * 50, encoding="utf-8")
+        env["FAKE_FH_RESP"] = "EXCERPT\nCut, 250 B. Call ctx_search(...)"
+        got = norm(run([RUST, "fh", "ctx", "auto", str(outfile), "--intent", "pytest -q", "--session", "sess1"], env), tmp)
+        want = [
+            0,
+            "EXCERPT\nCut, 250 B. Call ctx_search(...)\n",
+            "",
+            [["mcp", "call", "context-mode", "ctx_auto_replace",
+              '{"sessionId":"sess1","toolName":"bash","toolCallId":"","input":{"command":"pytest -q","description":""},"content":"' + ("line\\n" * 50) + '","isError":false,"_cwd":"<TMP>/cwd"}']],
+        ]
+        if got != want:
+            all_failed.append(("auto file", got, want))
+        env["FAKE_FH_RESP"] = "EXCERPT"
+        got = norm(run([RUST, "fh", "ctx", "auto", "-", "--intent", "intent"], env, "line1\nline2\n"), tmp)
+        want = [
+            0, "EXCERPT\n", "",
+            [["mcp", "call", "context-mode", "ctx_auto_replace",
+              '{"sessionId":"","toolName":"bash","toolCallId":"","input":{"command":"intent","description":""},"content":"line1\\nline2","isError":false,"_cwd":"<TMP>/cwd"}']],
+        ]
+        if got != want:
+            all_failed.append(("auto stdin", got, want))
+        env["FAKE_FH_RESP"] = ""
+        got = norm(run([RUST, "fh", "ctx", "auto", "-", "--intent", "x"], env, "line\n"), tmp)
+        if got[:2] != [3, ""]:
+            all_failed.append(("auto not replaced", got[:2], [3, ""]))
+        got = norm(run([RUST, "fh", "ctx", "auto"], env), tmp)
+        want = [1, "", "fhctx: auto 需要 PATH 参数（或 - 从 stdin 读）\n运行 fhctx --help 查看用法。\n", []]
+        if got != want:
+            all_failed.append(("auto missing path", got, want))
+        got = norm(run([RUST, "fh", "ctx", "auto", "-", "--bogus"], env), tmp)
+        want = [1, "", "fhctx: auto 未知选项: --bogus\n运行 fhctx --help 查看用法。\n", []]
+        if got != want:
+            all_failed.append(("auto unknown option", got, want))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
     if all_failed:
         for label, got, want in all_failed:
             print(f"FAIL {label}\n  got : {got}\n  want: {want}", file=sys.stderr)
         print(f"{len(all_failed)} case(s) failed", file=sys.stderr)
         return 1
-    print(f"diff-fhctx: {len(CASES) + 2} cases passed")
+    print(f"diff-fhctx: {len(CASES) + 7} cases passed")
     return 0
 
 

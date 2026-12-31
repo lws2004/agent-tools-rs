@@ -5,12 +5,14 @@
 ## [Unreleased]
 
 ### 新增
+- **fhctx auto**：`fhctx auto PATH|- [--intent CMD] [--session ID] [--error]` 把命令输出交 context-mode 引擎做自动索引+按意图摘录替换，输出摘录 + `ctx_search` 句柄；引擎未替换 exit 3（调用方回退截断）。freehand 输出治理补丁在 `tool_bash` 输出超阈值（默认 16384 字符，`FH_CTX_AUTO_MAX` 可调）且未一次性放行时自动调用它；常驻桥新增不出现在工具清单的内部入口 `ctx_auto_replace`，复用 context-mode 引擎的 pi `tool_result` 钩子；ADR 0044
 - **发布产物**：`release.yml` 在 `atools-v*` tag 推送时编译 macOS arm64/x64 与 Linux x64/arm64 四个平台的 `atools` release 二进制，随 GitHub Release 发布 tar.gz 与 sha256 校验文件
 
 ### 修复
 - **CI**：补齐 macOS runner 外部工具（`bash`/`bfs`/`bun`/`cargo-deny`/`gnu-sed`/`ugrep`）与 hooks 回归纪律文件夹具；`ovm` 回归改为离线 ov CLI 与落点判定夹具，不再依赖本机 OpenViking 服务与记忆数据；`release.yml` 的版本 tag 校验改为确认基线 tag 存在，不要求指向每次提交
 
 ### 变更
+- **freehand 输出治理**：`~/.freehand/config.json` 移除 `pre_bash`（ctx-route 拦截退役，不再用拦截报错让模型改走 `fhctx` 产生额外往返）；大输出改由输出治理补丁自动 context-mode（索引 + 摘录 + 句柄），失败回退截断提示；`atools fh hook ctx-route` 保留作手动诊断，post_bash 仍写失败命令台账；ADR 0044
 - **门禁防旧二进制**：所有 `scripts/regress-*.py` 默认改测刚构建的 `target/release/atools`（不再用 `target/debug`，保留 `--rust-bin` / `ATOOLS_BIN` 覆盖）；`scripts/check.sh` 在行为回归前用 `cmp` 校验 `target/release/atools` 与部署态 `~/.local/bin/atools` 一致，不一致直接提示 `scripts/deploy.sh`
 
 ### 修复

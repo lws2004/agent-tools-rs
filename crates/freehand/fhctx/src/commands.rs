@@ -50,6 +50,7 @@ pub fn run(args: &[String]) -> i32 {
         "uncached" => cmd_uncached(&cx, rest),
         "index" => cmd_index(&cx, rest),
         "search" => cmd_search(&cx, rest),
+        "auto" => cmd_auto(&cx, rest),
         "tools" => cmd_tools(&cx),
         "selftest" => selftest(),
         other => die(&format!("未知命令: {other}")),
@@ -301,6 +302,103 @@ fn cmd_search(cx: &Ctx, rest: &[String]) -> i32 {
         &cx.tool("ctx_search"),
         &with_bridged_cwd(&payload, &cx.cwd),
     )
+}
+
+/// `auto` 的选项：PATH 或 `-`（stdin），其余可选。
+struct AutoArgs {
+    path: String,
+    intent: String,
+    session: String,
+    error: bool,
+}
+
+fn parse_auto_args(rest: &[String]) -> Result<AutoArgs, String> {
+    let mut path: Option<String> = None;
+    let mut intent = String::new();
+    let mut session = String::new();
+    let mut error = false;
+    let mut i = 0;
+    while i < rest.len() {
+        match rest[i].as_str() {
+            "--intent" => {
+                i += 1;
+                intent = rest.get(i).cloned().unwrap_or_default();
+            }
+            "--session" => {
+                i += 1;
+                session = rest.get(i).cloned().unwrap_or_default();
+            }
+            "--error" => error = true,
+            other if other.starts_with("--") => return Err(format!("auto 未知选项: {other}")),
+            other => {
+                if path.replace(other.to_string()).is_some() {
+                    return Err("auto 只接受一个 PATH".into());
+                }
+            }
+        }
+        i += 1;
+    }
+    let Some(path) = path else {
+        return Err("auto 需要 PATH 参数（或 - 从 stdin 读）".into());
+    };
+    Ok(AutoArgs {
+        path,
+        intent,
+        session,
+        error,
+    })
+}
+
+/// 剥掉 freehand 输出文件首行的 `$ cmd` 头（与截断提示的行号口径一致）。
+pub(crate) fn strip_cmd_header(raw: &str) -> &str {
+    match raw.split_once('\n') {
+        Some((first, rest)) if first.starts_with("$ ") => rest,
+        _ => raw,
+    }
+}
+
+/// `fhctx auto`：把命令输出（文件或 stdin）交给 context-mode 引擎做自动索引+摘录替换。
+///
+/// 替换文本写 stdout；引擎未替换（输出未超阈值）时 exit 3，调用方回退自己的截断。
+fn cmd_auto(cx: &Ctx, rest: &[String]) -> i32 {
+    let a = match parse_auto_args(rest) {
+        Ok(a) => a,
+        Err(msg) => return die(&msg),
+    };
+    let raw = if a.path == "-" {
+        read_stdin_code()
+    } else {
+        match fs::read_to_string(&a.path) {
+            Ok(t) => strip_cmd_header(&t).to_string(),
+            Err(e) => return die(&format!("auto 无法读取 {}: {e}", a.path)),
+        }
+    };
+    let intent: String = match a.intent.trim() {
+        "" => DEFAULT_INTENT.to_string(),
+        s => s.chars().take(4000).collect(),
+    };
+    let payload = json!({
+        "sessionId": a.session,
+        "toolName": "bash",
+        "toolCallId": "",
+        "input": {"command": intent, "description": ""},
+        "content": raw,
+        "isError": a.error,
+    })
+    .to_string();
+    let out = match mcp_call(
+        &cx.hub,
+        "ctx_auto_replace",
+        &with_bridged_cwd(&payload, &cx.cwd),
+    ) {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    if out.trim().is_empty() {
+        return 3;
+    }
+    println!("{out}");
+    0
 }
 
 fn cmd_tools(cx: &Ctx) -> i32 {

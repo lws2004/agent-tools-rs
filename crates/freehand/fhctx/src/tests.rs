@@ -97,3 +97,18 @@ mod direct_tests {
         let _ = fs::remove_dir(&dir);
     }
 }
+
+#[cfg(test)]
+mod auto_tests {
+    use crate::commands::strip_cmd_header;
+
+    #[test]
+    fn strip_cmd_header_drops_only_leading_dollar_line() {
+        assert_eq!(
+            strip_cmd_header("$ echo hi\nline1\nline2\n"),
+            "line1\nline2\n"
+        );
+        assert_eq!(strip_cmd_header("line1\nline2\n"), "line1\nline2\n");
+        assert_eq!(strip_cmd_header("$ no-newline"), "$ no-newline");
+    }
+}

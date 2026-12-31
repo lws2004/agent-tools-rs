@@ -41,6 +41,8 @@ pub const USAGE: &str = "用法: fhctx <命令> [参数]
                            每条命令自动在调用者 cwd 执行
   index PATH|URL|@content  用 ctx_index 建索引
   search QUERY...          用 ctx_search 检索已有索引和会话记录
+  auto PATH|- [--intent CMD] [--session ID] [--error]
+                           自动上下文模式：把命令输出（文件或 stdin）交引擎索引+摘录替换
   tools [TOOL]             列出 context-mode 工具或查看单个工具 schema
   selftest                 自检内置输出封装逻辑
   help                     打印本帮助
@@ -71,6 +73,7 @@ print(json.dumps(d))' \"把多行代码当一个参数传\"
   0  成功或帮助
   1  参数错误
   2  MCP 调用失败
+  3  引擎未替换（输出未超阈值），调用方回退截断
 ";
 
 pub(crate) const DEFAULT_INTENT: &str = "summarize relevant facts and answer the user question";
