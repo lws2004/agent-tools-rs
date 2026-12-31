@@ -4,7 +4,7 @@
 
 ## 背景
 
-`release-plz` 仅计算工作区版本并生成 `chore(release)` 提交，`.github/workflows/release.yml` 原先只校验版本 tag 是否存在，GitHub Releases 没有任何资产；用户需要直接下载各平台编译好的 `atools` 入口。
+`scripts/release.sh` 计算工作区版本并供人提交 `chore(release)`，`.github/workflows/release.yml` 原先只校验版本 tag 是否存在，GitHub Releases 没有任何资产；用户需要直接下载各平台编译好的 `atools` 入口。
 
 ## 决策
 

@@ -25,6 +25,7 @@ if [ "$#" -gt 0 ]; then
 fi
 bash -n scripts/deploy.sh
 bash -n scripts/check-version.sh
+bash -n scripts/release.sh
 ./scripts/check-version.sh
 python3 scripts/check-docs.py
 cargo fmt --all -- --check
