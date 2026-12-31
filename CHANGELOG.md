@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### 新增
-- **fhctx auto**：`fhctx auto PATH|- [--intent CMD] [--session ID] [--error]` 把命令输出交 context-mode 引擎做自动索引+按意图摘录替换，输出摘录 + `ctx_search` 句柄；引擎未替换 exit 3（调用方回退截断）。freehand 输出治理补丁在 `tool_bash` 输出超阈值（默认 16384 字符，`FH_CTX_AUTO_MAX` 可调）且未一次性放行时自动调用它；常驻桥新增不出现在工具清单的内部入口 `ctx_auto_replace`，复用 context-mode 引擎的 pi `tool_result` 钩子；ADR 0044
+- **fhctx auto**：`fhctx auto PATH|- [--intent CMD] [--session ID] [--error]` 把命令输出交 context-mode 引擎做自动索引+按意图摘录替换，输出摘录 + `ctx_search` 句柄；引擎未替换 exit 3（调用方回退截断）。freehand 输出治理补丁在 `tool_bash` 输出超自动阈值（默认 16384 字符，`FH_CTX_AUTO_MAX` 可调，与截断 `limit`/`tool_output_ceiling_chars` 解耦）且未一次性放行时自动调用它；常驻桥新增不出现在工具清单的内部入口 `ctx_auto_replace`，复用 context-mode 引擎的 pi `tool_result` 钩子；ADR 0044
 - **发布产物**：`release.yml` 在 `atools-v*` tag 推送时编译 macOS arm64/x64 与 Linux x64/arm64 四个平台的 `atools` release 二进制，随 GitHub Release 发布 tar.gz 与 sha256 校验文件
 
 ### 修复

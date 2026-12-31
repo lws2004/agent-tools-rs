@@ -12,9 +12,11 @@ freehand 原先靠 `pre_bash` 的 ctx-route 拦截高噪声命令（exit 2 把�
 
 ## 决策
 
-- freehand 输出治理补丁（`~/.freehand/patches/truncation-hint/`）在 `tool_bash` 输出超过阈值
+- freehand 输出治理补丁（`~/.freehand/patches/truncation-hint/`）在 `tool_bash` 输出超过自动阈值
   （默认 16384 字符，`FH_CTX_AUTO_MAX` 可调）且未用 `allow-big-output` 一次性放行时，调用
   `fhctx auto` 自动走 context-mode；引擎不可用/未替换时回退 `truncate_middle` 的截断提示。
+  自动阈值与截断 `limit` 解耦：`tool_output_ceiling_chars` 在上下文充裕时把 `limit` 抬高到
+  150000，但超自动阈值的输出仍走 context-mode（同 pi 的 16KB 触发口径）。
 - `fhctx auto PATH|- [--intent CMD] [--session ID] [--error]`：读命令输出（文件剥 `$ cmd` 首行，
   `-` 读 stdin），经本地桥调内部工具 `ctx_auto_replace`；stdout 为替换文本（摘录 + 句柄行），
   引擎未替换 exit 3，MCP 失败 exit 2。
