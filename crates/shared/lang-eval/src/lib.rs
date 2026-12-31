@@ -30,6 +30,8 @@ const ZH_SENTENCE_MIN_CJK: usize = 6;
 const ZH_SENTENCE_MIN_RATIO: f64 = 0.15;
 pub const DRIFT_ESCALATE_EVERY: i64 = 2;
 pub const DRIFT_RECOVER_STREAK: i64 = 3;
+/// 段内尾部漂移窗口：整段判中文侧时，末尾连续这么多句全是英文句仍判漂移。
+const TAIL_WINDOW_SENTS: usize = 3;
 
 pub fn strip_code(text: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -113,6 +115,12 @@ fn has_zh_narrative(seg: &str) -> bool {
 
 /// 按句子粒度统计「中文叙述句占比」：中文句(cjk 占比 >= 0.5) / 有效句(中文句+英文句)。
 /// 中文叙述夹英文引用/术语时该占比高；整段英文思考时接近 0。
+fn is_zh_sentence(seg: &str) -> bool {
+    let (cjk, _latin, ratio) = cjk_stats_of(seg);
+    ratio >= 0.5
+        || (cjk >= ZH_SENTENCE_MIN_CJK && ratio >= ZH_SENTENCE_MIN_RATIO && has_zh_narrative(seg))
+}
+
 pub fn zh_sentence_share(t: &str) -> f64 {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
@@ -121,15 +129,11 @@ pub fn zh_sentence_share(t: &str) -> f64 {
     let mut zh = 0usize;
     let mut en = 0usize;
     for seg in re.split(t) {
-        let (cjk, latin, ratio) = cjk_stats_of(seg);
+        let (cjk, latin, _ratio) = cjk_stats_of(seg);
         if cjk + latin == 0 {
             continue;
         }
-        if ratio >= 0.5
-            || (cjk >= ZH_SENTENCE_MIN_CJK
-                && ratio >= ZH_SENTENCE_MIN_RATIO
-                && has_zh_narrative(seg))
-        {
+        if is_zh_sentence(seg) {
             zh += 1;
         } else if latin >= EN_SENTENCE_MIN_LETTERS {
             en += 1;
@@ -143,6 +147,35 @@ pub fn zh_sentence_share(t: &str) -> f64 {
     }
 }
 
+/// 段内尾部漂移：末尾连续 TAIL_WINDOW_SENTS 句全是英文句（无中文句），且英文总字母达到阈值。
+/// 整段中文占比高时（前中文后英文）整段判定会漏掉尾部，这里补一刀。
+fn tail_is_english(t: &str, min_letters: usize) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"[\n。！？；]+|[.!?]\s+").unwrap_or_else(|e| panic!("invalid regex: {e}"))
+    });
+    let segs: Vec<&str> = re
+        .split(t)
+        .filter(|seg| {
+            let (cjk, latin, _) = cjk_stats_of(seg);
+            cjk + latin > 0
+        })
+        .collect();
+    if segs.is_empty() {
+        return false;
+    }
+    let tail = &segs[segs.len().saturating_sub(TAIL_WINDOW_SENTS)..];
+    let mut latin_total = 0usize;
+    for seg in tail {
+        if is_zh_sentence(seg) {
+            return false;
+        }
+        let (_, latin, _) = cjk_stats_of(seg);
+        latin_total += latin;
+    }
+    latin_total >= min_letters
+}
+
 pub fn is_drifted(text: &str) -> bool {
     is_drifted_with_min(text, DRIFT_MIN_LETTERS)
 }
@@ -151,11 +184,14 @@ pub fn is_drifted(text: &str) -> bool {
 pub fn is_drifted_with_min(text: &str, min_letters: usize) -> bool {
     let t = strip_tech_tokens(&strip_code(text));
     let (cjk, latin, ratio) = cjk_stats_of(&t);
-    if cjk + latin < min_letters || ratio >= DRIFT_MAX_CJK_RATIO {
+    if cjk + latin < min_letters {
         return false;
     }
-    // 中文叙述句已占一定比例: 属于「中文思考夹英文引用/术语」, 不算漂移。
-    zh_sentence_share(&t) < DRIFT_MAX_ZH_SENT_SHARE
+    if ratio < DRIFT_MAX_CJK_RATIO && zh_sentence_share(&t) < DRIFT_MAX_ZH_SENT_SHARE {
+        return true;
+    }
+    // 整段判中文侧: 中文叙述夹英文引用不算漂移; 但末尾连续英文句(段内尾部漂移)仍算。
+    tail_is_english(&t, min_letters)
 }
 
 /// 提醒正文：首次即用最强提示；连续漂移时在标题里带上步数。
@@ -204,7 +240,9 @@ fn classify_reasoning(text: &str, min_letters: usize) -> StepKind {
     if total == 0 {
         return StepKind::Empty;
     }
-    if ratio >= DRIFT_MAX_CJK_RATIO || zh_sentence_share(&t) >= DRIFT_MAX_ZH_SENT_SHARE {
+    let whole_chinese =
+        ratio >= DRIFT_MAX_CJK_RATIO || zh_sentence_share(&t) >= DRIFT_MAX_ZH_SENT_SHARE;
+    if whole_chinese && !tail_is_english(&t, min_letters) {
         return StepKind::Chinese;
     }
     if total >= min_letters {
@@ -513,6 +551,29 @@ Then I will run the tests and confirm the behavior before reporting back to the 
         // 整段英文仍判漂移
         let english = "Let me check the provider protocol and the custom message conversion in the bundle first, then search the routing table for the custom handler before I change anything.";
         assert!(is_drifted(english));
+    }
+
+    #[test]
+    fn tail_english_after_chinese_narrative_is_drifted() {
+        // 实测样本(Freehand 会话): 前面中文叙述占多数, 末尾连续英文句整段占比被稀释成 0.3 边缘。
+        let tail = "可以给个建议：如果确实想缓解，可以在切换点注入一条近因提醒，因为切换是明确的边界事件，注入一次成本极低。但数据显示第 1 条不高，所以效果可能有限；漂移主要在第 2-10 条。\n\n\
+先回答，然后问是否要记入记忆或做实验。\n\n\
+另外还要清理 /tmp/lang-ab。\n\n\
+Let me write the answer with data.\n\n\
+Let me also double-check the numbers: the switch rate is 16.1 percent and the baseline is 12.4 percent, which is worth a brief mention.\n\n\
+Also: the drift detection in my analysis used empty-state evaluate, which is a bit different from the production state machine. Minor caveat, worth a brief mention.\n\n\
+Let me clean up tmp and answer.";
+        assert!(is_drifted(tail), "前中文后英文的段内尾部漂移应判漂移");
+        // 末尾仍有中文句(中文叙述夹英文引用)不应误报
+        let quoted = format!(
+            "{}。\n{}。",
+            "我先说明一下结论", "Let me verify the parser again before changing anything at all"
+        );
+        assert!(!is_drifted(&quoted), "末尾仍有中文句不算尾部漂移");
+        // 末尾只是短英文碎片不应误报
+        let short_tail =
+            "前面是一段很长的中文思考内容，说明为什么这样做以及这样做的依据和取舍。\n\nFine.";
+        assert!(!is_drifted(short_tail), "短英文碎片不算尾部漂移");
     }
 
     #[test]
