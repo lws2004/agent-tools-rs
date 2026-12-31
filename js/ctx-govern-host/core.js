@@ -39,6 +39,7 @@ import {
   govern_recent_call_ids,
   govern_older_split,
   govern_is_protected_tool,
+  govern_is_exempt_tool,
   govern_shrink_arguments,
   govern_has_args_marker,
   govern_growth_status,
@@ -167,9 +168,9 @@ export function coreEffectiveWindow(window, resolvedConfig) {
   return govern_effective_window({ window: Number(window) || 0, config: resolvedConfig })
 }
 
-/** 某条 tool/result 是否计入未治理输出。 */
-export function coreIsUnmanaged(row, protectedTools = [], keepSmallTokens) {
-  const payload = { tokens: row?.tokens, tool: row?.tool ?? '', protectedTools }
+/** 某条 tool/result 是否计入未治理输出（受保护/豁免工具不计）。 */
+export function coreIsUnmanaged(row, protectedTools = [], keepSmallTokens, ccrExemptTools = []) {
+  const payload = { tokens: row?.tokens, tool: row?.tool ?? '', protectedTools, ccrExemptTools }
   if (keepSmallTokens !== undefined) payload.keepSmallTokens = keepSmallTokens
   else payload.keepSmallTokens = coreDefaultConfig().keepSmallTokens
   return govern_is_unmanaged(payload)
@@ -215,9 +216,14 @@ export function coreOlderSplit(total, keepRecent) {
   return govern_older_split({ total, keepRecent })
 }
 
-/** 受保护/豁免工具名匹配（内核唯一实现，含 MCP 前缀 `server__name`）。 */
+/** 受保护工具名匹配（内核唯一实现，含 MCP 前缀 `server__name`）。 */
 export function coreIsProtectedTool(name, protectedTools) {
   return govern_is_protected_tool({ name, protectedTools })
+}
+
+/** 治理豁免工具判定（内核唯一实现）：受保护工具 ∪ CCR 豁免工具。 */
+export function coreIsExemptTool(name, protectedTools = [], ccrExemptTools = []) {
+  return govern_is_exempt_tool({ name, protectedTools, ccrExemptTools })
 }
 
 /** 调用参数压缩（内核唯一实现）：返回压缩后的 JSON 文本，不值得压缩返回 null。 */

@@ -333,24 +333,19 @@ pub fn govern_effective_window(payload: JsValue) -> Result<JsValue, JsError> {
     ))
 }
 
-/// 某条未治理输出是否计入：正文 token 数超出小输出豁免、且非受保护工具。
+/// 某条未治理输出是否计入：正文 token 数超出小输出豁免、且非受保护/豁免工具。
 ///
-/// 入参 `{ tokens, tool?, keepSmallTokens?, protectedTools? }`，返回 bool。
+/// 入参 `{ tokens, tool?, keepSmallTokens?, protectedTools?, ccrExemptTools? }`，返回 bool。
 #[wasm_bindgen]
 pub fn govern_is_unmanaged(payload: JsValue) -> Result<bool, JsError> {
     let obj = require_object(&payload, "is_unmanaged")?;
     let tokens = number(obj, "tokens").unwrap_or(0.0) as i64;
     let keep_small = number(obj, "keepSmallTokens").unwrap_or(0.0) as i64;
     let tool = field(obj, "tool").as_string().unwrap_or_default();
-    let arr = js_sys::Array::from(&field(obj, "protectedTools"));
-    let mut protected: Vec<String> = Vec::new();
-    for v in arr.iter() {
-        if let Some(s) = v.as_string() {
-            protected.push(s);
-        }
-    }
+    let protected = string_list(&field(obj, "protectedTools"));
+    let exempt = string_list(&field(obj, "ccrExemptTools"));
     Ok(crate::classify::is_unmanaged(
-        tokens, &tool, &protected, keep_small,
+        tokens, &tool, &protected, &exempt, keep_small,
     ))
 }
 
@@ -466,19 +461,35 @@ pub fn govern_older_split(payload: JsValue) -> Result<u32, JsError> {
     Ok(crate::selection::older_split(total, keep) as u32)
 }
 
-/// 受保护/豁免工具名匹配：入参 `{ name, protectedTools }`（含 MCP 前缀 `server__name`）。
+/// 受保护工具名匹配：入参 `{ name, protectedTools }`（含 MCP 前缀 `server__name`）。
 #[wasm_bindgen]
 pub fn govern_is_protected_tool(payload: JsValue) -> Result<bool, JsError> {
     let obj = require_object(&payload, "govern_is_protected_tool")?;
     let name = field(obj, "name").as_string().unwrap_or_default();
-    let arr = js_sys::Array::from(&field(obj, "protectedTools"));
-    let mut protected: Vec<String> = Vec::new();
+    let protected = string_list(&field(obj, "protectedTools"));
+    Ok(crate::classify::is_protected_tool(&name, &protected))
+}
+
+/// 治理豁免工具判定（唯一实现）：入参 `{ name, protectedTools, ccrExemptTools }`。
+#[wasm_bindgen]
+pub fn govern_is_exempt_tool(payload: JsValue) -> Result<bool, JsError> {
+    let obj = require_object(&payload, "govern_is_exempt_tool")?;
+    let name = field(obj, "name").as_string().unwrap_or_default();
+    let protected = string_list(&field(obj, "protectedTools"));
+    let exempt = string_list(&field(obj, "ccrExemptTools"));
+    Ok(crate::classify::is_exempt_tool(&name, &protected, &exempt))
+}
+
+/// JS 字符串数组 → Vec<String>（缺失/非数组为空）。
+fn string_list(value: &JsValue) -> Vec<String> {
+    let arr = js_sys::Array::from(value);
+    let mut out: Vec<String> = Vec::new();
     for v in arr.iter() {
         if let Some(s) = v.as_string() {
-            protected.push(s);
+            out.push(s);
         }
     }
-    Ok(crate::classify::is_protected_tool(&name, &protected))
+    out
 }
 
 /// 调用参数压缩：入参 `{ raw, headChars, keepSmallChars, retrieve }`。

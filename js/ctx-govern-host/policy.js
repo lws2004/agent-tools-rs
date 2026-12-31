@@ -100,9 +100,9 @@ function stateOf(state, sid) {
  * 某条 tool/result 是否计入「未治理输出」：
  * 正文非空、非受保护工具、且 token 超过小输出豁免。判定是宿主事实过滤，不含阈值公式。
  */
-export function isUnmanaged(r, protectedTools = [], keepSmallTokens = coreDefaultConfig().keepSmallTokens) {
+export function isUnmanaged(r, protectedTools = [], keepSmallTokens = coreDefaultConfig().keepSmallTokens, ccrExemptTools = []) {
   if (!r || typeof r.tokens !== 'number' || r.tokens <= 0) return false
-  return coreIsUnmanaged(r, protectedTools, keepSmallTokens)
+  return coreIsUnmanaged(r, protectedTools, keepSmallTokens, ccrExemptTools)
 }
 
 /** 比例门槛用的有效窗口：实际窗口封顶到 referenceWindow（大窗口下门槛不线性放大）。 */

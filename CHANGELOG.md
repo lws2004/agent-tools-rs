@@ -12,6 +12,7 @@
 - **CI**：补齐 macOS runner 外部工具（`bash`/`bfs`/`bun`/`cargo-deny`/`gnu-sed`/`ugrep`）与 hooks 回归纪律文件夹具；`ovm` 回归改为离线 ov CLI 与落点判定夹具，不再依赖本机 OpenViking 服务与记忆数据；`release.yml` 的版本 tag 校验改为确认基线 tag 存在，不要求指向每次提交
 
 ### 变更
+- **ctx-govern 豁免下沉内核**：`ctx-govern-core` 新增 `is_exempt_tool`（受保护工具 ∪ CCR 豁免工具，含 MCP 前缀匹配），`is_unmanaged` 直接接收豁免名单；wasm 导出 `govern_is_exempt_tool`，共享 JS 层新增 `coreIsExemptTool`（`coreIsUnmanaged` 加 `ccrExemptTools` 参数）；freehand、pi、dsh 三宿主统一调用内核判定，不再各自拼名单或写 `includes`
 - **ctx-govern 豁免**：freehand govern 新增 `--ccr-exempt-tools`（默认 `snap_retrieve,read,ctx_execute,ctx_search`，取内核 `ccrExemptTools`，与 pi 同口径）：豁免工具的输出不计未治理体量、不折叠，`ctx_search` 全量回读的大结果不再被 post_turn govern 折成 sidecar；自动 context-mode 的摘录（数百字符 ≈ 100+ tokens）本就低于 `keepSmallTokens`（228 tokens），不会被 govern 折叠
 - **freehand 输出治理**：`~/.freehand/config.json` 移除 `pre_bash`（ctx-route 拦截退役，不再用拦截报错让模型改走 `fhctx` 产生额外往返）；大输出改由输出治理补丁自动 context-mode（索引 + 摘录 + 句柄），失败回退截断提示；`atools fh hook ctx-route` 保留作手动诊断，post_bash 仍写失败命令台账；ADR 0044
 - **门禁防旧二进制**：所有 `scripts/regress-*.py` 默认改测刚构建的 `target/release/atools`（不再用 `target/debug`，保留 `--rust-bin` / `ATOOLS_BIN` 覆盖）；`scripts/check.sh` 在行为回归前用 `cmp` 校验 `target/release/atools` 与部署态 `~/.local/bin/atools` 一致，不一致直接提示 `scripts/deploy.sh`

@@ -76,14 +76,14 @@ pub fn scan(
             smart_recent_ids.insert(cid);
         }
     }
-    // 受保护工具与 CCR 豁免工具都不计入未治理体量、也不折叠（与 pi ccrExemptTools 同口径）。
-    let mut protected = protected_tool_names(&args.protected_tools);
-    protected.extend(protected_tool_names(&args.ccr_exempt_tools));
+    // 受保护工具与 CCR 豁免工具都不计入未治理体量、也不折叠（内核 is_exempt_tool 唯一判定）。
+    let protected = protected_tool_names(&args.protected_tools);
+    let exempt = protected_tool_names(&args.ccr_exempt_tools);
     let protected_ids: HashSet<String> = ix
         .call_names
         .iter()
         .filter(|(cid, name)| {
-            ctx_govern_core::classify::is_protected_tool(name, &protected)
+            ctx_govern_core::classify::is_exempt_tool(name, &protected, &exempt)
                 && ix.output_ids.contains(*cid)
         })
         .map(|(cid, _)| cid.clone())

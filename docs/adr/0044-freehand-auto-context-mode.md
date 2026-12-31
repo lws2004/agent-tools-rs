@@ -34,8 +34,10 @@ freehand 原先靠 `pre_bash` 的 ctx-route 拦截高噪声命令（exit 2 把�
   （有效窗口封顶 200K → base 20000 → threshold 14000 tokens）远高于摘录。
 - 对齐 pi：freehand govern 新增 `--ccr-exempt-tools`（默认 `snap_retrieve,read,ctx_execute,ctx_search`，取内核
   `ccrExemptTools`），豁免工具的输出不计未治理、不折叠，`ctx_search` 全量回读的大结果不再被 post_turn govern
-  折成 sidecar 句柄（避免「回读 → 被折 → 再回读」）。未替换的 bash 大输出（`allow-big-output` 放行或
-  `FH_CTX_AUTO_MAX` 调大）仍按原逻辑被 govern 折叠。
+  折成 sidecar 句柄（避免「回读 → 被折 → 再回读」）。豁免判定是共性逻辑，统一在内核
+  `ctx-govern-core::classify::is_exempt_tool`（受保护 ∪ CCR 豁免，含 MCP 前缀），freehand/pi/dsh 三宿主都调
+  这一处（wasm `govern_is_exempt_tool` / 共享 JS `coreIsExemptTool`）。未替换的 bash 大输出（`allow-big-output`
+  放行或 `FH_CTX_AUTO_MAX` 调大）仍按原逻辑被 govern 折叠。
 
 ## 后果
 

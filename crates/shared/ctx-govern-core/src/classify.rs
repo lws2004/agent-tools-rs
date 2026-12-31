@@ -91,14 +91,15 @@ pub fn classify(facts: &CandidateFacts, limits: &CandidateLimits) -> Action {
     Action::Fold
 }
 
-/// 未治理输出判定：计入治理体量的输出须过「非受保护工具 + 超过小输出门槛」。
+/// 未治理输出判定：计入治理体量的输出须过「非豁免工具 + 超过小输出门槛」。
 ///
-/// 与 dsh `isUnmanaged` 同口径：`tokens <= 0` 不计；受保护工具不计；
+/// 与 dsh `isUnmanaged` 同口径：`tokens <= 0` 不计；受保护/豁免工具不计；
 /// 计价后不超过小输出门槛的不计（`keep_small_tokens <= 0` 关闭小输出豁免）。
 pub fn is_unmanaged(
     tokens: i64,
     tool: &str,
     protected_tools: &[String],
+    ccr_exempt_tools: &[String],
     keep_small_tokens: i64,
 ) -> bool {
     if tokens <= 0 {
@@ -107,7 +108,7 @@ pub fn is_unmanaged(
     if keep_small_tokens > 0 && tokens <= keep_small_tokens {
         return false;
     }
-    if !tool.is_empty() && protected_tools.iter().any(|t| t == tool) {
+    if !tool.is_empty() && is_exempt_tool(tool, protected_tools, ccr_exempt_tools) {
         return false;
     }
     true
@@ -133,9 +134,36 @@ pub fn is_protected_tool(name: &str, protected: &[String]) -> bool {
         .any(|raw| name == raw || name.ends_with(&format!("__{raw}")))
 }
 
+/// 治理豁免工具判定（唯一实现）：受保护工具 ∪ CCR 豁免工具。
+///
+/// 命中者不计未治理体量、不折叠（含 MCP 前缀匹配）。各宿主（freehand/pi/dsh）
+/// 统一走这一处，不各自拼名单。
+pub fn is_exempt_tool(name: &str, protected_tools: &[String], ccr_exempt_tools: &[String]) -> bool {
+    is_protected_tool(name, protected_tools) || is_protected_tool(name, ccr_exempt_tools)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exempt_tool_covers_protected_and_ccr_lists_with_mcp_prefix() {
+        let protected = vec!["todo_write".to_string()];
+        let exempt = vec!["ctx_search".to_string(), "snap_retrieve".to_string()];
+        assert!(is_exempt_tool("todo_write", &protected, &exempt));
+        assert!(is_exempt_tool(
+            "mcp__context-mode__ctx_search",
+            &protected,
+            &exempt
+        ));
+        assert!(is_exempt_tool("snap_retrieve", &protected, &exempt));
+        assert!(!is_exempt_tool("bash", &protected, &exempt));
+        assert!(!is_exempt_tool("", &protected, &exempt));
+        // 未治理判定同样豁免
+        assert!(!is_unmanaged(5000, "ctx_search", &protected, &exempt, 228));
+        assert!(!is_unmanaged(5000, "todo_write", &protected, &exempt, 228));
+        assert!(is_unmanaged(5000, "bash", &protected, &exempt, 228));
+        assert!(!is_unmanaged(100, "bash", &protected, &exempt, 228));
+    }
 
     fn limits() -> CandidateLimits {
         CandidateLimits {
