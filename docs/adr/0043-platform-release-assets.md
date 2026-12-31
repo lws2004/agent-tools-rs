@@ -8,7 +8,7 @@
 
 ## 决策
 
-- `release.yml` 在分支推送时继续做版本 tag 校验；推送 `atools-vX.Y.Z` tag 时并行编译四个目标：`aarch64-apple-darwin`（macos-15）、`x86_64-apple-darwin`（macos-15-intel）、`x86_64-unknown-linux-gnu`（ubuntu-24.04）、`aarch64-unknown-linux-gnu`（ubuntu-24.04-arm）。
+- `release.yml` 在分支推送时继续做版本 tag 校验；推送 `atools-vX.Y.Z` tag 时并行编译四个目标：`aarch64-apple-darwin`（macos-15）、`x86_64-apple-darwin`（macos-15 交叉编译）、`x86_64-unknown-linux-gnu`（ubuntu-24.04）、`aarch64-unknown-linux-gnu`（ubuntu-24.04-arm）。
 - 每个目标按 `Cargo.toml` 的 `profile.release` 构建 `--bin atools`，校验 tag 版本与工作区版本一致，跑 `--version` 与关键子命令帮助烟测，再打包 `atools` + `README.md` + `LICENSE` 为 `atools-<version>-<target>.tar.gz` 并生成 sha256。
 - `publish` job 汇总四平台产物，调用 `softprops/action-gh-release@v2` 发布到对应 tag。仍不发布到 crates.io，也不由 CI 自动建 tag。
 - 项目仅支持 Unix 平台（代码直接使用 `std::os::unix`），不提供 Windows 目标。
