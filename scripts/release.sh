@@ -11,24 +11,31 @@ workspace_version() {
   ' "$1"
 }
 
-base_ver="$(workspace_version Cargo.toml)"
-if [ -z "$(git tag -l 'atools-v*')" ]; then
-  base_commit="$(git --no-pager log --format=%H --grep="^chore(release): $base_ver$" -1)"
-  if [ -z "$base_commit" ]; then
-    echo "release: 找不到版本基线提交 chore(release): $base_ver，中止" >&2
+# 基线与 check-version.sh 一致：最近一次 chore(release) 提交；对应 tag atools-v<基线版本>，
+# 缺 tag 时补在基线提交上（release-plz 以 git_tag_name = atools-v{{ version }} 匹配 tag）。
+base_commit="$(git --no-pager log --format=%H --grep='^chore(release): ' -1 || true)"
+if [ -z "$base_commit" ]; then
+  echo "release: 未找到 chore(release) 基线提交，中止" >&2
+  exit 1
+fi
+base_ver="$(git show "$base_commit:Cargo.toml" | workspace_version /dev/stdin)"
+base_tag="atools-v$base_ver"
+if [ "$(git rev-parse -q --verify "refs/tags/$base_tag^{commit}" 2>/dev/null || true)" != "$(git rev-parse "$base_commit")" ]; then
+  echo "release: 基线 tag $base_tag 缺失或不指向 $base_commit，补建/提示核对" >&2
+  if git rev-parse -q --verify "refs/tags/$base_tag" >/dev/null; then
+    echo "release: 已有同名 tag $base_tag 指向其他提交，中止以免用错基线" >&2
     exit 1
   fi
-  echo "release: 未发现 atools-v* 基线 tag，在 $base_commit 创建 atools-v$base_ver 后由 release-plz 计算下一版本" >&2
-  git tag "atools-v$base_ver" "$base_commit"
+  git tag "$base_tag" "$base_commit"
 fi
-tag_commit="$(git rev-list -n 1 "atools-v$base_ver")"
+tag_commit="$base_commit"
 
 # release-plz 的 git_only 模式到基线 tag 的 worktree 里读包元数据；基线之后新增的
 # workspace 成员在该提交里不存在，update 会直接报找不到包。这种场景按 release-plz.toml
 # 的同一提交规则（release_commits、feat 升 minor、0.x 破坏性升 minor）自算下一版本。
 new_members=0
 for dir in $(awk '
-  /^members = \[/ { in_m = 1 }
+  /^members = \[/ { in_m = 1; next }
   in_m && /\]/ { in_m = 0 }
   in_m { gsub(/[",\[\]]/, " "); for (i = 1; i <= NF; i++) print $i }
 ' Cargo.toml); do
