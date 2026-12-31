@@ -306,6 +306,7 @@ fn compact_args_from_ctx(ctx: &CompactCtx<'_>) -> GovArgs {
     compact_args.keep_min_tokens = args.keep_min_tokens;
     compact_args.keep_ratio_of_threshold = args.keep_ratio_of_threshold;
     compact_args.protected_tools = args.protected_tools.clone();
+    compact_args.ccr_exempt_tools = args.ccr_exempt_tools.clone();
     compact_args.min_reduction_ratio = args.min_reduction_ratio;
     compact_args.min_context_share = args.min_context_share;
     compact_args.ccr_mid_ratio = args.ccr_mid_ratio;

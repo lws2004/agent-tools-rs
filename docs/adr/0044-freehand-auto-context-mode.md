@@ -27,6 +27,16 @@ freehand 原先靠 `pre_bash` 的 ctx-route 拦截高噪声命令（exit 2 把�
   `atools fh hook ctx-route` 与 `route.json` 保留作手动诊断，`post_bash` 继续写失败命令台账。
 - 一次性放行（`touch <session>/allow-big-output && rerun`）仍有效并跳过自动替换。
 
+## 与 ctx-govern 的交互
+
+- 不冲突：自动替换在 `tool_bash` 返回前完成（写 transcript 之前），post_turn govern 看到的已是几百字符的摘录
+  （≈100+ tokens），低于 `keepSmallTokens`（228 tokens），不计入未治理体量、不折叠；govern 的 CCR 折叠阈值
+  （有效窗口封顶 200K → base 20000 → threshold 14000 tokens）远高于摘录。
+- 对齐 pi：freehand govern 新增 `--ccr-exempt-tools`（默认 `snap_retrieve,read,ctx_execute,ctx_search`，取内核
+  `ccrExemptTools`），豁免工具的输出不计未治理、不折叠，`ctx_search` 全量回读的大结果不再被 post_turn govern
+  折成 sidecar 句柄（避免「回读 → 被折 → 再回读」）。未替换的 bash 大输出（`allow-big-output` 放行或
+  `FH_CTX_AUTO_MAX` 调大）仍按原逻辑被 govern 折叠。
+
 ## 后果
 
 - 高噪声命令不再被拦截，也不需要额外一轮请求；大输出在工具结果里就以摘录 + 句柄出现。

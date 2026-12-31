@@ -76,7 +76,9 @@ pub fn scan(
             smart_recent_ids.insert(cid);
         }
     }
-    let protected = protected_tool_names(&args.protected_tools);
+    // 受保护工具与 CCR 豁免工具都不计入未治理体量、也不折叠（与 pi ccrExemptTools 同口径）。
+    let mut protected = protected_tool_names(&args.protected_tools);
+    protected.extend(protected_tool_names(&args.ccr_exempt_tools));
     let protected_ids: HashSet<String> = ix
         .call_names
         .iter()

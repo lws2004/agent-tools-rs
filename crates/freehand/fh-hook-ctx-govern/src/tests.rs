@@ -195,6 +195,56 @@ fn compact_full_tier_dedups_and_shrinks_args() {
 }
 
 #[test]
+fn ccr_exempt_tools_skip_ctx_search_fold() {
+    // 与 pi ccrExemptTools 同口径：ctx_search 的大回读结果不计未治理、不折叠；bash 大输出仍折。
+    let big = (0..800)
+        .map(|i| format!("line {i}: payload ok=true"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let run = |tool: &str| -> (String, usize) {
+        let dir = unique_dir("exempt");
+        let transcript = dir.join("transcript.json");
+        let mut items: Vec<Value> = vec![json!({"type":"message","role":"user","content":"x"})];
+        for i in 0..10 {
+            let cid = format!("c{i}");
+            let name = if i == 0 { tool } else { "bash" };
+            let out = if i == 0 {
+                big.clone()
+            } else {
+                "small\n".to_string()
+            };
+            items.push(json!({"type":"function_call","call_id":cid,"name":name,"arguments":"{}"}));
+            items.push(json!({"type":"function_call_output","call_id":cid,"output":out}));
+        }
+        fs::write(&transcript, json!({ "items": items }).to_string()).unwrap();
+        let mut args = GovArgs::empty(Cmd::Compact);
+        args.transcript = Some(transcript.to_string_lossy().into_owned());
+        args.force = true;
+        args.apply = true;
+        args.keep_recent_tool_pairs = 1;
+        let mut io = Io::new();
+        let rc = do_compact(&transcript, &args, true, &mut io);
+        assert_eq!(rc, 0, "stdout={} stderr={}", io.out, io.err);
+        let data: Value = serde_json::from_str(&fs::read_to_string(&transcript).unwrap()).unwrap();
+        let n = data["items"].as_array().map(|a| a.len()).unwrap_or(0);
+        let _ = fs::remove_dir_all(dir);
+        (io.out.clone(), n)
+    };
+    let (out_search, n_search) = run("ctx_search");
+    assert!(out_search.contains("内容收益=0.0%"), "{}", out_search);
+    assert_eq!(n_search, 21, "{}", out_search);
+    let (out_bash, n_bash) = run("bash");
+    assert!(!out_bash.contains("内容收益=0.0%"), "{}", out_bash);
+    assert!(n_bash < 21, "{}", out_bash);
+    // 默认豁免名单来自内核；post_turn 可覆盖
+    assert!(GovArgs::empty(Cmd::Compact)
+        .ccr_exempt_tools
+        .contains("ctx_search"));
+    let (p, _) = parse_post_turn(&["--ccr-exempt-tools".to_string(), "x".to_string()]).unwrap();
+    assert_eq!(p.ccr_exempt_tools, "x");
+}
+
+#[test]
 fn args_parsing_contracts() {
     let (a, help) = parse_gov(&["compact".to_string(), "--force".to_string()]).unwrap();
     assert!(!help);

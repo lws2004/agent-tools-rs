@@ -43,6 +43,7 @@ pub struct GovArgs {
     pub no_sidecar: bool,
     pub growth_tokens: i64,
     pub protected_tools: String,
+    pub ccr_exempt_tools: String,
     pub min_reduction_ratio: f64,
     pub cooldown_after_compact: i64,
     pub emergency: bool,
@@ -91,6 +92,7 @@ impl GovArgs {
             no_sidecar: false,
             growth_tokens: 14286,
             protected_tools: "todo_write".to_string(),
+            ccr_exempt_tools: core_default.ccr_exempt_tools.join(","),
             min_reduction_ratio: 0.05,
             cooldown_after_compact: 700,
             emergency: false,
@@ -153,6 +155,7 @@ const COMPACT_HELP: &str = "用法: atools fh govern compact [参数]
   --no-sidecar                  禁用 sidecar 摘录
   --growth-tokens N             增长触发体量（默认 14286）
   --protected-tools LIST        受保护工具名，逗号分隔（默认 todo_write）
+  --ccr-exempt-tools LIST       CCR 豁免工具名，逗号分隔（默认 snap_retrieve,read,ctx_execute,ctx_search）
   --min-reduction-ratio F       最小内容收益比例（默认 0.05）
   --cooldown-after-compact N    压缩后冷却秒数（默认 700；0 关闭）
   --emergency                   紧急兜底
@@ -225,6 +228,7 @@ Freehand post_turn hook：按缓存友好门槛自动执行上下文治理（等
   --keep-ratio-of-threshold F     摘录保留量占触发阈值比例（默认 0.075）
   --doc-exempt-max-tokens N       文档类豁免上限（默认 6857）
   --protected-tools LIST          受保护工具名（默认 todo_write）
+  --ccr-exempt-tools LIST         CCR 豁免工具名（默认 snap_retrieve,read,ctx_execute,ctx_search）
   --min-reduction-ratio F         最小内容收益比例（默认 0.05）
   --emergency-ratio F             紧急兜底比例（默认 0.90）
   --reference-window N            边缘门槛参考窗口上限（默认 200000）
@@ -352,6 +356,7 @@ fn parse_str_flag(
         "--text" => args.text = Some(need_val(cmd, argv, i, a)?),
         "--file" => args.file = Some(need_val(cmd, argv, i, a)?),
         "--protected-tools" => args.protected_tools = need_val(cmd, argv, i, a)?,
+        "--ccr-exempt-tools" => args.ccr_exempt_tools = need_val(cmd, argv, i, a)?,
         "--state-file" => args.state_file = Some(need_val(cmd, argv, i, a)?),
         "--summary-text" => args.summary_text = Some(need_val(cmd, argv, i, a)?),
         _ => return Ok(false),
@@ -456,6 +461,7 @@ pub struct PostTurnArgs {
     pub keep_ratio_of_threshold: f64,
     pub doc_exempt_max_tokens: i64,
     pub protected_tools: String,
+    pub ccr_exempt_tools: String,
     pub min_reduction_ratio: f64,
     pub emergency_ratio: f64,
     pub timeout_s: f64,
@@ -491,6 +497,7 @@ impl Default for PostTurnArgs {
             keep_ratio_of_threshold: core_default.ccr_keep_ratio,
             doc_exempt_max_tokens: core_default.ccr_doc_keep_tokens,
             protected_tools: core_default.protected_tools.join(","),
+            ccr_exempt_tools: core_default.ccr_exempt_tools.join(","),
             min_reduction_ratio: 0.05,
             emergency_ratio: core_default.emergency_ratio,
             timeout_s: 15.0,
@@ -558,6 +565,7 @@ fn parse_post_turn_str(
 ) -> Result<bool, String> {
     match a {
         "--protected-tools" => args.protected_tools = need_val(Cmd::Compact, argv, i, a)?,
+        "--ccr-exempt-tools" => args.ccr_exempt_tools = need_val(Cmd::Compact, argv, i, a)?,
         "--debug-log" => args.debug_log = Some(need_val(Cmd::Compact, argv, i, a)?),
         _ => return Ok(false),
     }
