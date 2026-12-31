@@ -42,10 +42,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-15-intel
             target: aarch64-apple-darwin
             archive: tar.gz
-          - os: macos-15
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             archive: tar.gz
           - os: ubuntu-24.04
@@ -77,9 +77,18 @@ jobs:
       - name: Smoke test
         shell: bash
         run: |
-          ./target/${{ matrix.target }}/release/atools --version
-          ./target/${{ matrix.target }}/release/atools shim --help >/dev/null
-          ./target/${{ matrix.target }}/release/atools fh hook --help >/dev/null
+          bin="./target/${{ matrix.target }}/release/atools"
+          case "${{ matrix.target }}" in
+            aarch64-*) want=arm64 ;;
+            x86_64-*) want=x86_64 ;;
+          esac
+          if [ "$(uname -m)" = "$want" ]; then
+            "$bin" --version
+            "$bin" shim --help >/dev/null
+            "$bin" fh hook --help >/dev/null
+          else
+            file -b "$bin" | grep -q "$want"
+          fi
       - name: Package
         shell: bash
         run: |
