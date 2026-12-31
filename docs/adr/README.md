@@ -44,3 +44,4 @@
 - [0040: pi 接入共享上下文治理内核，第三宿主薄适配](0040-pi-ctx-govern-adapter.md)
 - [0041: ctx-govern 宿主适配层抽成共享 JS 源，dsh 与 pi 各留薄壳](0041-ctx-govern-host-shared-js.md)
 - [0042: 退役技能软链投影（fh-link-agent-skills / atools fh skills link）](0042-retire-skill-autolink.md)
+- [0043: 按平台编译发布 atools 二进制](0043-platform-release-assets.md)

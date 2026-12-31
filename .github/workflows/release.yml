@@ -3,6 +3,7 @@ name: release
 on:
   push:
     branches: [master, main]
+    tags: ['atools-v*']
 
 permissions:
   contents: read
@@ -13,6 +14,7 @@ concurrency:
 
 jobs:
   tag-check:
+    if: github.event_name == 'push' && github.ref_type == 'branch'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -33,3 +35,78 @@ jobs:
           if [ "$(git rev-list -n 1 "$tag")" != "$GITHUB_SHA" ]; then
             echo "release: $tag 为版本基线 tag，不要求指向当前 HEAD $GITHUB_SHA"
           fi
+
+  build:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+            archive: tar.gz
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            archive: tar.gz
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            archive: tar.gz
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            archive: tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions-rust-lang/setup-rust-toolchain@1fbea72663f6d4c03efaab13560c8a24cfd2a7cc # v1.9.0
+        with:
+          target: ${{ matrix.target }}
+      - name: Verify tag version
+        shell: bash
+        run: |
+          ver="$(awk '
+            /^\[workspace\.package\]/ { in_ws = 1; next }
+            in_ws && /^\[/ { exit }
+            in_ws && /^version = "/ { gsub(/^version = "|"$/, ""); print; exit }
+          ' Cargo.toml)"
+          [ "${GITHUB_REF_NAME}" = "atools-v${ver}" ] || {
+            echo "release: tag $GITHUB_REF_NAME 与 Cargo.toml 版本 $ver 不一致" >&2
+            exit 1
+          }
+      - name: Build release binary
+        run: cargo build --release --locked --target ${{ matrix.target }} --bin atools
+      - name: Smoke test
+        shell: bash
+        run: |
+          ./target/${{ matrix.target }}/release/atools --version
+          ./target/${{ matrix.target }}/release/atools shim --help >/dev/null
+          ./target/${{ matrix.target }}/release/atools fh hook --help >/dev/null
+      - name: Package
+        shell: bash
+        run: |
+          name="atools-${GITHUB_REF_NAME#atools-v}-${{ matrix.target }}"
+          mkdir -p "dist/$name"
+          cp "target/${{ matrix.target }}/release/atools" "dist/$name/atools"
+          cp README.md LICENSE "dist/$name/"
+          tar -czf "dist/$name.${{ matrix.archive }}" -C dist "$name"
+          shasum -a 256 "dist/$name.${{ matrix.archive }}" > "dist/$name.${{ matrix.archive }}.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atools-${{ matrix.target }}
+          path: dist/*
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: dist/*

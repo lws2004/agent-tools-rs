@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 新增
+- **发布产物**：`release.yml` 在 `atools-v*` tag 推送时编译 macOS arm64/x64 与 Linux x64/arm64 四个平台的 `atools` release 二进制，随 GitHub Release 发布 tar.gz 与 sha256 校验文件
+
 ### 修复
 - **CI**：补齐 macOS runner 外部工具（`bash`/`bfs`/`bun`/`cargo-deny`/`gnu-sed`/`ugrep`）与 hooks 回归纪律文件夹具；`ovm` 回归改为离线 ov CLI 与落点判定夹具，不再依赖本机 OpenViking 服务与记忆数据；`release.yml` 的版本 tag 校验改为确认基线 tag 存在，不要求指向每次提交
 
