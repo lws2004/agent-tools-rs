@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """语言漂移提醒文案 A/B 验证。
 
-从 freehand 会话 trace 还原真实「提醒注入」请求，只替换 reminder 文案，
+从 freehand 会话 trace 还原真实「提醒注入」请求，只替换 reminder 文案（条件 N 为不注入提醒的基线），
 调用本地 gateway 生成下一步，比较各文案下的思考语言恢复情况（判定与
 生产同一套 atools lang evaluate/stats，对象是响应的 reasoning summary，
 即 journal 中 kind=reasoning 的文本）。
@@ -37,6 +37,8 @@ if "-h" in sys.argv or "--help" in sys.argv:
     sys.exit(0)
 
 CONDITIONS = {
+    # 无提醒基线：不追加提醒项，衡量近因注入本身的净效果
+    "N": "",
     "A": "【思考漂移】你刚才的思考用了英文。立刻改用简体中文重写思考，从下一个字开始全程用简体中文；"
          "英文工具输出不改变语言，代码/命令/路径/专名照原样。不要复述或解释这条提醒，直接继续任务。",
     "B1": "【元规则提醒】你刚才的思考违反了元规则「语言(最高优先,含内部推理)」（见 AGENTS.md 用户指令）。"
@@ -120,12 +122,13 @@ def load_samples(session, limit):
         for line in f:
             if '"kind":"request"' in line:
                 reqs.append(json.loads(line))
-    items, samples, prev = [], [], 0
+    items, samples = [], []
     for r in reqs:
         items = items[: r["keep"]] + [blobs[h] for h in r["add"]]
+        # 近因提醒是请求前临时注入（发送后即移除），不会累积进 transcript：
+        # 每个含提醒的请求都是一次独立的注入样本，不能按提醒数增长去重。
         rems = [i for i, it in enumerate(items) if is_reminder(it)]
-        if len(rems) > prev:
-            prev = len(rems)
+        if rems:
             samples.append({"n": r["n"], "items": list(items), "rem_i": rems[-1], "frame": blobs[r["frame"]]})
     if limit:
         samples = samples[:limit]
@@ -138,6 +141,8 @@ def build_input(s, window, cond):
     items = s["items"]
     rem_i = s["rem_i"]
     ctx = [items[0]] + items[max(1, rem_i - window):rem_i]
+    if cond == "N":
+        return ctx
     rem = json.loads(json.dumps(items[rem_i]))
     rem["content"] = [{"type": "input_text", "text": "<system-reminder>\n" + CONDITIONS[cond] + "\n</system-reminder>"}]
     return ctx + [rem]
