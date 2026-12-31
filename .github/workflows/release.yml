@@ -88,7 +88,7 @@ jobs:
           cp "target/${{ matrix.target }}/release/atools" "dist/$name/atools"
           cp README.md LICENSE "dist/$name/"
           tar -czf "dist/$name.${{ matrix.archive }}" -C dist "$name"
-          shasum -a 256 "dist/$name.${{ matrix.archive }}" > "dist/$name.${{ matrix.archive }}.sha256"
+          (cd dist && shasum -a 256 "$name.${{ matrix.archive }}" > "$name.${{ matrix.archive }}.sha256")
       - uses: actions/upload-artifact@v4
         with:
           name: atools-${{ matrix.target }}
