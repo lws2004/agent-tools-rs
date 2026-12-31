@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 修复
+- **CI**：补齐 macOS runner 外部工具（`bash`/`bfs`/`bun`/`cargo-deny`/`gnu-sed`/`ugrep`）与 hooks 回归纪律文件夹具；`ovm` 回归改为离线 ov CLI 与落点判定夹具，不再依赖本机 OpenViking 服务与记忆数据；`release.yml` 的版本 tag 校验改为确认基线 tag 存在，不要求指向每次提交
+
 ### 变更
 - **门禁防旧二进制**：所有 `scripts/regress-*.py` 默认改测刚构建的 `target/release/atools`（不再用 `target/debug`，保留 `--rust-bin` / `ATOOLS_BIN` 覆盖）；`scripts/check.sh` 在行为回归前用 `cmp` 校验 `target/release/atools` 与部署态 `~/.local/bin/atools` 一致，不一致直接提示 `scripts/deploy.sh`
 

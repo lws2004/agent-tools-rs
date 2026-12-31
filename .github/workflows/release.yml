@@ -30,8 +30,6 @@ jobs:
             echo "release: 缺少版本 tag $tag，请执行 scripts/release.sh 并提交 chore(release): $ver 与 tag" >&2
             exit 1
           }
-          tag_sha="$(git rev-list -n 1 "$tag")"
-          [ "$tag_sha" = "$GITHUB_SHA" ] || {
-            echo "release: tag $tag 指向 $tag_sha，而非当前 HEAD $GITHUB_SHA" >&2
-            exit 1
-          }
+          if [ "$(git rev-list -n 1 "$tag")" != "$GITHUB_SHA" ]; then
+            echo "release: $tag 为版本基线 tag，不要求指向当前 HEAD $GITHUB_SHA"
+          fi

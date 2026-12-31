@@ -20,6 +20,8 @@ from pathlib import Path
 
 HOME = Path.home()
 ROOT = Path(__file__).resolve().parent.parent
+CI_DISCIPLINE = ROOT / "docs/ci/global-discipline.md"
+DISCIPLINE_SSOT = HOME / ".agents/discipline/global-discipline.md"
 RUST = str(ROOT / "target/release/atools")
 if "--rust-bin" in sys.argv:
     RUST = sys.argv[sys.argv.index("--rust-bin") + 1]
@@ -61,7 +63,9 @@ def snapshot(root, rels):
 def setup_lang_fixture(home):
     disc = home / ".agents/discipline"
     disc.mkdir(parents=True)
-    shutil.copy(HOME / ".agents/discipline/global-discipline.md", disc / "global-discipline.md")
+    src = CI_DISCIPLINE if CI_DISCIPLINE.is_file() else DISCIPLINE_SSOT
+    if src.is_file():
+        shutil.copy(src, disc / "global-discipline.md")
     sessions = home / ".freehand/sessions"
     (sessions / "s1").mkdir(parents=True)
     (sessions / "s1/prompt.md").write_text("你好\n", encoding="utf-8")

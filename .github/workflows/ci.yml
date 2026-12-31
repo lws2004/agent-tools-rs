@@ -16,8 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions-rust-lang/setup-rust-toolchain@1fbea72663f6d4c03efaab13560c8a24cfd2a7cc # v1.9.0
-      - name: Install cargo-deny
-        run: brew install cargo-deny
+      - name: Install CI dependencies
+        run: brew install bash bfs bun cargo-deny gnu-sed ugrep
+      - name: Prepare regression fixtures
+        run: |
+          mkdir -p "$HOME/.agents/discipline"
+          cp "$GITHUB_WORKSPACE/docs/ci/global-discipline.md" "$HOME/.agents/discipline/global-discipline.md"
       - name: Check
         run: ./scripts/check.sh
 
@@ -29,4 +33,6 @@ jobs:
         with:
           toolchain: "1.90.0"
           cache: false
+      - name: Install bash
+        run: brew install bash
       - run: cargo test --workspace --locked
