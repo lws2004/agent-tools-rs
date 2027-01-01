@@ -248,6 +248,14 @@ enum Mode {
 }
 
 /// CLI 入口（`atools shim find` / argv0=find）。
+fn require_bfs() -> Result<(), i32> {
+    if exec::which("bfs").is_none() {
+        eprintln!("find shim: 缺少运行依赖 bfs（运行 atools doctor 查看修复提示）");
+        return Err(127);
+    }
+    Ok(())
+}
+
 pub fn run_cli(args: &[String]) -> i32 {
     if args
         .first()
@@ -301,6 +309,10 @@ pub fn run_cli(args: &[String]) -> i32 {
         Some(m) => m,
         None => return usage_error("one of the arguments --command --args --exec is required"),
     };
+    run_mode(mode)
+}
+
+fn run_mode(mode: Mode) -> i32 {
     match mode {
         Mode::Command(cmd) => {
             let rewritten = rewrite_command(&cmd);
@@ -316,10 +328,13 @@ pub fn run_cli(args: &[String]) -> i32 {
             }
             let mut toks: Vec<String> = vec!["find".to_string()];
             toks.extend(raw.iter().cloned());
-            if !should_rewrite(&toks, true, false) || exec::which("bfs").is_none() {
+            if !should_rewrite(&toks, true, false) {
                 let mut argv: Vec<String> = vec![SYS_FIND.to_string()];
                 argv.extend(raw.iter().cloned());
                 exec::execv(SYS_FIND, &argv);
+            }
+            if let Err(code) = require_bfs() {
+                return code;
             }
             gnu_hint(&toks);
             let argv = bfs_args(&toks);

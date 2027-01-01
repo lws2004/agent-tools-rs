@@ -282,6 +282,11 @@ pub fn run_cli(args: &[String]) -> i32 {
             0
         }
         Mode::Exec(tokens) => {
+            // argv0 egrep/fgrep 直接透传原生（兼容层不改写这两个名字）。
+            let argv0_egrep_fgrep = tokens
+                .first()
+                .map(|t| matches!(t.as_str(), "egrep" | "fgrep"))
+                .unwrap_or(false);
             let name = if tokens
                 .first()
                 .map(|t| matches!(t.as_str(), "grep" | "egrep" | "fgrep"))
@@ -291,14 +296,15 @@ pub fn run_cli(args: &[String]) -> i32 {
             } else {
                 "grep".to_string()
             };
-            if tokens.is_empty()
-                || !should_rewrite(&tokens, true, false)
-                || exec::which("ugrep").is_none()
-            {
+            if argv0_egrep_fgrep || tokens.is_empty() || !should_rewrite(&tokens, true, false) {
                 let native = format!("/usr/bin/{}", name);
                 let mut argv: Vec<String> = vec![native.clone()];
                 argv.extend(tokens[1..].iter().cloned());
                 exec::execv(&native, &argv);
+            }
+            if exec::which("ugrep").is_none() {
+                eprintln!("grep shim: 缺少运行依赖 ugrep（运行 atools doctor 查看修复提示）");
+                return 127;
             }
             let argv = ugrep_args(&tokens);
             exec::execvp(&argv[0], &argv);

@@ -109,7 +109,9 @@ pub fn run(args: &[String]) -> i32 {
         Ok(o) => o,
         Err(e) => {
             eprintln!("[ov-recall] ov CLI 调用失败: {}", e);
-            eprintln!("[ov-recall] 先跑 bash <skill-directory>/scripts/ov-check.sh 确认服务在跑。");
+            eprintln!(
+                "[ov-recall] 运行 atools doctor 查看依赖修复提示，或运行 ovm check 确认服务在跑。"
+            );
             return 1;
         }
     };

@@ -27,5 +27,9 @@ pub fn resolve() -> String {
             }
         }
     }
+    if at_core::exec::which("ov").is_some() {
+        return "ov".to_string();
+    }
+    eprintln!("ovm: 缺少运行依赖 ov（OpenViking CLI）：运行 atools doctor 查看修复提示");
     "ov".to_string()
 }

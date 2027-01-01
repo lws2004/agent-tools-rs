@@ -82,6 +82,7 @@ atools --version
 首次验证：
 
 ```sh
+atools doctor          # 按入口自检运行依赖并给出修复提示
 atools --help
 atools shim find -h
 atools fh hook ctx-route --check 'find . -name "*.rs"'
@@ -91,24 +92,25 @@ atools fh hook ctx-route --check 'find . -name "*.rs"'
 
 ## 运行依赖
 
-`atools` 本身是静态链接的单一二进制，但**部分入口依赖本机外部工具或宿主服务**，未满足时会报错或回退；安装前先按入口核对：
-
-| 入口 | 必需依赖 | 缺失或异常时的表现 |
-| --- | --- | --- |
-| `atools shim find` / `grep`、`find` / `grep` / `egrep` / `fgrep` argv0 入口 | `bfs`、`ugrep` 在 `PATH` 中可用；`bfs` 需支持 `-regextype findutils-default` | 能改写的命令会调用 `bfs` / `ugrep` 失败；无法改写的语法自动透传 `/usr/bin/find`、`/usr/bin/grep` |
-| `atools runtime bun / native` | shim 目录可写（默认 `$HOME/.local/bin`，可用 `BUN_SHIM_DIR` / `NATIVE_SHIM_DIR` 覆盖）；`bun` 入口需本机已装 `bun`，`native` 入口需目标原生二进制在 `PATH` 中 | `add` 无法写目录或找不到入口时报错；`check` 报告 shim 目录被 `~/.bun/bin` 遮蔽，需调整 `PATH` 顺序 |
-| `atools lang` | 无外部依赖（stdin JSON → stdout JSON） | — |
-| `ovm` / `atools ovm` | OpenViking 服务（默认 `http://127.0.0.1:1933`，可用 `OV_ENDPOINT` 覆盖）与 `ov` 二进制（自动探测 wheel 自带 Rust 二进制，可用 `OV_BIN` 指定，找不到时回退 `PATH` 中的 `ov`） | 服务未启动或 `ov` 缺失时热路径报错；`ovm check` 做环境探测，`recall` 失败时提示先跑检查脚本 |
-| Freehand hook（`atools fh hook …`、`atools fh govern`） | `~/.freehand/config.json` 与 `~/.freehand/context-mode/`（策略 `route.json`、会话与输出台账）；`rtk-shell` 需 `FREEHAND_SESSION` 环境 | 读不到配置/策略时按默认行为处理或跳过；`rtk-shell` 在未设置 `FREEHAND_SESSION` 时不会加载 |
-| `fhctx` / `atools fh ctx` | **仅 Freehand 环境可用**：context-mode 常驻桥（`~/.freehand/context-mode/bridge.mjs` + Unix socket）、MCP hub 配置（`~/.config/magpie/library.json`、`~/.freehand/config.json`）、wrapper（`~/.freehand/skills/context-mode/scripts/wrapper`）与 `bun`；目标文件需在 context-mode 工作区内 | 桥未启动或 server 未配置时退出 `2`（MCP 调用失败）并提示「不要反复重试 ctx_*，改用有界原生命令」；输出未超阈值时退出 `3`（引擎未替换），调用方回退截断；路径在工作区外时提示先复制到当前工作区 |
-
-快速自检：
+`atools` 本身是静态链接的单一二进制，但部分入口依赖本机外部工具或宿主服务。安装后直接运行自检，按入口给出就绪状态与修复提示：
 
 ```sh
-bfs --version && ugrep --version   # shim 依赖
-ovm check                         # OpenViking 服务与依赖（需要 ovm）
-fhctx selftest                    # fhctx 输出封装自检（需要 Freehand context-mode）
+atools doctor          # 可读诊断
+atools doctor --json   # 机器可读诊断（ok / missing / checks）
 ```
+
+`doctor` 覆盖 `bfs`、`ugrep`、runtime shim 目录、`bun`、`ov` / OpenViking 服务，以及 Freehand 的 context-mode 配置、wrapper、常驻桥 socket 与 `freehand` CLI；`MISS` 表示必需依赖缺失（退出码 `1`），`SKIP` 表示可选依赖仅在对应入口需要。各命令在直接调用且缺依赖时也会立即报告并指向 `atools doctor`。
+
+### 按入口的边界说明
+
+| 入口 | 依赖与行为边界 |
+| --- | --- |
+| `atools shim find` / `grep`、`find` / `grep` / `egrep` / `fgrep` argv0 入口 | 可改写的命令需要 `bfs`、`ugrep` 在 `PATH` 中可用（`bfs` 需支持 `-regextype findutils-default`）；缺失时直接报缺少运行依赖并退出 `127`。不可改写的语法透传 `/usr/bin/find`、`/usr/bin/grep` |
+| `atools runtime bun / native` | shim 目录需可写（默认 `$HOME/.local/bin`，可用 `BUN_SHIM_DIR` / `NATIVE_SHIM_DIR` 覆盖）；`bun` 入口需本机已装 `bun`，`native` 入口需目标原生二进制在 `PATH` 中；`check` 可检 PATH 顺序是否被 `~/.bun/bin` 遮蔽 |
+| `atools lang` | 无外部依赖（stdin JSON → stdout JSON） |
+| `ovm` / `atools ovm` | 热路径需要 OpenViking 服务（默认 `http://127.0.0.1:1933`，`OV_ENDPOINT` 可覆盖）与 `ov` 二进制（自动探测 wheel 自带 Rust 二进制，`OV_BIN` 可指定）；缺失时报错并指向 `atools doctor` / `ovm check`；`check` / `read` / `cli` 透传 `ov` CLI |
+| Freehand hook（`atools fh hook …`、`atools fh govern`） | 仅 Freehand 环境可用，依赖 `~/.freehand/config.json` 与 `~/.freehand/context-mode/`（策略 `route.json`、会话与输出台账）；`rtk-shell` 需 `FREEHAND_SESSION` 环境 |
+| `fhctx` / `atools fh ctx` | **仅 Freehand 环境可用**：context-mode 常驻桥（`~/.freehand/context-mode/bridge.mjs` + Unix socket）、MCP hub 配置（`~/.config/magpie/library.json`、`~/.freehand/config.json`）、wrapper（`~/.freehand/skills/context-mode/scripts/wrapper`）与 `bun`；目标文件需在 context-mode 工作区内。桥未启动或 server 未配置时退出 `2`（MCP 调用失败）并提示「不要反复重试 ctx_*，改用有界原生命令」；输出未超阈值时退出 `3`（引擎未替换），调用方回退截断；路径在工作区外时提示先复制到当前工作区 |
 
 ## 按场景使用
 

@@ -8,9 +8,12 @@
 //!   atools fh hook pre-bash|post-bash|lang|output-ledger|ctx-route|ctx-govern|rtk-shell [args...]
 //!   atools fh govern <summary|compact|cycle|digest|verify> [args...]
 //!   atools fh ctx <命令> [args...]
+//!   atools doctor [--json]       # 检查各入口运行依赖
 //!   atools -h | --help | --version
 //!
 //! argv0 分发: 以 find/grep/egrep/fgrep 命名调用时等价 `atools shim <同名>` 的 --exec 模式。
+
+mod doctor;
 
 use at_core::pathutil;
 use ovm::ovbin;
@@ -163,6 +166,7 @@ usage: atools <group> <command> [args...]
                            共享语言漂移判定（读 stdin JSON）
   ovm <recall|fts|remember|write|replace|check|read|cli> [args...]
                            OpenViking 记忆入口（与 atools 硬链、argv0 直分发）
+  doctor [--json]          按入口自检运行依赖并给出修复提示
 
 Freehand 专用入口（~/.freehand 会话/配置/MCP）:
   fh hook pre-bash          pre_bash 入口（ctx-route，一次进程）
@@ -219,6 +223,7 @@ fn dispatch(rest: &[String]) -> i32 {
         }
         Some("shim") => dispatch_shim(rest),
         Some("runtime") => runtime_shim::run(&rest[1..]),
+        Some("doctor") => doctor::run(&rest[1..]),
         Some("lang") => dispatch_lang(rest),
         Some("ovm") => dispatch_ovm(&rest[1..]),
         Some(FH) => dispatch_fh(rest),
