@@ -4,19 +4,21 @@
 [![Release](https://github.com/lws2004/agent-tools-rs/actions/workflows/release.yml/badge.svg)](https://github.com/lws2004/agent-tools-rs/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**用单个 Rust 二进制，把 AI agent 的命令行兼容层、运行时与上下文治理收敛到一处。**
+## 一句话简介
+
+用单个 Rust 二进制，把 AI agent 的命令行兼容层、运行时与上下文治理收敛到一处。
 
 不同 agent 各自包一层 Python/shell 脚本，既慢又难维护。`agent-tools-rs` 把跨 agent 共享的能力做成纯 Rust 实现，对外只暴露 `atools`（以及 `fhctx`、`ovm` 硬链和 `find`/`grep`/`egrep`/`fgrep` argv0 入口）；无宿主耦合的判定逻辑还可作为 Rust crate 或 wasm 直接复用。
 
 **没有这一层时**：每个 agent 各写一套 find/grep 兼容脚本、运行时 shim 和上下文治理逻辑，判定口径靠人肉同步；`dsh` 在每轮 `agent/pre-step` 起子进程做判定，慢且状态归属错位。接入 `atools` 后，这些能力只维护一份实现，Rust 宿主直接调 crate、JS 宿主同步内嵌 wasm、shell 走 argv0 入口，各自拿到对应形态的低开销能力。
 
-**各接入方获得什么**
+## 各接入方获得什么
 
 | 接入方 | 接入方式 | 对比收益（迁移当时实测，见下方各节） |
 | --- | --- | --- |
 | 通用 shell / CLI | PATH 前置 `find` / `grep` / `egrep` / `fgrep` shim，或 `atools shim …` | find shim 45.6ms → 5.6ms（8.1x）、grep shim 44.5ms → 5.4ms（8.2x）；`-delete` 退出码归一化、BSD/GNU 差异透传原生 |
-| 使用 bun / native 入口的项目 | `atools runtime bun|native add/list/check/remove` | `runtime bun list` 7520ms → 6.0ms（1250x）、`check` 15.0ms → 4.0ms（3.8x）；零改源码、删除即回滚 |
-| 任意 agent（Rust 或 JSON 管道） | `atools lang evaluate|step|stats`（stdin JSON → stdout JSON） | 纯函数判定、无宿主耦合，与 Freehand 共用同一套阈值和连续漂移升级策略（口径单源） |
+| 使用 bun / native 入口的项目 | `atools runtime bun / native add / list / check / remove` | `runtime bun list` 7520ms → 6.0ms（1250x）、`check` 15.0ms → 4.0ms（3.8x）；零改源码、删除即回滚 |
+| 任意 agent（Rust 或 JSON 管道） | `atools lang evaluate / step / stats`（stdin JSON → stdout JSON） | 纯函数判定、无宿主耦合，与 Freehand 共用同一套阈值和连续漂移升级策略（口径单源） |
 | OpenViking 用户 / agent | `ovm` 硬链入口（热路径 Rust 实现，其余透传 `ov` CLI） | 热路径无 Python 解释器启动开销；统一 `recall` / `fts` / `remember` / `write` / `replace` 输出形态与退出码 |
 | Freehand | `atools fh hook …`、`atools fh govern`、`fhctx` 硬链 | hook lang 70.7ms → 16.4ms（4.3x）、ctx-route 62.4ms → 12.8ms（4.9x）、govern 159.9ms → 11.8ms（13.6x）、fhctx exec 237ms → 79.9ms（3.0x）；实际 stdin hook 约 3.8ms |
 | dsh（Cordis 插件） | `ctx-govern-core` 编译为 wasm 内嵌 + `js/ctx-govern-host/` 共享 JS 适配层 | 每轮判定 3.45ms 子进程 → 约 33µs 同步调用（选区约 27µs）、产物 211KB；阈值/选区/落盘回取与 Rust 内核逐键一致 |
@@ -151,11 +153,11 @@ ovm cli search "关键词"
 | --- | --- |
 | `atools fh hook pre-bash` / `post-bash` | 配置中的合并 hook：pre 从 stdin 读 JSON 事件，判定是否应改走 `⟦CTX⟧`（exit 2 拦截）；post 记录输出台账，始终 exit 0 |
 | `atools fh hook ctx-route [--check COMMAND]` | 命令路由内核，供诊断与回归；`--check` 打印 `ALLOW` / `BLOCK` |
-| `atools fh hook lang [--clean \| --check]` | 思考漂移兜底 hook；`--check` 只读检查旧注入残留 |
+| `atools fh hook lang [--clean / --check]` | 思考漂移兜底 hook；`--check` 只读检查旧注入残留 |
 | `atools fh hook output-ledger` | post_bash 输出字节与失败摘要记录 |
 | `atools fh hook rtk-shell` | 输出 rtk 改写 shell function，供 `eval "$(atools fh hook rtk-shell)"` 加载 |
 | `atools fh hook ctx-govern [--apply]` | post_turn 上下文治理 hook，默认 dry-run |
-| `atools fh govern <summary\|compact\|cycle\|digest\|verify>` | 手动治理诊断与应急，默认不写回，`--apply` 才会修改 `transcript.json` |
+| `atools fh govern <summary / compact / cycle / digest / verify>` | 手动治理诊断与应急，默认不写回，`--apply` 才会修改 `transcript.json` |
 | `atools fh ctx <命令>` / `fhctx <命令>` | context-mode 前端，经本地桥取数；`fhctx -h` 列出 `exec` / `file` / `cache` / `batch` / `index` / `search` / `auto` 等命令与示例 |
 
 **接入价值（Freehand 实测对比）**：迁移当时中位耗时 hook ctx-route 62.4ms → 12.8ms（4.9x）、govern（464KB 会话 dry-run）159.9ms → 11.8ms（13.6x）、hook rtk-shell（生成）3.9ms（会话启动一次）、fhctx exec（含 MCP 往返）237ms → 79.9ms（3.0x）；实际 hook 入口 stdin 模式约 3.8ms，接近进程启动下限。上下文治理的自动写回只由 `post_turn --apply` 负责，模型不要手工编辑 `transcript.json`。退出码与参数见各子命令 `-h`；hook 接线与退役入口见 [ADR 0044](docs/adr/0044-freehand-auto-context-mode.md)、[ADR 0036](docs/adr/0036-fh-command-namespace.md)。
