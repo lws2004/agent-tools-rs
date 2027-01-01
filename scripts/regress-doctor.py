@@ -26,6 +26,9 @@ def main():
     if rc != 0 or "atools doctor" not in out:
         fails.append(("help", rc, out))
 
+    rc, out, _ = run()
+    if rc != 0 or "按入口依赖状态" not in out or "结论:" not in out:
+        fails.append(("report", rc, out))
     rc, out, _ = run("--json")
     try:
         data = json.loads(out)
@@ -38,7 +41,7 @@ def main():
         names = [c["name"] for c in data["checks"]]
         for want in (
             "shim: bfs", "shim: ugrep", "runtime: shim 目录",
-            "ovm: ov", "fhctx: 配置", "fhctx: 常驻桥 socket",
+            "ovm: ov", "fhctx: 配置", "fhctx: 常驻桥",
         ):
             if want not in names:
                 fails.append(("missing check", want))

@@ -1,6 +1,5 @@
 //! `atools doctor`：按入口自检运行依赖，给出可直接执行的修复提示。
 
-use sha2::Digest;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -75,137 +74,31 @@ fn check_cmd(
 
 fn check_socket(
     name: &str,
-    socket: &Option<PathBuf>,
+    ok: bool,
     required: bool,
     fix: &str,
     rows: &mut Vec<(String, bool, bool, String)>,
 ) {
-    let ok = socket.as_ref().is_some_and(|s| s.is_file() || s.exists());
     rows.push((name.into(), required, ok, fix.into()));
 }
 
-/// 与 fhctx::transport::direct_socket 相同的 socket 路径派生（不依赖 fhctx 私有 API）。
-fn fhctx_socket() -> Option<PathBuf> {
+/// context-mode 常驻桥：优先匹配 ~/.freehand/mcp/context-mode-*.sock，
+/// 否则看 wrapper info 能否返回 hubServer（按需启动的桥无 socket 文件）。
+fn fhctx_bridge_ready() -> bool {
     let home = at_core::pathutil::home_dir();
-    let cfg = env::var_os("FREEHAND_CONFIG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".freehand/config.json"));
-    let all: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&cfg).ok()?).ok()?;
-    for (hub, spec) in all.get("mcp_servers")?.as_object()? {
-        if spec.get("persistent") != Some(&serde_json::json!(true)) || spec.get("url").is_some() {
-            continue;
-        }
-        let env_spec = spec.get("env").and_then(serde_json::Value::as_object);
-        let mut payload = serde_json::Map::new();
-        payload.insert(
-            "args".into(),
-            spec.get("args").cloned().unwrap_or(serde_json::Value::Null),
-        );
-        payload.insert(
-            "command".into(),
-            spec.get("command")
-                .cloned()
-                .unwrap_or(serde_json::Value::Null),
-        );
-        payload.insert(
-            "cwd".into(),
-            spec.get("cwd").cloned().unwrap_or(serde_json::Value::Null),
-        );
-        let mut expanded = serde_json::Map::new();
-        if let Some(env_spec) = env_spec {
-            let mut sorted: Vec<_> = env_spec.iter().collect();
-            sorted.sort_by(|a, b| a.0.cmp(b.0));
-            for (k, v) in sorted {
-                expanded.insert(k.clone(), expand_env_value(v));
-            }
-        }
-        payload.insert("env".into(), serde_json::Value::Object(expanded));
-        let mut text = String::new();
-        append_py_json(&serde_json::Value::Object(payload), &mut text);
-        let sig = sha2::Sha256::digest(text.as_bytes());
-        let sig: String = sig.iter().take(6).map(|b| format!("{b:02x}")).collect();
-        let short: String = hub
-            .chars()
-            .take(20)
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || "_.-".contains(c) {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect();
-        let path = home
-            .join(".freehand/mcp")
-            .join(format!("{short}-{sig}.sock"));
-        if path.exists() || path.is_file() {
-            return Some(path);
+    if let Ok(entries) = std::fs::read_dir(home.join(".freehand/mcp")) {
+        if entries.flatten().any(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.starts_with("context-mode-") && name.ends_with(".sock") && e.path().exists()
+        }) {
+            return true;
         }
     }
-    None
-}
-
-fn expand_env_value(v: &serde_json::Value) -> serde_json::Value {
-    let serde_json::Value::String(s) = v else {
-        return v.clone();
-    };
-    let bytes = s.as_bytes();
-    let mut out = String::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        if let Some(end) = env_ref_end(s, i) {
-            out.push_str(&env::var(&s[i + 2..end]).unwrap_or_default());
-            i = end + 1;
-        } else {
-            out.push(s[i..].chars().next().unwrap_or('$'));
-            i += 1;
-        }
-    }
-    serde_json::Value::String(out)
-}
-
-fn env_ref_end(s: &str, i: usize) -> Option<usize> {
-    if s.as_bytes().get(i) != Some(&b'$') || s.as_bytes().get(i + 1) != Some(&b'{') {
-        return None;
-    }
-    let end = i + 2 + s[i + 2..].find('}')?;
-    let name = &s[i + 2..end];
-    if name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
-        Some(end)
-    } else {
-        None
-    }
-}
-
-fn append_py_json(v: &serde_json::Value, out: &mut String) {
-    match v {
-        serde_json::Value::Null => out.push_str("null"),
-        serde_json::Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        serde_json::Value::Number(n) => out.push_str(&n.to_string()),
-        serde_json::Value::String(s) => out.push_str(&serde_json::to_string(s).unwrap_or_default()),
-        serde_json::Value::Array(a) => {
-            out.push('[');
-            for (i, item) in a.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                append_py_json(item, out);
-            }
-            out.push(']');
-        }
-        serde_json::Value::Object(m) => {
-            out.push('{');
-            for (i, (k, val)) in m.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                out.push_str(&serde_json::to_string(k).unwrap_or_default());
-                out.push_str(": ");
-                append_py_json(val, out);
-            }
-            out.push('}');
-        }
-    }
+    let wrapper = home.join(".freehand/skills/context-mode/scripts/wrapper");
+    Command::new(wrapper)
+        .arg("info")
+        .output()
+        .is_ok_and(|o| o.status.success())
 }
 
 fn collect_checks(rows: &mut Vec<(String, bool, bool, String)>) {
@@ -284,8 +177,8 @@ fn collect_checks(rows: &mut Vec<(String, bool, bool, String)>) {
         rows,
     );
     check_socket(
-        "fhctx: 常驻桥 socket",
-        &fhctx_socket(),
+        "fhctx: 常驻桥",
+        fhctx_bridge_ready(),
         false,
         "启动 Freehand context-mode 常驻桥，或用 freehand mcp call 回退",
         rows,
@@ -331,29 +224,42 @@ pub fn run(args: &[String]) -> i32 {
             serde_json::json!({"ok": missing == 0, "missing": missing, "checks": items})
         );
     } else {
-        println!("atools doctor:");
-        for (name, required, ok, fix) in &rows {
-            let tag = if *ok {
-                "OK"
-            } else if *required {
-                "MISS"
-            } else {
-                "SKIP"
-            };
-            println!("  {tag:4} {name}");
-            if !ok {
-                println!("       fix: {fix}");
-            }
-        }
-        if missing == 0 {
-            println!("必需依赖就绪（SKIP 项仅在对应入口需要）");
-        } else {
-            println!("缺失 {missing} 项必需依赖");
-        }
+        print_report(&rows, missing);
     }
     if missing == 0 {
         0
     } else {
         1
+    }
+}
+
+fn print_report(rows: &[(String, bool, bool, String)], missing: usize) {
+    println!("atools doctor — 按入口依赖状态");
+    let mut group = "";
+    for (name, _, ok, fix) in rows {
+        let prefix = name.split(':').next().unwrap_or(name);
+        if prefix != group {
+            group = prefix;
+            println!("\n{group}:");
+        }
+        let status = if *ok { "就绪" } else { "缺失" };
+        println!("  {status}  {}", &name[prefix.len() + 2..]);
+        if !ok {
+            println!("       fix: {fix}");
+        }
+    }
+    println!();
+    let optional_missing = rows
+        .iter()
+        .filter(|(_, required, ok, _)| !required && !ok)
+        .count();
+    if missing == 0 {
+        if optional_missing == 0 {
+            println!("结论: 所有入口依赖就绪。");
+        } else {
+            println!("结论: 共享入口依赖就绪；另有 {optional_missing} 项可选/宿主依赖缺失，仅影响对应入口（上方 fix 为修复提示）。");
+        }
+    } else {
+        println!("结论: 缺失 {missing} 项共享入口必需依赖，按上方 fix 修复后重试。");
     }
 }

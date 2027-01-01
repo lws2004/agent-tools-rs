@@ -47,7 +47,6 @@ dependencies = [
  "ovm",
  "runtime-shim",
  "serde_json",
- "sha2",
 ]
 
 [[package]]
