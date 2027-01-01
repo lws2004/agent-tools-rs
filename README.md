@@ -4,7 +4,16 @@
 [![Release](https://github.com/lws2004/agent-tools-rs/actions/workflows/release.yml/badge.svg)](https://github.com/lws2004/agent-tools-rs/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-跨 agent 共享的 Rust shim / hook 工具集，对外只有一个二进制入口 `atools`，另有 `fhctx`、`ovm` 两个硬链别名与 `find`/`grep`/`egrep`/`fgrep` 四个 argv0 入口。
+**用单个 Rust 二进制，把 AI agent 的命令行兼容层、运行时与上下文治理收敛到一处。**
+
+不同 agent 各自包一层 Python/shell 脚本，既慢又难维护。`agent-tools-rs` 把跨 agent 共享的能力做成纯 Rust 实现，对外只暴露 `atools`（以及 `fhctx`、`ovm` 硬链和 `find`/`grep`/`egrep`/`fgrep` argv0 入口）；无宿主耦合的判定逻辑还可作为 Rust crate 或 wasm 直接复用。
+
+**为什么值得用**
+
+- **一个入口，多处复用**：`atools` 统一分发 shim、runtime、语言判定、记忆入口与 Freehand hook；`crates/shared/` 不含任何 agent 路径或协议，可独立依赖，也可编译为 wasm 内嵌到 JS 宿主。
+- **快在热路径**：`find` / `grep` 兼容层改写后直 exec `bfs` / `ugrep`，hook 入口实测约 3.8ms（接近进程启动下限），`runtime bun list` 从 7520ms 降至 6.0ms（历史实测，见 [CHANGELOG.md](CHANGELOG.md)）。
+- **行为可回归**：`scripts/regress-*.py` 以固定期望值与快照锁定契约，不依赖已退役的原版实现；`./scripts/check.sh` 一次覆盖 fmt / clippy / test / doc / 安全审计 / wasm 产物 / 行为回归。
+- **零外部运行时**：release 二进制约 5.5MB，除 `bfs` / `ugrep` 等成熟外部工具外热路径无子进程调用；MIT 许可、平台发布包自带 `.sha256` 校验，固定 Rust 工具链、依赖审计通过。
 
 ## 目录
 
@@ -13,12 +22,6 @@
 - [共享 crate（Rust 库边界）](#共享-craterust-库边界)
 - [开发](#开发)
 - [获取帮助与贡献](#获取帮助与贡献)
-
-- 仓库：<https://github.com/lws2004/agent-tools-rs>
-- 许可：MIT（见 [LICENSE](LICENSE)）
-- 版本：见 [`Cargo.toml`](Cargo.toml) 的 `[workspace.package].version` 或 `atools --version`
-- 平台：macOS（arm64 / x64）；发布包同时提供 Linux x64 / arm64（见 [ADR 0043](docs/adr/0043-platform-release-assets.md)）
-- Rust 工具链由 `rust-toolchain.toml` 固定，MSRV 见 `Cargo.toml` 的 `rust-version`
 
 ## 快速开始
 
@@ -148,6 +151,8 @@ python3 scripts/regress-*.py       # 不依赖原版实现的行为回归（可�
 
 ## 获取帮助与贡献
 
+- 仓库：<https://github.com/lws2004/agent-tools-rs>；许可：MIT（[LICENSE](LICENSE)）
+- 版本：`atools --version` 或 [`Cargo.toml`](Cargo.toml) 的 `[workspace.package].version`；平台：macOS arm64 / x64，发布包另提供 Linux x64 / arm64（见 [ADR 0043](docs/adr/0043-platform-release-assets.md)）；工具链与 MSRV 见 `rust-toolchain.toml` 与 `Cargo.toml`
 - 命令用法与退出码：`atools --help` 及各子命令 `-h`；文档与代码问题可提 [Issue](https://github.com/lws2004/agent-tools-rs/issues)
 - 贡献流程与本地门禁：[CONTRIBUTING.md](CONTRIBUTING.md)、[PR 模板](.github/pull_request_template.md)
 - 安全漏洞：不要开公开 issue，按 [SECURITY.md](SECURITY.md) 走私密漏洞报告
