@@ -65,9 +65,20 @@ atools fh hook ctx-route --check 'find . -name "*.rs"'
 
 **接入价值（通用 shell / CLI）**：不用改造调用方脚本或 agent 命令拼装，即可让 `find` / `grep` 热路径走 `bfs` / `ugrep`，同时保留 GNU/BSD 差异的原生透传兜底；`--command` / `--args` 供 dsh 委托层改写整条命令。
 
-把 `find` / `grep` / `egrep` / `fgrep` 作为 PATH 前置 shim 安装时，命令直接按原习惯使用；无模式旗标等价于 `--exec`，无法改写的语法（如原生 `--help`、BSD/GNU 语义差异）自动透传原生命令。
+**安装为 PATH 前置 shim**：给 `atools` 建四个硬链（或副本），命名为 `find` / `grep` / `egrep` / `fgrep`，放到单独的目录（如 `~/.local/bin/shims`）并把该目录放在 `PATH` 中、`/usr/bin` 之前。调用时按 argv0 名称自动进入 `--exec` 模式，原命令习惯不变：
 
-手动调用或供其他工具改写整条命令时：
+```sh
+mkdir -p ~/.local/bin/shims
+for n in find grep egrep fgrep; do ln -f ~/.local/bin/atools ~/.local/bin/shims/$n; done
+export PATH="$HOME/.local/bin/shims:$PATH"   # 写入 ~/.bash_profile / ~/.zshrc 持久化
+
+find . -maxdepth 1 -name '*.rs'   # 实际走 bfs
+grep -n 'TODO' src/               # 实际走 ugrep
+```
+
+依赖 `bfs` 与 `ugrep` 在 PATH 中可用；无法改写的语法（如原生 `--help`、BSD/GNU 语义差异）自动透传 `/usr/bin/find`、`/usr/bin/grep`。**卸载**：删掉 `~/.local/bin/shims` 并从 `PATH` 移除该目录即可，不改动系统原生命令。
+
+不想改 PATH，也可以显式调用或供其他工具改写整条命令：
 
 ```sh
 atools shim find --exec . -name '*.rs' -delete   # 直接 exec bfs；-delete 由进程内归一化退出码
