@@ -12,7 +12,7 @@
 
 ## 收益一：速度
 
-热路径收进单个 Rust 二进制（LTO thin + strip + panic=abort，release 约 4.3MB），JS 宿主通过 wasm 同步内嵌判定内核，无解释器启动与子进程开销。
+热路径收进单个 Rust 二进制（LTO thin + strip + panic=abort，release 约 4.3MB），JS 宿主通过 wasm 同步内嵌判定内核。下面给出当前实现在 macOS arm64 上的实测耗时；与「不接这一层」或直接调用底层工具的取舍见各场景节。
 
 | 场景 | 实测耗时 |
 | --- | --- |
@@ -45,7 +45,7 @@
 
 | 接入方 | 接入方式 | 主要收益 |
 | --- | --- | --- |
-| 通用 shell / CLI | PATH 前置 `find` / `grep` / `egrep` / `fgrep` shim，或 `atools shim …` | find shim 5.6ms、grep shim 5.4ms；命令习惯不变、透传兜底 |
+| 通用 shell / CLI | PATH 前置 `find` / `grep` / `egrep` / `fgrep` shim，或 `atools shim …` | 相对原生 BSD 补齐 GNU 语义、PCRE2、布尔检索与忽略规则；find shim 5.6ms、grep shim 5.4ms |
 | 使用 bun / native 入口的项目 | `atools runtime bun / native add / list / check / remove` | `bun list` 6.0ms、`bun check` 4.0ms；零改源码、删除即回滚 |
 | 任意 agent（Rust 或 JSON 管道） | `atools lang evaluate / step / stats`（stdin JSON → stdout JSON） | 纯函数、无宿主耦合，阈值与升级节奏统一 |
 | OpenViking 用户 / agent | `ovm` 硬链入口（热路径 Rust 实现，其余透传 `ov` CLI） | 热路径无解释器开销，输出形态与退出码统一 |
@@ -159,7 +159,7 @@ atools shim fgrep --exec 'literal' src/          # 等价于 ugrep -F
 
 ### 2. 运行时 shim：bun / native
 
-**接入价值（bun / native 入口项目）**：零改源码即可让 `bun` 执行入口脚本，shim 带 `# bun-shim:` / `# native-shim:` 标记，删除即回滚；`check` 提前发现 PATH 顺序被 `~/.bun/bin` 遮蔽的问题。
+**为什么用 runtime shim**：不改入口脚本源码、不改 `package.json` 的 `bin` 指向，也不用复制包装脚本到项目里；在 `PATH` 前置目录放一个带 `# bun-shim:` / `# native-shim:` 标记的可执行文件即可让 `bun` 执行入口 JS，或让原生二进制绕过 node/bun 包装器。删除 shim 即回滚；`check` 提前发现 PATH 被 `~/.bun/bin` 遮蔽。
 
 ```sh
 atools runtime bun add <name> <entry.js>
@@ -168,11 +168,11 @@ atools runtime bun check
 atools runtime native remove <name>
 ```
 
-管理 PATH 前置的脚本 shim（`# bun-shim:` / `# native-shim:` 标记），用于让 `bun` 执行入口脚本时零改源码；删除 shim 即回滚。shim 目录可用 `BUN_SHIM_DIR` / `NATIVE_SHIM_DIR` 覆盖（默认 `$HOME/.local/bin`）。实测：`runtime bun list` 6.0ms（单次目录遍历 + 只读文件头 3 行、无子进程），`runtime bun check` 4.0ms。
+管理 PATH 前置的脚本 shim（`# bun-shim:` / `# native-shim:` 标记），用于让 `bun` 执行入口脚本时零改源码；删除 shim 即回滚。shim 目录可用 `BUN_SHIM_DIR` / `NATIVE_SHIM_DIR` 覆盖（默认 `$HOME/.local/bin`）。`runtime bun list` 6.0ms（单次目录遍历 + 只读文件头 3 行、无子进程），`runtime bun check` 4.0ms。
 
 ### 3. 语言漂移判定（跨 agent 共享）
 
-**接入价值（任意 agent / Rust 宿主）**：把「中文思考里混入过多英文术语」的判定与连续漂移提醒升级收敛为一份纯函数，stdin/stdout JSON 契约让任何语言都能接入，宿主不必各自维护阈值与文案。
+**为什么用 `atools lang`**：「中文思考里混入过多英文术语」的阈值判定与连续漂移升级策略做成一份纯函数，stdin/stdout JSON 契约让任何语言都能接入；相比在每个 agent 的 prompt/hook 里各写一份正则与提醒文案，阈值与升级节奏只有一处口径，宿主只需做协议对接。
 
 ```sh
 echo '{"text":"..."}' | atools lang evaluate
@@ -184,7 +184,7 @@ echo '{"text":"..."}' | atools lang stats
 
 ### 4. OpenViking 记忆入口
 
-**接入价值（OpenViking 用户 / agent）**：`recall` / `fts` / `remember` / `write` / `replace` 热路径由 Rust 实现，输出形态与退出码逐条对齐原脚本，避免每次记忆读写都起 Python 解释器；`check` / `read` / `cli` 透传 `ov` CLI，不重写服务端协议。
+**为什么用 `ovm`**：`recall` / `fts` / `remember` / `write` / `replace` 走 Rust 实现并直连本机 OpenViking 服务（`ovm recall` 调用 wheel 自带 `ov` 二进制、`ovm fts` 并发服务端 grep），不经过 Python 启动器；`check` / `read` / `cli` 透传 `ov` CLI，不重写服务端协议。
 
 `ovm` 是 `atools ovm` 的硬链别名，热路径（`recall` / `fts` / `remember` / `write` / `replace`）由 Rust 实现，其余子命令透传 `ov` CLI：
 
@@ -199,13 +199,13 @@ ovm read <viking://uri>
 ovm cli search "关键词"
 ```
 
-`ovm -h` 列出每个子命令的参数与退出码；`check` 由本机 OpenViking 检查脚本承担。热路径从原 Python 实现迁到 Rust，省去解释器启动开销并统一退出码；实现边界见 [ADR 0014](docs/adr/0014-ovm-rust.md)。
+`ovm -h` 列出每个子命令的参数与退出码；`check` 由本机 OpenViking 检查脚本承担。实现边界见 [ADR 0014](docs/adr/0014-ovm-rust.md)。
 
 ### 5. Freehand、dsh、pi 与 Rust 宿主
 
 **接入价值（Freehand）**：会话/配置/MCP 桥接一次进程完成——命令路由、输出台账、思考漂移兜底、rtk shell 改写、上下文治理自动写回；诊断命令默认只读，`post_turn --apply` 是唯一自动写回点。
 
-**接入价值（dsh / pi）**：`ctx-govern-core` 既可由 Rust 宿主直接调用，也编译为 wasm（`211KB`，Node 同步 `decide` 约 `33µs`/次）内嵌到 dsh 插件与 pi 扩展，避免每轮 `agent/pre-step` 起子进程（`3.45ms`）；`js/ctx-govern-host/` 把 wasm 封装、大输出落盘/回取、配置与状态适配做成单一 JS 源，两个宿主只留薄壳。详见 [ADR 0038](docs/adr/0038-ctx-govern-shared-core.md)、[ADR 0041](docs/adr/0041-ctx-govern-host-shared-js.md)。
+**为什么用 wasm 内嵌（dsh / pi）**：每轮 `agent/pre-step` 都要判定一次，若起子进程调用外部 CLI（实测 `3.45ms/次`）会把整条链路放大一个数量级；`ctx-govern-core` 编译为 `211KB` wasm 由 Node 同步调用（`decide` 约 `33µs`/次、选区约 `27µs`/次），且判定需读写会话级可变状态，进程内调用不会让状态归属错位；wasm trap 只影响本次调用，不会带崩宿主。`js/ctx-govern-host/` 把 wasm 封装、大输出落盘/回取、配置与状态适配做成单一 JS 源，两个宿主只留薄壳。详见 [ADR 0038](docs/adr/0038-ctx-govern-shared-core.md)、[ADR 0041](docs/adr/0041-ctx-govern-host-shared-js.md)。
 
 **接入价值（Rust 宿主 / 其他 agent）**：`crates/shared/` 不含任何 agent 路径或协议，可直接依赖 `shell-compat`、find-to-bfs、grep-to-ugrep、lang-eval、runtime-shim、ovm 与 ctx-govern-core，依赖方向单向可控（见下一节）。
 
