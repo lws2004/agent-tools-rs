@@ -61,6 +61,7 @@
 - [按场景使用](#按场景使用)
 - [共享 crate（Rust 库边界）](#共享-craterust-库边界)
 - [开发](#开发)
+- [相关生态](#相关生态)
 - [获取帮助与贡献](#获取帮助与贡献)
 
 ## 快速开始
@@ -251,6 +252,19 @@ python3 scripts/regress-*.py       # 行为回归（可用 --rust-bin 指定二�
 ```
 
 提交前门禁、版本与发布流程、回归用例约定见 [CONTRIBUTING.md](CONTRIBUTING.md)；架构决策索引见 [docs/adr/README.md](docs/adr/README.md)；变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 相关生态
+
+`atools` 服务于多个 agent 宿主与外部工具，下面列出可直接对照的官方仓库：
+
+- 宿主：
+  - [FreeHand](https://github.com/lws2004/FreeHand) — `fhctx` / `atools fh hook …` 的宿主；上下文治理与输出策略见 [ADR 0044](docs/adr/0044-freehand-auto-context-mode.md)
+  - [DeepSeek Harness (dsh)](https://github.com/deepseek-ai/deepseek-harness) — `dsh-plugin` 插件体系通过 wasm 内嵌 `ctx-govern-core`
+  - [Pi](https://github.com/earendil-works/pi) — `pi-agent-extension` 扩展通过共享 wasm 与 JS 适配层接入上下文治理
+- 依赖与引擎：
+  - [context-mode](https://github.com/mksglu/context-mode) — `fhctx` 的大输出索引与摘录回取引擎
+  - [bfs](https://github.com/tavianator/bfs) / [ugrep](https://github.com/Genivia/ugrep) — `find` / `grep` shim 的底层工具
+  - [OpenViking](https://github.com/volcengine/OpenViking) — `ovm` 对接的记忆服务
 
 ## 获取帮助与贡献
 
