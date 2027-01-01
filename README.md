@@ -12,21 +12,21 @@
 
 ## 收益一：速度
 
-热路径收进单个 Rust 二进制（LTO thin + strip + panic=abort，release 约 4.3MB），JS 宿主通过 wasm 同步内嵌判定内核；相比脚本方案省去解释器启动与子进程开销。
+热路径收进单个 Rust 二进制（LTO thin + strip + panic=abort，release 约 4.3MB），JS 宿主通过 wasm 同步内嵌判定内核，无解释器启动与子进程开销。
 
-| 场景 | 脚本方案（对照） | atools | 提升 |
-| --- | --- | --- | --- |
-| find shim | 45.6ms | 5.6ms | 8.1x |
-| grep shim | 44.5ms | 5.4ms | 8.2x |
-| `runtime bun list` | 7520ms | 6.0ms | 1250x |
-| `runtime bun check` | 15.0ms | 4.0ms | 3.8x |
-| Freehand `hook lang --check` | 70.7ms | 16.4ms | 4.3x |
-| Freehand `hook ctx-route` | 62.4ms | 12.8ms | 4.9x |
-| Freehand `govern`（464KB dry-run） | 159.9ms | 11.8ms | 13.6x |
-| Freehand `fhctx exec`（含 MCP 往返） | 237ms | 79.9ms | 3.0x |
-| dsh 每轮治理判定（`agent/pre-step`） | 3.45ms（子进程） | 约 33µs（wasm 同步，选区约 27µs） | 约 100x |
+| 场景 | 实测耗时 |
+| --- | --- |
+| find shim | 5.6ms |
+| grep shim | 5.4ms |
+| `runtime bun list` | 6.0ms |
+| `runtime bun check` | 4.0ms |
+| Freehand `hook lang --check` | 16.4ms |
+| Freehand `hook ctx-route` | 12.8ms |
+| Freehand `govern`（464KB dry-run） | 11.8ms |
+| Freehand `fhctx exec`（含 MCP 往返） | 79.9ms |
+| dsh 每轮治理判定（`agent/pre-step`） | 约 33µs（wasm 同步，选区约 27µs） |
 
-> macOS arm64，release 版中位耗时；脚本方案列供量级对照，实际 stdin hook 入口约 3.8ms，接近进程启动下限。当前版本契约由 `./scripts/check.sh` 的行为回归锁定。
+> macOS arm64，release 版中位耗时；实际 stdin hook 入口约 3.8ms，接近进程启动下限。当前版本契约由 `./scripts/check.sh` 的行为回归锁定。
 
 ## 收益二：功能本身解决的问题（省 token / 少往返 / 口径单源）
 
@@ -45,12 +45,12 @@
 
 | 接入方 | 接入方式 | 主要收益 |
 | --- | --- | --- |
-| 通用 shell / CLI | PATH 前置 `find` / `grep` / `egrep` / `fgrep` shim，或 `atools shim …` | 速度 8.1x / 8.2x；命令习惯不变、透传兜底 |
-| 使用 bun / native 入口的项目 | `atools runtime bun / native add / list / check / remove` | 速度 1250x / 3.8x；零改源码、删除即回滚 |
+| 通用 shell / CLI | PATH 前置 `find` / `grep` / `egrep` / `fgrep` shim，或 `atools shim …` | find shim 5.6ms、grep shim 5.4ms；命令习惯不变、透传兜底 |
+| 使用 bun / native 入口的项目 | `atools runtime bun / native add / list / check / remove` | `bun list` 6.0ms、`bun check` 4.0ms；零改源码、删除即回滚 |
 | 任意 agent（Rust 或 JSON 管道） | `atools lang evaluate / step / stats`（stdin JSON → stdout JSON） | 纯函数、无宿主耦合，阈值与升级节奏统一 |
-| OpenViking 用户 / agent | `ovm` 硬链入口（热路径 Rust 实现，其余透传 `ov` CLI） | 热路径无 Python 解释器开销，输出形态与退出码统一 |
-| Freehand | `atools fh hook …`、`atools fh govern`、`fhctx` 硬链 | 速度 4.3x–13.6x；大输出自动 context-mode 省 token、少往返；治理默认只读 |
-| dsh（Cordis 插件） | `ctx-govern-core` 编译为 wasm 内嵌 + `js/ctx-govern-host/` 共享 JS 适配层 | 3.45ms → 33µs；与 Rust 内核口径逐键一致 |
+| OpenViking 用户 / agent | `ovm` 硬链入口（热路径 Rust 实现，其余透传 `ov` CLI） | 热路径无解释器开销，输出形态与退出码统一 |
+| Freehand | `atools fh hook …`、`atools fh govern`、`fhctx` 硬链 | hook ctx-route 12.8ms、govern 11.8ms、fhctx exec 79.9ms；大输出自动 context-mode 省 token、少往返；治理默认只读 |
+| dsh（Cordis 插件） | `ctx-govern-core` 编译为 wasm 内嵌 + `js/ctx-govern-host/` 共享 JS 适配层 | 每轮判定约 33µs（wasm 同步）；与 Rust 内核口径逐键一致 |
 | pi（扩展） | 同一份 wasm 与共享 JS 适配层，仅留薄宿主壳 | 复用 dsh 同款治理判定与 SR/CCR 落盘回取，改动只改共享层一处 |
 | Rust 宿主 / 其他 agent | 直接依赖 `crates/shared/*` | 不含 agent 路径或协议，依赖方向单向可控；零 `unsafe`、生产代码零 `unwrap()` / `expect()` |
 
@@ -94,7 +94,7 @@ atools fh hook ctx-route --check 'find . -name "*.rs"'
 
 ### 1. 兼容层：`find` / `grep` 改走 `bfs` / `ugrep`
 
-**接入价值（通用 shell / CLI）**：不用改造调用方脚本或 agent 命令拼装，即可让 `find` / `grep` 热路径走 `bfs` / `ugrep`，同时保留 GNU/BSD 差异的原生透传兜底；`--command` / `--args` 供 dsh 委托层改写整条命令。实测中位耗时（macOS arm64，release）：find shim 5.6ms（脚本方案 45.6ms，8.1x）、grep shim 5.4ms（脚本方案 44.5ms，8.2x）。
+**接入价值（通用 shell / CLI）**：不用改造调用方脚本或 agent 命令拼装，即可让 `find` / `grep` 热路径走 `bfs` / `ugrep`，同时保留 GNU/BSD 差异的原生透传兜底；`--command` / `--args` 供 dsh 委托层改写整条命令。实测中位耗时（macOS arm64，release）：find shim 5.6ms、grep shim 5.4ms。
 
 **安装为 PATH 前置 shim**：给 `atools` 建四个硬链（或副本），命名为 `find` / `grep` / `egrep` / `fgrep`，放到单独的目录（如 `~/.local/bin/shims`）并把该目录放在 `PATH` 中、`/usr/bin` 之前。调用时按 argv0 名称自动进入 `--exec` 模式，原命令习惯不变：
 
@@ -146,7 +146,7 @@ atools runtime bun check
 atools runtime native remove <name>
 ```
 
-管理 PATH 前置的脚本 shim（`# bun-shim:` / `# native-shim:` 标记），用于让 `bun` 执行入口脚本时零改源码；删除 shim 即回滚。shim 目录可用 `BUN_SHIM_DIR` / `NATIVE_SHIM_DIR` 覆盖（默认 `$HOME/.local/bin`）。实测：`runtime bun list` 6.0ms（单次目录遍历 + 只读文件头 3 行、无子进程；脚本方案逐条目起 grep 子进程为 7520ms，1250x），`runtime bun check` 4.0ms（脚本方案 15.0ms，3.8x）。
+管理 PATH 前置的脚本 shim（`# bun-shim:` / `# native-shim:` 标记），用于让 `bun` 执行入口脚本时零改源码；删除 shim 即回滚。shim 目录可用 `BUN_SHIM_DIR` / `NATIVE_SHIM_DIR` 覆盖（默认 `$HOME/.local/bin`）。实测：`runtime bun list` 6.0ms（单次目录遍历 + 只读文件头 3 行、无子进程），`runtime bun check` 4.0ms。
 
 ### 3. 语言漂移判定（跨 agent 共享）
 
@@ -200,7 +200,7 @@ ovm cli search "关键词"
 | `atools fh govern <summary / compact / cycle / digest / verify>` | 手动治理诊断与应急，默认不写回，`--apply` 才会修改 `transcript.json` |
 | `atools fh ctx <命令>` / `fhctx <命令>` | context-mode 前端，经本地桥取数；`fhctx -h` 列出 `exec` / `file` / `cache` / `batch` / `index` / `search` / `auto` 等命令与示例 |
 
-**接入价值（Freehand 实测）**：中位耗时 hook ctx-route 12.8ms（脚本方案 62.4ms，4.9x）、govern（464KB 会话 dry-run）11.8ms（脚本方案 159.9ms，13.6x）、hook rtk-shell（生成）3.9ms（会话启动一次）、fhctx exec（含 MCP 往返）79.9ms（脚本方案 237ms，3.0x）；实际 hook 入口 stdin 模式约 3.8ms，接近进程启动下限。上下文治理的自动写回只由 `post_turn --apply` 负责，模型不要手工编辑 `transcript.json`。退出码与参数见各子命令 `-h`；hook 接线见 [ADR 0044](docs/adr/0044-freehand-auto-context-mode.md)、[ADR 0036](docs/adr/0036-fh-command-namespace.md)。
+**接入价值（Freehand 实测）**：中位耗时 hook ctx-route 12.8ms、govern（464KB 会话 dry-run）11.8ms、hook rtk-shell（生成）3.9ms（会话启动一次）、fhctx exec（含 MCP 往返）79.9ms；实际 hook 入口 stdin 模式约 3.8ms，接近进程启动下限。上下文治理的自动写回只由 `post_turn --apply` 负责，模型不要手工编辑 `transcript.json`。退出码与参数见各子命令 `-h`；hook 接线见 [ADR 0044](docs/adr/0044-freehand-auto-context-mode.md)、[ADR 0036](docs/adr/0036-fh-command-namespace.md)。
 
 ## 共享 crate（Rust 库边界）
 
