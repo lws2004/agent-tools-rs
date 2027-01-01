@@ -6,18 +6,18 @@
 
 ## 一句话简介
 
-用单个 Rust 二进制，把 AI agent 的命令行兼容层、运行时与上下文治理收敛到一处。
+用单个 Rust 二进制，为 AI agent 提速 `find` / `grep`、运行时入口与上下文治理，不改变原有命令习惯。
 
 `agent-tools-rs` 把跨 agent 共享的能力做成纯 Rust 实现，对外只暴露 `atools`（以及 `fhctx`、`ovm` 硬链和 `find`/`grep`/`egrep`/`fgrep` argv0 入口）；无宿主耦合的判定逻辑还可作为 Rust crate 或 wasm 直接复用。
 
 ## 收益一：速度
 
-热路径收进单个 Rust 二进制（LTO thin + strip + panic=abort，release 约 4.3MB），JS 宿主通过 wasm 同步内嵌判定内核。下面给出当前实现在 macOS arm64 上的实测耗时；与「不接这一层」或直接调用底层工具的取舍见各场景节。
+shim 把原命令透明改写到更快的 `bfs` / `ugrep`，其余热路径收进单个 Rust 二进制（LTO thin + strip + panic=abort，release 约 4.3MB），JS 宿主通过 wasm 同步内嵌判定内核。下面给出当前实现在 macOS arm64 上的实测耗时；与原生命令的对照见各场景节。
 
 | 场景 | 实测耗时 |
 | --- | --- |
 | find shim | 5.6ms |
-| grep shim | 5.4ms |
+| grep shim | 5.4ms（2400 文件目录原生 BSD `grep -r` 44.9ms，`ugrep` 5.9ms） |
 | `runtime bun list` | 6.0ms |
 | `runtime bun check` | 4.0ms |
 | Freehand `hook lang --check` | 16.4ms |
@@ -37,7 +37,7 @@
 | 大输出灌爆上下文、模型反复发一轮请求改用 `fhctx file` / sed 分块 | `fhctx auto` + `post_bash` / `ctx-route` 输出治理（[ADR 0044](docs/adr/0044-freehand-auto-context-mode.md)） | 工具结果超默认 16384 字符时自动索引进本地引擎，替换为几百字符的意图摘录 + `ctx_search` 句柄（≈100+ tokens，低于 228 tokens 小输出阈值），**一次返回即拿到结果，省掉整套原始输出占用的 token 与一轮摩擦往返**；引擎不可用时回退截断提示，不阻塞命令 |
 | 会话变长后上下文压力上升、重复折叠或折错区域 | `ctx-govern-core` 三条件判定 + 选区预算 + 折叠通知（[ADR 0038](docs/adr/0038-ctx-govern-shared-core.md)） | 统一「压力门槛 / 未治理体量 / 增长步长」与相对收益闸门，按头部尾部保护区间选区、按字符硬预算折叠并告知「省得够不够」；CCR 豁免工具（如 `ctx_search`）不被二次折叠，避免「回读 → 被折 → 再回读」 |
 | 同一个判定在多个 agent 各写一份、阈值靠人肉同步 | `crates/shared/*` + wasm + `js/ctx-govern-host/`（[ADR 0041](docs/adr/0041-ctx-govern-host-shared-js.md)） | Rust 宿主直接调 crate、dsh/pi 内嵌同一份 wasm 与共享 JS 适配层；阈值、选区、落盘回取口径单源，改一处即三端同改，不再各自维护第二套 |
-| 命令语法差异与 `-delete` 退出码语义导致脚本/agent 拼装脆弱 | `find`/`grep`/`egrep`/`fgrep` shim（[ADR 0010](docs/adr/0010-merge-find-delete-run.md)、[ADR 0020](docs/adr/0020-restore-egrep-fgrep-entries.md)） | 自动改写为 `bfs` / `ugrep` 并归一化 `-delete` 退出码；BSD/GNU 差异与原生 `--help` 透传原生命令，调用方零改造 |
+| `find` / `grep` 调用慢、跨平台语法差异（附带） | `find`/`grep`/`egrep`/`fgrep` shim（[ADR 0010](docs/adr/0010-merge-find-delete-run.md)、[ADR 0020](docs/adr/0020-restore-egrep-fgrep-entries.md)） | 主价值是提速：`grep -r` 2400 文件目录 44.9ms → 5.9ms；附带归一化 `-delete` 退出码、补齐 GNU 语法，BSD/GNU 差异与原生 `--help` 透传原生命令，调用方零改造 |
 | 换 bun / native 入口要改源码，回滚困难 | `atools runtime bun / native` | PATH 前置 shim + 来源标记，零改源码即可让 `bun` 执行入口脚本；`check` 可检 PATH 顺序，删 shim 即回滚 |
 | 思考语言漂移、会话/配置/MCP 桥接散落多个脚本 | `atools lang` + `atools fh hook …` / `fhctx` | 纯函数漂移判定与连续漂移升级策略跨 agent 复用；Freehand hook 一次进程完成路由、台账、rtk 改写与治理写回，诊断默认只读不写回 |
 
@@ -45,7 +45,7 @@
 
 | 接入方 | 接入方式 | 主要收益 |
 | --- | --- | --- |
-| 通用 shell / CLI | PATH 前置 `find` / `grep` / `egrep` / `fgrep` shim，或 `atools shim …` | 相对原生 BSD 补齐 GNU 语义、PCRE2、布尔检索与忽略规则；find shim 5.6ms、grep shim 5.4ms |
+| 通用 shell / CLI | PATH 前置 `find` / `grep` / `egrep` / `fgrep` shim，或 `atools shim …` | 提速为主：不改命令习惯即走 `bfs` / `ugrep`（`grep -r` 44.9ms → 5.9ms）；附带补齐 GNU 语义、PCRE2、布尔检索与忽略规则 |
 | 使用 bun / native 入口的项目 | `atools runtime bun / native add / list / check / remove` | `bun list` 6.0ms、`bun check` 4.0ms；零改源码、删除即回滚 |
 | 任意 agent（Rust 或 JSON 管道） | `atools lang evaluate / step / stats`（stdin JSON → stdout JSON） | 纯函数、无宿主耦合，阈值与升级节奏统一 |
 | OpenViking 用户 / agent | `ovm` 硬链入口（热路径 Rust 实现，其余透传 `ov` CLI） | 热路径无解释器开销，输出形态与退出码统一 |
@@ -117,9 +117,9 @@ atools doctor --json   # 机器可读诊断（ok / missing / checks[].impact / c
 
 下表汇总各接入方的能力价值；后续按场景给出命令契约与边界。
 
-### 1. 兼容层：`find` / `grep` 改走 `bfs` / `ugrep`
+### 1. 提速 shim：`find` / `grep` 改走 `bfs` / `ugrep`
 
-**接入价值（通用 shell / CLI）**：不用改造调用方脚本或 agent 命令拼装，即可让 `find` / `grep` 热路径走 `bfs` / `ugrep`，同时保留 GNU/BSD 差异的原生透传兜底；`--command` / `--args` 供 dsh 委托层改写整条命令。实测中位耗时（macOS arm64，release）：find shim 5.6ms、grep shim 5.4ms。
+**接入价值（通用 shell / CLI）**：主价值是**提速**——不改命令习惯、不改脚本，PATH 前置后 `find` / `grep` 自动走 `bfs` / `ugrep`。2400 文件目录实测 `grep -r -n TODO` 原生 BSD `grep` 44.9ms、`ugrep` 5.9ms（约 7.6x）；find shim 5.6ms、grep shim 5.4ms（含 shim 自身开销，macOS arm64 release 中位）。**兼容是附带收益**：BSD/GNU 差异与原生 `--help` 透传兜底；`--command` / `--args` 供 dsh 委托层改写整条命令。
 
 **安装为 PATH 前置 shim**：给 `atools` 建四个硬链（或副本），命名为 `find` / `grep` / `egrep` / `fgrep`，放到单独的目录（如 `~/.local/bin/shims`）并把该目录放在 `PATH` 中、`/usr/bin` 之前。调用时按 argv0 名称自动进入 `--exec` 模式，原命令习惯不变：
 
@@ -134,18 +134,18 @@ grep -n 'TODO' src/               # 实际走 ugrep
 
 依赖 `bfs` 与 `ugrep` 在 PATH 中可用；无法改写的语法（如原生 `--help`、BSD/GNU 语义差异）自动透传 `/usr/bin/find`、`/usr/bin/grep`。**卸载**：删掉 `~/.local/bin/shims` 并从 `PATH` 移除该目录即可，不改动系统原生命令。
 
-**为什么值得用 shim，而不是继续用原生 `find` / `grep`（macOS 实测）**：原生 BSD 与 GNU 语义不一致，很多跨平台的常用写法在 macOS 上直接报错；shim 把命令改写到 `bfs` / `ugrep`，补齐这些能力，同时保留原命令习惯与兜底透传。
+**与原生 `find` / `grep` 的对照（macOS 实测）**：原生 BSD 在 macOS 上既慢（`grep -r` 目录扫描）又缺 GNU 常用写法；shim 的首要收益是提速，附带补齐语义并保留原命令习惯与透传兜底。
 
 | 场景 | 原生 BSD `find` / `grep`（macOS `/usr/bin`） | 经 shim 改走 `bfs` / `ugrep` |
 | --- | --- | --- |
+| `grep -r -n` 扫 2400 文件目录 | 44.9ms | 5.9ms（`ugrep`，约 7.6x） |
+| `find -type f -name` 扫 2400 文件目录 | 6.1ms | 5.8ms（`bfs`） |
 | `find -printf '%p\n'`、`find -regextype posix-extended -regex …` | `unknown primary or operator` | 支持 GNU 风格格式化与正则类型 |
 | `find -exclude -name '*.txt'` | `unknown primary or operator` | 支持 `-exclude` 子树剪枝（另有 `-j` 多线程、`-s` 排序遍历） |
 | `grep -P 'TODO:\s\w+'` | `invalid option -- P` | 支持 PCRE2 正则 |
 | `grep -r --include='*.txt' 'TODO'` | 不支持 `--include` | 支持 `--include` / 布尔检索 `foo AND bar` / `-z` 搜压缩包 |
 | `grep -r` 扫到 `.git/` 等隐藏目录 | 命中 3 行（含 `.git/secret`） | 默认忽略隐藏与 `.gitignore` 文件，命中 2 行 |
 | `-delete` 退出码、BSD/GNU `--help` 等差异 | 原生语义各自为政 | `-delete` 归一化退出码；无法改写时自动透传原生命令 |
-
-注意：shim 的收益主要是**语义统一与功能补齐**，不是所有场景都更快（本机小目录实测 `find`/`bfs` 约 2.9ms / 4.9ms、`grep`/`ugrep` 约 7.5ms / 9.4ms）；速度收益见上文「收益一」，底层工具选型按能力与兼容性决定。
 
 不想改 PATH，也可以显式调用或供其他工具改写整条命令：
 
