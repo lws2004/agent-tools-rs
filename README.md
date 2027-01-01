@@ -109,6 +109,19 @@ grep -n 'TODO' src/               # 实际走 ugrep
 
 依赖 `bfs` 与 `ugrep` 在 PATH 中可用；无法改写的语法（如原生 `--help`、BSD/GNU 语义差异）自动透传 `/usr/bin/find`、`/usr/bin/grep`。**卸载**：删掉 `~/.local/bin/shims` 并从 `PATH` 移除该目录即可，不改动系统原生命令。
 
+**为什么值得用 shim，而不是继续用原生 `find` / `grep`（macOS 实测）**：原生 BSD 与 GNU 语义不一致，很多跨平台的常用写法在 macOS 上直接报错；shim 把命令改写到 `bfs` / `ugrep`，补齐这些能力，同时保留原命令习惯与兜底透传。
+
+| 场景 | 原生 BSD `find` / `grep`（macOS `/usr/bin`） | 经 shim 改走 `bfs` / `ugrep` |
+| --- | --- | --- |
+| `find -printf '%p\n'`、`find -regextype posix-extended -regex …` | `unknown primary or operator` | 支持 GNU 风格格式化与正则类型 |
+| `find -exclude -name '*.txt'` | `unknown primary or operator` | 支持 `-exclude` 子树剪枝（另有 `-j` 多线程、`-s` 排序遍历） |
+| `grep -P 'TODO:\s\w+'` | `invalid option -- P` | 支持 PCRE2 正则 |
+| `grep -r --include='*.txt' 'TODO'` | 不支持 `--include` | 支持 `--include` / 布尔检索 `foo AND bar` / `-z` 搜压缩包 |
+| `grep -r` 扫到 `.git/` 等隐藏目录 | 命中 3 行（含 `.git/secret`） | 默认忽略隐藏与 `.gitignore` 文件，命中 2 行 |
+| `-delete` 退出码、BSD/GNU `--help` 等差异 | 原生语义各自为政 | `-delete` 归一化退出码；无法改写时自动透传原生命令 |
+
+注意：shim 的收益主要是**语义统一与功能补齐**，不是所有场景都更快（本机小目录实测 `find`/`bfs` 约 2.9ms / 4.9ms、`grep`/`ugrep` 约 7.5ms / 9.4ms）；速度收益来自省去原 Python/shell 包装层（见上文「收益一」），底层工具选型按能力与兼容性决定。
+
 不想改 PATH，也可以显式调用或供其他工具改写整条命令：
 
 ```sh
