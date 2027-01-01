@@ -8,12 +8,20 @@
 
 不同 agent 各自包一层 Python/shell 脚本，既慢又难维护。`agent-tools-rs` 把跨 agent 共享的能力做成纯 Rust 实现，对外只暴露 `atools`（以及 `fhctx`、`ovm` 硬链和 `find`/`grep`/`egrep`/`fgrep` argv0 入口）；无宿主耦合的判定逻辑还可作为 Rust crate 或 wasm 直接复用。
 
-**为什么值得用**
+**没有这一层时**：每个 agent 各写一套 find/grep 兼容脚本、运行时 shim 和上下文治理逻辑，判定口径靠人肉同步；`dsh` 在每轮 `agent/pre-step` 起子进程做判定，慢且状态归属错位。接入 `atools` 后，这些能力只维护一份实现，Rust 宿主直接调 crate、JS 宿主同步内嵌 wasm、shell 走 argv0 入口，各自拿到对应形态的低开销能力。
 
-- **一个入口，多处复用**：`atools` 统一分发 shim、runtime、语言判定、记忆入口与 Freehand hook；`crates/shared/` 不含任何 agent 路径或协议，可独立依赖，也可编译为 wasm 内嵌到 JS 宿主。
-- **快在热路径**：`find` / `grep` 兼容层改写后直 exec `bfs` / `ugrep`，hook 入口实测约 3.8ms（接近进程启动下限），`runtime bun list` 从 7520ms 降至 6.0ms（历史实测，见 [CHANGELOG.md](CHANGELOG.md)）。
-- **行为可回归**：`scripts/regress-*.py` 以固定期望值与快照锁定契约，不依赖已退役的原版实现；`./scripts/check.sh` 一次覆盖 fmt / clippy / test / doc / 安全审计 / wasm 产物 / 行为回归。
-- **零外部运行时**：release 二进制约 5.5MB，除 `bfs` / `ugrep` 等成熟外部工具外热路径无子进程调用；MIT 许可、平台发布包自带 `.sha256` 校验，固定 Rust 工具链、依赖审计通过。
+**各接入方获得什么**
+
+| 接入方 | 接入方式 | 能力价值 |
+| --- | --- | --- |
+| 通用 shell / CLI | PATH 前置 `find` / `grep` / `egrep` / `fgrep` shim，或 `atools shim …` | 保持原命令习惯，自动改写为 `bfs` / `ugrep` 并归一化 `-delete` 退出码；BSD/GNU 语义差异与原生 `--help` 自动透传原生命令 |
+| 使用 bun / native 入口的项目 | `atools runtime bun|native add/list/check/remove` | 零改源码让 `bun` 执行入口脚本，PATH 顺序可检、shim 带来源标记，删除即回滚 |
+| 任意 agent（Rust 或 JSON 管道） | `atools lang evaluate|step|stats`（stdin JSON → stdout JSON） | 跨语言漂移判定与连续漂移升级策略，纯函数、无宿主耦合，阈值与升级节奏统一 |
+| OpenViking 用户 / agent | `ovm` 硬链入口（热路径 Rust 实现，其余透传 `ov` CLI） | 统一 `recall` / `fts` / `remember` / `write` / `replace` 的输出形态与退出码，热路径无 Python 解释器开销 |
+| Freehand | `atools fh hook …`、`atools fh govern`、`fhctx` 硬链 | 会话/配置/MCP 桥接一次进程完成：命令路由与输出台账、思考漂移兜底、rtk shell 改写、上下文治理自动写回；诊断只读、默认不写回 |
+| dsh（Cordis 插件） | `ctx-govern-core` 编译为 wasm 内嵌 + `js/ctx-govern-host/` 共享 JS 适配层 | 每轮判定从 3.45ms 的子进程降到约 33µs 同步调用、产物 211KB；阈值/选区/落盘回取口径与 Rust 内核逐键一致，不单独维护第二套 |
+| pi（扩展） | 同一份 wasm 与共享 JS 适配层，仅留薄宿主壳 | 复用 dsh 同款治理判定与 SR/CCR 落盘回取；改动只改 `js/ctx-govern-host/` 一处，宿主壳只保留差异 |
+| Rust 宿主 / 其他 agent | 直接依赖 `crates/shared/*` | 不含任何 agent 路径或协议，共享 shell 段解析、判定内核与工具实现，依赖方向单向可控 |
 
 ## 目录
 
@@ -51,7 +59,11 @@ atools fh hook ctx-route --check 'find . -name "*.rs"'
 
 ## 按场景使用
 
+下表汇总各接入方的能力价值；后续按场景给出命令契约与边界。
+
 ### 1. 兼容层：`find` / `grep` 改走 `bfs` / `ugrep`
+
+**接入价值（通用 shell / CLI）**：不用改造调用方脚本或 agent 命令拼装，即可让 `find` / `grep` 热路径走 `bfs` / `ugrep`，同时保留 GNU/BSD 差异的原生透传兜底；`--command` / `--args` 供 dsh 委托层改写整条命令。
 
 把 `find` / `grep` / `egrep` / `fgrep` 作为 PATH 前置 shim 安装时，命令直接按原习惯使用；无模式旗标等价于 `--exec`，无法改写的语法（如原生 `--help`、BSD/GNU 语义差异）自动透传原生命令。
 
@@ -70,6 +82,8 @@ atools shim fgrep --exec 'literal' src/          # 等价于 ugrep -F
 
 ### 2. 运行时 shim：bun / native
 
+**接入价值（bun / native 入口项目）**：零改源码即可让 `bun` 执行入口脚本，shim 带 `# bun-shim:` / `# native-shim:` 标记，删除即回滚；`check` 提前发现 PATH 顺序被 `~/.bun/bin` 遮蔽的问题。
+
 ```sh
 atools runtime bun add <name> <entry.js>
 atools runtime bun list
@@ -81,6 +95,8 @@ atools runtime native remove <name>
 
 ### 3. 语言漂移判定（跨 agent 共享）
 
+**接入价值（任意 agent / Rust 宿主）**：把「中文思考里混入过多英文术语」的判定与连续漂移提醒升级收敛为一份纯函数，stdin/stdout JSON 契约让任何语言都能接入，宿主不必各自维护阈值与文案。
+
 ```sh
 echo '{"text":"..."}' | atools lang evaluate
 echo '{"text":"..."}' | atools lang step
@@ -90,6 +106,8 @@ echo '{"text":"..."}' | atools lang stats
 从 stdin 读 JSON、向 stdout 输出 JSON，纯函数、无宿主耦合；`evaluate` 判定是否漂移并给出提醒文案，`step` 处理连续漂移升级策略，`stats` 统计 CJK / 拉丁字母与占比。阈值与升级节奏见 `lang-eval` crate 文档与 [ADR 0017](docs/adr/0017-lang-eval-no-generic-lang-detect.md)。
 
 ### 4. OpenViking 记忆入口
+
+**接入价值（OpenViking 用户 / agent）**：`recall` / `fts` / `remember` / `write` / `replace` 热路径由 Rust 实现，输出形态与退出码逐条对齐原脚本，避免每次记忆读写都起 Python 解释器；`check` / `read` / `cli` 透传 `ov` CLI，不重写服务端协议。
 
 `ovm` 是 `atools ovm` 的硬链别名，热路径（`recall` / `fts` / `remember` / `write` / `replace`）由 Rust 实现，其余子命令透传 `ov` CLI：
 
@@ -106,7 +124,13 @@ ovm cli search "关键词"
 
 `ovm -h` 列出每个子命令的参数与退出码；`check` 由本机 OpenViking 检查脚本承担。实现边界见 [ADR 0014](docs/adr/0014-ovm-rust.md)。
 
-### 5. Freehand 专用入口
+### 5. Freehand、dsh、pi 与 Rust 宿主
+
+**接入价值（Freehand）**：会话/配置/MCP 桥接一次进程完成——命令路由、输出台账、思考漂移兜底、rtk shell 改写、上下文治理自动写回；诊断命令默认只读，`post_turn --apply` 是唯一自动写回点。
+
+**接入价值（dsh / pi）**：`ctx-govern-core` 既可由 Rust 宿主直接调用，也编译为 wasm（`211KB`，Node 同步 `decide` 约 `33µs`/次）内嵌到 dsh 插件与 pi 扩展，避免每轮 `agent/pre-step` 起子进程（`3.45ms`）；`js/ctx-govern-host/` 把 wasm 封装、大输出落盘/回取、配置与状态适配做成单一 JS 源，两个宿主只留薄壳。详见 [ADR 0038](docs/adr/0038-ctx-govern-shared-core.md)、[ADR 0041](docs/adr/0041-ctx-govern-host-shared-js.md)。
+
+**接入价值（Rust 宿主 / 其他 agent）**：`crates/shared/` 不含任何 agent 路径或协议，可直接依赖 `shell-compat`、find-to-bfs、grep-to-ugrep、lang-eval、runtime-shim、ovm 与 ctx-govern-core，依赖方向单向可控（见下一节）。
 
 以下入口读写 `~/.freehand` 会话、配置与本地 MCP 桥，只供 freehand 使用；其他 agent 不应调用。
 
