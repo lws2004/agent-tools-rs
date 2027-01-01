@@ -57,6 +57,7 @@
 ## 目录
 
 - [快速开始](#快速开始)
+- [运行依赖](#运行依赖)
 - [按场景使用](#按场景使用)
 - [共享 crate（Rust 库边界）](#共享-craterust-库边界)
 - [开发](#开发)
@@ -87,6 +88,27 @@ atools fh hook ctx-route --check 'find . -name "*.rs"'
 ```
 
 所有分组及绝大多数子命令都支持 `-h` / `--help`；具体参数、退出码以对应帮助为准。
+
+## 运行依赖
+
+`atools` 本身是静态链接的单一二进制，但**部分入口依赖本机外部工具或宿主服务**，未满足时会报错或回退；安装前先按入口核对：
+
+| 入口 | 必需依赖 | 缺失或异常时的表现 |
+| --- | --- | --- |
+| `atools shim find` / `grep`、`find` / `grep` / `egrep` / `fgrep` argv0 入口 | `bfs`、`ugrep` 在 `PATH` 中可用；`bfs` 需支持 `-regextype findutils-default` | 能改写的命令会调用 `bfs` / `ugrep` 失败；无法改写的语法自动透传 `/usr/bin/find`、`/usr/bin/grep` |
+| `atools runtime bun / native` | shim 目录可写（默认 `$HOME/.local/bin`，可用 `BUN_SHIM_DIR` / `NATIVE_SHIM_DIR` 覆盖）；`bun` 入口需本机已装 `bun`，`native` 入口需目标原生二进制在 `PATH` 中 | `add` 无法写目录或找不到入口时报错；`check` 报告 shim 目录被 `~/.bun/bin` 遮蔽，需调整 `PATH` 顺序 |
+| `atools lang` | 无外部依赖（stdin JSON → stdout JSON） | — |
+| `ovm` / `atools ovm` | OpenViking 服务（默认 `http://127.0.0.1:1933`，可用 `OV_ENDPOINT` 覆盖）与 `ov` 二进制（自动探测 wheel 自带 Rust 二进制，可用 `OV_BIN` 指定，找不到时回退 `PATH` 中的 `ov`） | 服务未启动或 `ov` 缺失时热路径报错；`ovm check` 做环境探测，`recall` 失败时提示先跑检查脚本 |
+| Freehand hook（`atools fh hook …`、`atools fh govern`） | `~/.freehand/config.json` 与 `~/.freehand/context-mode/`（策略 `route.json`、会话与输出台账）；`rtk-shell` 需 `FREEHAND_SESSION` 环境 | 读不到配置/策略时按默认行为处理或跳过；`rtk-shell` 在未设置 `FREEHAND_SESSION` 时不会加载 |
+| `fhctx` / `atools fh ctx` | **仅 Freehand 环境可用**：context-mode 常驻桥（`~/.freehand/context-mode/bridge.mjs` + Unix socket）、MCP hub 配置（`~/.config/magpie/library.json`、`~/.freehand/config.json`）、wrapper（`~/.freehand/skills/context-mode/scripts/wrapper`）与 `bun`；目标文件需在 context-mode 工作区内 | 桥未启动或 server 未配置时退出 `2`（MCP 调用失败）并提示「不要反复重试 ctx_*，改用有界原生命令」；输出未超阈值时退出 `3`（引擎未替换），调用方回退截断；路径在工作区外时提示先复制到当前工作区 |
+
+快速自检：
+
+```sh
+bfs --version && ugrep --version   # shim 依赖
+ovm check                         # OpenViking 服务与依赖（需要 ovm）
+fhctx selftest                    # fhctx 输出封装自检（需要 Freehand context-mode）
+```
 
 ## 按场景使用
 
@@ -198,7 +220,7 @@ ovm cli search "关键词"
 | `atools fh hook rtk-shell` | 输出 rtk 改写 shell function，供 `eval "$(atools fh hook rtk-shell)"` 加载 |
 | `atools fh hook ctx-govern [--apply]` | post_turn 上下文治理 hook，默认 dry-run |
 | `atools fh govern <summary / compact / cycle / digest / verify>` | 手动治理诊断与应急，默认不写回，`--apply` 才会修改 `transcript.json` |
-| `atools fh ctx <命令>` / `fhctx <命令>` | context-mode 前端，经本地桥取数；`fhctx -h` 列出 `exec` / `file` / `cache` / `batch` / `index` / `search` / `auto` 等命令与示例 |
+| `atools fh ctx <命令>` / `fhctx <命令>` | context-mode 前端，经本地桥取数（依赖见「运行依赖」，非 Freehand 环境不可用）；`fhctx -h` 列出 `exec` / `file` / `cache` / `batch` / `index` / `search` / `auto` 等命令与示例 |
 
 **接入价值（Freehand 实测）**：中位耗时 hook ctx-route 12.8ms、govern（464KB 会话 dry-run）11.8ms、hook rtk-shell（生成）3.9ms（会话启动一次）、fhctx exec（含 MCP 往返）79.9ms；实际 hook 入口 stdin 模式约 3.8ms，接近进程启动下限。上下文治理的自动写回只由 `post_turn --apply` 负责，模型不要手工编辑 `transcript.json`。退出码与参数见各子命令 `-h`；hook 接线见 [ADR 0044](docs/adr/0044-freehand-auto-context-mode.md)、[ADR 0036](docs/adr/0036-fh-command-namespace.md)。
 
