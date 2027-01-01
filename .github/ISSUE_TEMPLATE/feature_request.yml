@@ -1,0 +1,19 @@
+name: 功能建议
+description: 提出新入口、新能力或文档改进建议
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的问题
+      description: 说明使用场景与当前缺口
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 期望的命令形态或行为契约，以及替代方案
+    validations:
+      required: true

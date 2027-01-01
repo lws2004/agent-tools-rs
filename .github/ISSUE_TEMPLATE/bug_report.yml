@@ -1,0 +1,30 @@
+name: 缺陷报告
+description: 报告可复现的行为缺陷或回归
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        安全漏洞请勿开公开 issue，按 [SECURITY.md](../SECURITY.md) 走私密漏洞报告。
+  - type: textarea
+    id: what
+    attributes:
+      label: 现象与期望
+      description: 实际发生了什么，期望是什么
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      description: 给出命令、输入与运行环境（macOS 版本、`atools --version`）
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 输出与日志
+      description: 附上 stdout / stderr 或回归脚本失败输出
+      render: text
