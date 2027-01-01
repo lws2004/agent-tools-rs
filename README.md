@@ -16,8 +16,8 @@ shim 把原命令透明改写到更快的 `bfs` / `ugrep`，其余热路径收�
 
 | 场景 | 实测耗时 |
 | --- | --- |
-| find shim | 5.6ms |
-| grep shim | 5.4ms（2400 文件目录原生 BSD `grep -r` 44.9ms，`ugrep` 5.9ms） |
+| find shim | 5.6ms（含 shim 解析与 exec 的包装开销） |
+| grep shim | 5.4ms（含 shim 解析与 exec 的包装开销；底层 `ugrep` 见下方官方基准） |
 | `runtime bun list` | 6.0ms |
 | `runtime bun check` | 4.0ms |
 | Freehand `hook lang --check` | 16.4ms |
@@ -27,6 +27,8 @@ shim 把原命令透明改写到更快的 `bfs` / `ugrep`，其余热路径收�
 | dsh 每轮治理判定（`agent/pre-step`） | 约 33µs（wasm 同步，选区约 27µs） |
 
 > macOS arm64，release 版中位耗时；实际 stdin hook 入口约 3.8ms，接近进程启动下限。当前版本契约由 `./scripts/check.sh` 的行为回归锁定。
+
+**shim 提速为什么成立**：底层引擎的提速有官方基准背书——[ugrep-benchmarks](https://github.com/Genivia/ugrep-benchmarks) 在 macOS arm64 上搜索 OpenSSL 源码目录 `FIXME|TODO`，`ugrep -n` 0.03s、GNU `grep -nr` 0.11s（同报告其余仓库目录检索普遍 2–5x）；[bfs](https://github.com/tavianator/bfs) 官方说明广度优先通常更快找到目标文件。`atools` 的额外成本仅是本机一次 argv0 解析与 `exec`（中位约 5.5ms / 5.6ms），在真实项目规模下相对脚本包装层与大目录原生扫描仍有明显净收益；本地 2400 文件目录实测 `grep -r -n TODO` 原生 BSD `grep` 44.9ms、`ugrep` 5.9ms（约 7.6x）。
 
 ## 收益二：功能本身解决的问题（省 token / 少往返 / 口径单源）
 
@@ -138,7 +140,7 @@ grep -n 'TODO' src/               # 实际走 ugrep
 
 | 场景 | 原生 BSD `find` / `grep`（macOS `/usr/bin`） | 经 shim 改走 `bfs` / `ugrep` |
 | --- | --- | --- |
-| `grep -r -n` 扫 2400 文件目录 | 44.9ms | 5.9ms（`ugrep`，约 7.6x） |
+| `grep -r -n` 扫 2400 文件目录 | 44.9ms | 5.9ms（`ugrep`，约 7.6x）；加上 shim 包装约 5.5ms 后仍远低于原生 |
 | `find -type f -name` 扫 2400 文件目录 | 6.1ms | 5.8ms（`bfs`） |
 | `find -printf '%p\n'`、`find -regextype posix-extended -regex …` | `unknown primary or operator` | 支持 GNU 风格格式化与正则类型 |
 | `find -exclude -name '*.txt'` | `unknown primary or operator` | 支持 `-exclude` 子树剪枝（另有 `-j` 多线程、`-s` 排序遍历） |
