@@ -92,14 +92,14 @@ atools fh hook ctx-route --check 'find . -name "*.rs"'
 
 ## 运行依赖
 
-`atools` 本身是静态链接的单一二进制，但部分入口依赖本机外部工具或宿主服务。安装后直接运行自检，按入口给出就绪状态与修复提示：
+`atools` 本身是静态链接的单一二进制，但部分入口依赖本机外部工具或宿主服务。安装后直接运行自检，按入口给出就绪状态、影响面与修复提示：
 
 ```sh
 atools doctor          # 可读诊断
-atools doctor --json   # 机器可读诊断（ok / missing / checks）
+atools doctor --json   # 机器可读诊断（ok / missing / checks[].impact / checks[].fix）
 ```
 
-`doctor` 覆盖 `bfs`、`ugrep`、runtime shim 目录、`bun`、`ov` / OpenViking 服务，以及 Freehand 的 context-mode 配置、wrapper、常驻桥 socket 与 `freehand` CLI；`MISS` 表示必需依赖缺失（退出码 `1`），`SKIP` 表示可选依赖仅在对应入口需要。各命令在直接调用且缺依赖时也会立即报告并指向 `atools doctor`。
+`doctor` 覆盖 `bfs`、`ugrep`、runtime shim 目录、`bun`、`ov` / OpenViking 服务，以及 Freehand 的 context-mode 配置、wrapper、常驻桥与 `freehand` CLI；每项输出「就绪 / 缺失」，缺失项附带 **影响面**（受影响入口、错误表现与不受影响的范围）和 `fix:` 修复提示。共享入口必需依赖缺失时退出码 `1`，可选/宿主依赖缺失只影响对应入口。各命令在直接调用且缺依赖时也会立即报告并指向 `atools doctor`。
 
 ### 按入口的边界说明
 

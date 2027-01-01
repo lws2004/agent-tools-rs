@@ -25,61 +25,81 @@ fn in_path(bin: &str) -> bool {
     env::split_paths(&path).any(|dir| dir.join(bin).is_file())
 }
 
+struct Check {
+    name: String,
+    required: bool,
+    ok: bool,
+    impact: &'static str,
+    fix: &'static str,
+}
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn push(
+    name: &str,
+    ok: bool,
+    required: bool,
+    impact: &'static str,
+    fix: &str,
+    rows: &mut Vec<Check>,
+) {
+    rows.push(Check {
+        name: name.into(),
+        required,
+        ok,
+        impact,
+        fix: leak(fix),
+    });
+}
+
 fn check_bin(
     name: &str,
     bin: &str,
     required: bool,
+    impact: &'static str,
     fix: &str,
-    rows: &mut Vec<(String, bool, bool, String)>,
+    rows: &mut Vec<Check>,
 ) {
-    let ok = in_path(bin);
-    rows.push((name.into(), required, ok, fix.into()));
+    push(name, in_path(bin), required, impact, fix, rows);
 }
 
 fn check_file(
     name: &str,
     path: &Path,
     required: bool,
+    impact: &'static str,
     fix: &str,
-    rows: &mut Vec<(String, bool, bool, String)>,
+    rows: &mut Vec<Check>,
 ) {
-    let ok = path.is_file();
-    rows.push((name.into(), required, ok, fix.into()));
+    push(name, path.is_file(), required, impact, fix, rows);
 }
 
 fn check_dir(
     name: &str,
     path: &Path,
     required: bool,
+    impact: &'static str,
     fix: &str,
-    rows: &mut Vec<(String, bool, bool, String)>,
+    rows: &mut Vec<Check>,
 ) {
-    let ok = path.is_dir();
-    rows.push((name.into(), required, ok, fix.into()));
+    push(name, path.is_dir(), required, impact, fix, rows);
 }
 
 fn check_cmd(
     name: &str,
     cmd: &[&str],
     required: bool,
+    impact: &'static str,
     fix: &str,
-    rows: &mut Vec<(String, bool, bool, String)>,
+    rows: &mut Vec<Check>,
 ) {
     let ok = Command::new(cmd[0])
         .args(&cmd[1..])
         .output()
         .is_ok_and(|o| o.status.success());
-    rows.push((name.into(), required, ok, fix.into()));
-}
-
-fn check_socket(
-    name: &str,
-    ok: bool,
-    required: bool,
-    fix: &str,
-    rows: &mut Vec<(String, bool, bool, String)>,
-) {
-    rows.push((name.into(), required, ok, fix.into()));
+    push(name, ok, required, impact, fix, rows);
 }
 
 /// context-mode 常驻桥：优先匹配 ~/.freehand/mcp/context-mode-*.sock，
@@ -101,7 +121,7 @@ fn fhctx_bridge_ready() -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
-fn collect_checks(rows: &mut Vec<(String, bool, bool, String)>) {
+fn collect_checks(rows: &mut Vec<Check>) {
     let home = at_core::pathutil::home_dir();
     let bun_home = env_path("BUN_SHIM_DIR", &home.join(".local/bin").to_string_lossy());
     let native_home = env_path(
@@ -117,6 +137,7 @@ fn collect_checks(rows: &mut Vec<(String, bool, bool, String)>) {
         "shim: bfs",
         "bfs",
         true,
+        "find shim 与 argv0 find：可改写命令缺依赖时退出 127；不可改写语法仍透传原生 find",
         "安装 bfs（如 brew install bfs）",
         rows,
     );
@@ -124,6 +145,7 @@ fn collect_checks(rows: &mut Vec<(String, bool, bool, String)>) {
         "shim: ugrep",
         "ugrep",
         true,
+        "grep/egrep/fgrep shim 与 argv0 入口：可改写命令缺依赖时退出 127；不可改写语法仍透传原生 grep",
         "安装 ugrep（如 brew install ugrep）",
         rows,
     );
@@ -131,20 +153,23 @@ fn collect_checks(rows: &mut Vec<(String, bool, bool, String)>) {
         "runtime: shim 目录",
         &bun_home,
         true,
-        &format!("mkdir -p {} 并确保可写", bun_home.display()),
+        "`atools runtime bun add`：无法写入 PATH 前置 shim，bun 入口脚本无法零改源码运行",
+        leak(&format!("mkdir -p {} 并确保可写", bun_home.display())),
         rows,
     );
     check_dir(
         "runtime: native shim 目录",
         &native_home,
         true,
-        &format!("mkdir -p {} 并确保可写", native_home.display()),
+        "`atools runtime native add`：无法写入 PATH 前置原生二进制 shim",
+        leak(&format!("mkdir -p {} 并确保可写", native_home.display())),
         rows,
     );
     check_cmd(
         "runtime: bun",
         &["bun", "--version"],
         false,
+        "仅 `atools runtime bun` 管理的 bun 入口；native shim 与其他入口不受影响",
         "使用 bun 入口时需安装 bun 并放入 PATH",
         rows,
     );
@@ -152,6 +177,7 @@ fn collect_checks(rows: &mut Vec<(String, bool, bool, String)>) {
         "ovm: ov",
         &ov_bin,
         false,
+        "`ovm` / `atools ovm` 热路径（recall / fts / remember / write / replace）；read / cli / check 仍透传 PATH 中的 ov",
         "安装 OpenViking 或设置 OV_BIN",
         rows,
     );
@@ -159,6 +185,7 @@ fn collect_checks(rows: &mut Vec<(String, bool, bool, String)>) {
         "ovm: 服务",
         &[&ov_bin, "status"],
         false,
+        "OpenViking 记忆读写与检索；本地 recall / fts 等热路径会报错",
         "启动 OpenViking 服务，或运行 ovm check",
         rows,
     );
@@ -166,6 +193,7 @@ fn collect_checks(rows: &mut Vec<(String, bool, bool, String)>) {
         "fhctx: 配置",
         &freehand_cfg,
         false,
+        "仅 Freehand 的 `fhctx` / `atools fh ctx` 与 hook；其他 agent 入口不受影响",
         "仅 Freehand 环境可用：需配置 ~/.freehand/config.json",
         rows,
     );
@@ -173,13 +201,15 @@ fn collect_checks(rows: &mut Vec<(String, bool, bool, String)>) {
         "fhctx: wrapper",
         &home.join(".freehand/skills/context-mode/scripts/wrapper"),
         false,
+        "fhctx 的常驻桥探测与 context-mode 工具调用；配置存在但 wrapper 缺失时会自动降级",
         "在 Freehand 中启用 context-mode skill",
         rows,
     );
-    check_socket(
+    push(
         "fhctx: 常驻桥",
         fhctx_bridge_ready(),
         false,
+        "fhctx 的 MCP 直连与 freehand CLI 回退；桥未就绪时 fhctx 退出 2 并提示改用有界原生命令",
         "启动 Freehand context-mode 常驻桥，或用 freehand mcp call 回退",
         rows,
     );
@@ -187,6 +217,7 @@ fn collect_checks(rows: &mut Vec<(String, bool, bool, String)>) {
         "fhctx: freehand CLI",
         "freehand",
         false,
+        "仅 fhctx 在常驻桥未就绪时的 MCP CLI 回退路径；桥就绪时不需要",
         "桥未就绪时回退需要 freehand CLI 在 PATH 中",
         rows,
     );
@@ -205,18 +236,21 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
-    let mut rows: Vec<(String, bool, bool, String)> = Vec::new();
+    let mut rows: Vec<Check> = Vec::new();
     collect_checks(&mut rows);
 
-    let missing = rows
-        .iter()
-        .filter(|(_, required, ok, _)| *required && !ok)
-        .count();
+    let missing = rows.iter().filter(|c| c.required && !c.ok).count();
     if json {
         let items: Vec<_> = rows
             .iter()
-            .map(|(name, required, ok, fix)| {
-                serde_json::json!({"name": name, "required": required, "ok": ok, "fix": fix})
+            .map(|c| {
+                serde_json::json!({
+                    "name": c.name,
+                    "required": c.required,
+                    "ok": c.ok,
+                    "impact": c.impact,
+                    "fix": c.fix,
+                })
             })
             .collect();
         println!(
@@ -233,31 +267,29 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
-fn print_report(rows: &[(String, bool, bool, String)], missing: usize) {
+fn print_report(rows: &[Check], missing: usize) {
     println!("atools doctor — 按入口依赖状态");
     let mut group = "";
-    for (name, _, ok, fix) in rows {
-        let prefix = name.split(':').next().unwrap_or(name);
+    for c in rows {
+        let prefix = c.name.split(':').next().unwrap_or(&c.name);
         if prefix != group {
             group = prefix;
             println!("\n{group}:");
         }
-        let status = if *ok { "就绪" } else { "缺失" };
-        println!("  {status}  {}", &name[prefix.len() + 2..]);
-        if !ok {
-            println!("       fix: {fix}");
+        let status = if c.ok { "就绪  " } else { "缺失  " };
+        println!("  {status}{}", &c.name[prefix.len() + 2..]);
+        if !c.ok {
+            println!("       影响: {}", c.impact);
+            println!("       fix: {}", c.fix);
         }
     }
     println!();
-    let optional_missing = rows
-        .iter()
-        .filter(|(_, required, ok, _)| !required && !ok)
-        .count();
+    let optional_missing = rows.iter().filter(|c| !c.required && !c.ok).count();
     if missing == 0 {
         if optional_missing == 0 {
             println!("结论: 所有入口依赖就绪。");
         } else {
-            println!("结论: 共享入口依赖就绪；另有 {optional_missing} 项可选/宿主依赖缺失，仅影响对应入口（上方 fix 为修复提示）。");
+            println!("结论: 共享入口依赖就绪；另有 {optional_missing} 项可选/宿主依赖缺失，仅影响上方「影响」所列入口。");
         }
     } else {
         println!("结论: 缺失 {missing} 项共享入口必需依赖，按上方 fix 修复后重试。");

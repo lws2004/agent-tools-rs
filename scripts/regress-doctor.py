@@ -46,6 +46,8 @@ def main():
             if want not in names:
                 fails.append(("missing check", want))
         for c in data["checks"]:
+            if not c.get("impact"):
+                fails.append(("missing impact", c["name"]))
             if c["required"] and not c["ok"] and not c["fix"]:
                 fails.append(("missing fix", c["name"]))
         if data["ok"] != (data["missing"] == 0):
