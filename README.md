@@ -12,16 +12,18 @@
 
 **各接入方获得什么**
 
-| 接入方 | 接入方式 | 能力价值 |
+| 接入方 | 接入方式 | 对比收益（迁移当时实测，见下方各节） |
 | --- | --- | --- |
-| 通用 shell / CLI | PATH 前置 `find` / `grep` / `egrep` / `fgrep` shim，或 `atools shim …` | 保持原命令习惯，自动改写为 `bfs` / `ugrep` 并归一化 `-delete` 退出码；BSD/GNU 语义差异与原生 `--help` 自动透传原生命令 |
-| 使用 bun / native 入口的项目 | `atools runtime bun|native add/list/check/remove` | 零改源码让 `bun` 执行入口脚本，PATH 顺序可检、shim 带来源标记，删除即回滚 |
-| 任意 agent（Rust 或 JSON 管道） | `atools lang evaluate|step|stats`（stdin JSON → stdout JSON） | 跨语言漂移判定与连续漂移升级策略，纯函数、无宿主耦合，阈值与升级节奏统一 |
-| OpenViking 用户 / agent | `ovm` 硬链入口（热路径 Rust 实现，其余透传 `ov` CLI） | 统一 `recall` / `fts` / `remember` / `write` / `replace` 的输出形态与退出码，热路径无 Python 解释器开销 |
-| Freehand | `atools fh hook …`、`atools fh govern`、`fhctx` 硬链 | 会话/配置/MCP 桥接一次进程完成：命令路由与输出台账、思考漂移兜底、rtk shell 改写、上下文治理自动写回；诊断只读、默认不写回 |
-| dsh（Cordis 插件） | `ctx-govern-core` 编译为 wasm 内嵌 + `js/ctx-govern-host/` 共享 JS 适配层 | 每轮判定从 3.45ms 的子进程降到约 33µs 同步调用、产物 211KB；阈值/选区/落盘回取口径与 Rust 内核逐键一致，不单独维护第二套 |
-| pi（扩展） | 同一份 wasm 与共享 JS 适配层，仅留薄宿主壳 | 复用 dsh 同款治理判定与 SR/CCR 落盘回取；改动只改 `js/ctx-govern-host/` 一处，宿主壳只保留差异 |
-| Rust 宿主 / 其他 agent | 直接依赖 `crates/shared/*` | 不含任何 agent 路径或协议，共享 shell 段解析、判定内核与工具实现，依赖方向单向可控 |
+| 通用 shell / CLI | PATH 前置 `find` / `grep` / `egrep` / `fgrep` shim，或 `atools shim …` | find shim 45.6ms → 5.6ms（8.1x）、grep shim 44.5ms → 5.4ms（8.2x）；`-delete` 退出码归一化、BSD/GNU 差异透传原生 |
+| 使用 bun / native 入口的项目 | `atools runtime bun|native add/list/check/remove` | `runtime bun list` 7520ms → 6.0ms（1250x）、`check` 15.0ms → 4.0ms（3.8x）；零改源码、删除即回滚 |
+| 任意 agent（Rust 或 JSON 管道） | `atools lang evaluate|step|stats`（stdin JSON → stdout JSON） | 纯函数判定、无宿主耦合，与 Freehand 共用同一套阈值和连续漂移升级策略（口径单源） |
+| OpenViking 用户 / agent | `ovm` 硬链入口（热路径 Rust 实现，其余透传 `ov` CLI） | 热路径无 Python 解释器启动开销；统一 `recall` / `fts` / `remember` / `write` / `replace` 输出形态与退出码 |
+| Freehand | `atools fh hook …`、`atools fh govern`、`fhctx` 硬链 | hook lang 70.7ms → 16.4ms（4.3x）、ctx-route 62.4ms → 12.8ms（4.9x）、govern 159.9ms → 11.8ms（13.6x）、fhctx exec 237ms → 79.9ms（3.0x）；实际 stdin hook 约 3.8ms |
+| dsh（Cordis 插件） | `ctx-govern-core` 编译为 wasm 内嵌 + `js/ctx-govern-host/` 共享 JS 适配层 | 每轮判定 3.45ms 子进程 → 约 33µs 同步调用（选区约 27µs）、产物 211KB；阈值/选区/落盘回取与 Rust 内核逐键一致 |
+| pi（扩展） | 同一份 wasm 与共享 JS 适配层，仅留薄宿主壳 | 与 dsh 同款判定与 SR/CCR 落盘回取；改动只改 `js/ctx-govern-host/` 一处，宿主壳只保留差异 |
+| Rust 宿主 / 其他 agent | 直接依赖 `crates/shared/*` | 不含任何 agent 路径或协议，共享 shell 段解析、判定内核与工具实现；release 二进制 4.3MB、零 `unsafe`、生产代码零 `unwrap()` / `expect()` |
+
+> 上述对比为迁移当时的历史实测值（macOS arm64，release 版中位耗时；原版 Python/shell 实现已删除，仅作历史记录），用来说明各接入方相对原实现的收益；当前版本以 `./scripts/check.sh` 的行为回归锁定契约。
 
 ## 目录
 
@@ -63,7 +65,7 @@ atools fh hook ctx-route --check 'find . -name "*.rs"'
 
 ### 1. 兼容层：`find` / `grep` 改走 `bfs` / `ugrep`
 
-**接入价值（通用 shell / CLI）**：不用改造调用方脚本或 agent 命令拼装，即可让 `find` / `grep` 热路径走 `bfs` / `ugrep`，同时保留 GNU/BSD 差异的原生透传兜底；`--command` / `--args` 供 dsh 委托层改写整条命令。
+**接入价值（通用 shell / CLI）**：不用改造调用方脚本或 agent 命令拼装，即可让 `find` / `grep` 热路径走 `bfs` / `ugrep`，同时保留 GNU/BSD 差异的原生透传兜底；`--command` / `--args` 供 dsh 委托层改写整条命令。迁移当时实测中位耗时（macOS arm64，release）：find shim 45.6ms → 5.6ms（8.1x），grep shim 44.5ms → 5.4ms（8.2x）。
 
 **安装为 PATH 前置 shim**：给 `atools` 建四个硬链（或副本），命名为 `find` / `grep` / `egrep` / `fgrep`，放到单独的目录（如 `~/.local/bin/shims`）并把该目录放在 `PATH` 中、`/usr/bin` 之前。调用时按 argv0 名称自动进入 `--exec` 模式，原命令习惯不变：
 
@@ -102,7 +104,7 @@ atools runtime bun check
 atools runtime native remove <name>
 ```
 
-管理 PATH 前置的脚本 shim（`# bun-shim:` / `# native-shim:` 标记），用于让 `bun` 执行入口脚本时零改源码；删除 shim 即回滚。shim 目录可用 `BUN_SHIM_DIR` / `NATIVE_SHIM_DIR` 覆盖（默认 `$HOME/.local/bin`）。
+管理 PATH 前置的脚本 shim（`# bun-shim:` / `# native-shim:` 标记），用于让 `bun` 执行入口脚本时零改源码；删除 shim 即回滚。shim 目录可用 `BUN_SHIM_DIR` / `NATIVE_SHIM_DIR` 覆盖（默认 `$HOME/.local/bin`）。迁移当时实测：`runtime bun list` 7520ms → 6.0ms（1250x，原版按条目起 grep 子进程，Rust 版单次目录遍历 + 只读文件头 3 行），`runtime bun check` 15.0ms → 4.0ms（3.8x）。
 
 ### 3. 语言漂移判定（跨 agent 共享）
 
@@ -114,7 +116,7 @@ echo '{"text":"..."}' | atools lang step
 echo '{"text":"..."}' | atools lang stats
 ```
 
-从 stdin 读 JSON、向 stdout 输出 JSON，纯函数、无宿主耦合；`evaluate` 判定是否漂移并给出提醒文案，`step` 处理连续漂移升级策略，`stats` 统计 CJK / 拉丁字母与占比。阈值与升级节奏见 `lang-eval` crate 文档与 [ADR 0017](docs/adr/0017-lang-eval-no-generic-lang-detect.md)。
+从 stdin 读 JSON、向 stdout 输出 JSON，纯函数、无宿主耦合；`evaluate` 判定是否漂移并给出提醒文案，`step` 处理连续漂移升级策略，`stats` 统计 CJK / 拉丁字母与占比。与 Freehand 的 `fh hook lang` 共用同一套阈值和升级节奏（口径单源，不随宿主漂移）；后者迁移当时实测 70.7ms → 16.4ms（4.3x）。阈值与升级节奏见 `lang-eval` crate 文档与 [ADR 0017](docs/adr/0017-lang-eval-no-generic-lang-detect.md)。
 
 ### 4. OpenViking 记忆入口
 
@@ -133,7 +135,7 @@ ovm read <viking://uri>
 ovm cli search "关键词"
 ```
 
-`ovm -h` 列出每个子命令的参数与退出码；`check` 由本机 OpenViking 检查脚本承担。实现边界见 [ADR 0014](docs/adr/0014-ovm-rust.md)。
+`ovm -h` 列出每个子命令的参数与退出码；`check` 由本机 OpenViking 检查脚本承担。热路径从原 Python 实现迁到 Rust，省去解释器启动开销并统一退出码；实现边界见 [ADR 0014](docs/adr/0014-ovm-rust.md)。
 
 ### 5. Freehand、dsh、pi 与 Rust 宿主
 
@@ -156,7 +158,7 @@ ovm cli search "关键词"
 | `atools fh govern <summary\|compact\|cycle\|digest\|verify>` | 手动治理诊断与应急，默认不写回，`--apply` 才会修改 `transcript.json` |
 | `atools fh ctx <命令>` / `fhctx <命令>` | context-mode 前端，经本地桥取数；`fhctx -h` 列出 `exec` / `file` / `cache` / `batch` / `index` / `search` / `auto` 等命令与示例 |
 
-上下文治理的自动写回只由 `post_turn --apply` 负责，模型不要手工编辑 `transcript.json`。退出码与参数见各子命令 `-h`；hook 接线与退役入口见 [ADR 0044](docs/adr/0044-freehand-auto-context-mode.md)、[ADR 0036](docs/adr/0036-fh-command-namespace.md)。
+**接入价值（Freehand 实测对比）**：迁移当时中位耗时 hook ctx-route 62.4ms → 12.8ms（4.9x）、govern（464KB 会话 dry-run）159.9ms → 11.8ms（13.6x）、hook rtk-shell（生成）3.9ms（会话启动一次）、fhctx exec（含 MCP 往返）237ms → 79.9ms（3.0x）；实际 hook 入口 stdin 模式约 3.8ms，接近进程启动下限。上下文治理的自动写回只由 `post_turn --apply` 负责，模型不要手工编辑 `transcript.json`。退出码与参数见各子命令 `-h`；hook 接线与退役入口见 [ADR 0044](docs/adr/0044-freehand-auto-context-mode.md)、[ADR 0036](docs/adr/0036-fh-command-namespace.md)。
 
 ## 共享 crate（Rust 库边界）
 
